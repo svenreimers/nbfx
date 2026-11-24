@@ -1,13 +1,13 @@
-# nbfx-ide/nbfx.api.diff
 # nbfx-ide/nbfx.api.project
-# nbfx-ide/nbfx.api.vcs
 # nbfx-platform/nbfx.api.actions
 # nbfx-platform/nbfx.api.editor
 # nbfx-platform/nbfx.api.layer
+# nbfx-platform/nbfx.api.layout
 # nbfx-platform/nbfx.api.nodes
 # nbfx-platform/nbfx.api.options
 # nbfx-platform/nbfx.api.output
 # nbfx-platform/nbfx.api.property
+# nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
 # nbfx-platform/nbfx.api.views
@@ -41,11 +41,6 @@ org.netbeans.api.nbfx.completion.CompletionItem
 org.netbeans.api.nbfx.completion.CompletionProvider
 org.netbeans.api.nbfx.completion.SimpleCompletionItem
 org.netbeans.api.nbfx.css.CssTokens
-org.netbeans.api.nbfx.diff.Diff
-org.netbeans.api.nbfx.diff.DiffOptions
-org.netbeans.api.nbfx.diff.DiffResult
-org.netbeans.api.nbfx.diff.Difference
-org.netbeans.api.nbfx.diff.UnifiedDiff
 org.netbeans.api.nbfx.editor.BreadcrumbsElements
 org.netbeans.api.nbfx.editor.CaretInfo
 org.netbeans.api.nbfx.editor.ContentManager
@@ -61,11 +56,9 @@ org.netbeans.api.nbfx.editor.FileIconProvider
 org.netbeans.api.nbfx.editor.FileTypes
 org.netbeans.api.nbfx.editor.HyperlinkProvider
 org.netbeans.api.nbfx.editor.InMemorySourceFactory
-org.netbeans.api.nbfx.editor.LineBand
 org.netbeans.api.nbfx.editor.LineDecoration
 org.netbeans.api.nbfx.editor.MarkedDecoration
 org.netbeans.api.nbfx.editor.OpenSources
-org.netbeans.api.nbfx.editor.SavedDocument
 org.netbeans.api.nbfx.editor.SourceContext
 org.netbeans.api.nbfx.editor.SourceUtils
 org.netbeans.api.nbfx.editor.TextPosResult
@@ -146,8 +139,6 @@ org.netbeans.api.nbfx.theme.ThemeTokenProvider
 org.netbeans.api.nbfx.theme.ThemeTokenRegistration
 org.netbeans.api.nbfx.theme.ThemeTokenRegistrations
 org.netbeans.api.nbfx.theme.ThemeTokenType
-org.netbeans.api.nbfx.vcs.VcsAnnotator
-org.netbeans.api.nbfx.vcs.VcsFileState
 org.netbeans.api.nbfx.view.ActiveComponent
 org.netbeans.api.nbfx.view.ActiveComponentContext
 org.netbeans.api.nbfx.view.ApplicationMenu
@@ -156,8 +147,6 @@ org.netbeans.api.nbfx.view.NavigatorRevealer
 org.netbeans.api.nbfx.view.ViewInfo
 org.netbeans.api.nbfx.view.ViewManager
 org.netbeans.api.nbfx.view.ViewProvider
-org.netbeans.api.nbfx.view.ViewTabPane
-org.netbeans.api.nbfx.view.ViewToolBar
 org.netbeans.api.nbfx.views.AreaRegistration
 org.netbeans.api.nbfx.views.AreaRegistrations
 org.netbeans.api.nbfx.views.DockLocation
@@ -194,7 +183,6 @@ org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor
 org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator
 org.netbeans.spi.nbfx.editor.CachingBreadcrumbsProvider
 org.netbeans.spi.nbfx.editor.CompletionImportSupport
-org.netbeans.spi.nbfx.editor.DocumentRestorer
 org.netbeans.spi.nbfx.editor.SyntaxDecoratorFactory
 org.netbeans.spi.nbfx.shell.WindowPane
 org.netbeans.spi.nbfx.shell.WindowPaneContext

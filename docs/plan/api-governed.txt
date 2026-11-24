@@ -16,18 +16,18 @@
 # under the License.
 
 # Modules whose exported packages and public top-level types are part of the API gate.
-nbfx-platform/nbfx.api.views
+nbfx-ide/nbfx.api.project
 nbfx-platform/nbfx.api.actions
 nbfx-platform/nbfx.api.editor
 nbfx-platform/nbfx.api.layer
-nbfx-platform/nbfx.api.status
-nbfx-platform/nbfx.api.shell
-nbfx-platform/nbfx.api.wizard
-nbfx-platform/nbfx.api.property
+nbfx-platform/nbfx.api.layout
 nbfx-platform/nbfx.api.nodes
 nbfx-platform/nbfx.api.options
 nbfx-platform/nbfx.api.output
-nbfx-ide/nbfx.api.project
-nbfx-ide/nbfx.api.vcs
-nbfx-ide/nbfx.api.diff
+nbfx-platform/nbfx.api.property
+nbfx-platform/nbfx.api.resources
+nbfx-platform/nbfx.api.shell
+nbfx-platform/nbfx.api.status
+nbfx-platform/nbfx.api.views
+nbfx-platform/nbfx.api.wizard
 nbfx-platform/nbfx.platform.theme
