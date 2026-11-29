@@ -26,6 +26,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
 import org.junit.Test;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
@@ -105,6 +106,48 @@ public class NbfxTabPaneFloatTest {
             } finally {
                 NbfxTabPane.closeFloatingPane(floating, false);
                 NbfxTabPane.unregister(floating);
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void hiddenDetachedConfigurationDoesNotShowOrActivate() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane source = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane floating = null;
+            try {
+                Tab tab = new Tab("Hidden");
+                NbfxTabPane.attachTab(source, tab);
+                AtomicBoolean configured = new AtomicBoolean();
+                AtomicInteger shown = new AtomicInteger();
+
+                floating = (NbfxTabPane) NbfxTabPane.openDetachedWindow(
+                        List.of(tab), tab, 10, 20, 400, 300, null, false, pane -> {
+                            Stage stage = NbfxTabPane.stageOf(pane);
+                            stage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+                            configured.set(true);
+                            assertFalse(stage.isShowing());
+                        });
+                Stage stage = NbfxTabPane.stageOf(floating);
+
+                assertTrue(configured.get());
+                assertFalse(stage.isShowing());
+                assertEquals(0, shown.get());
+                assertSame(tab, floating.getSelectionModel().getSelectedItem());
+                assertSame("hidden restore must not publish its selection", source, NbfxTabPane.componentPane());
+
+                NbfxTabPane.selectTabAndMoveToFront(tab);
+
+                assertTrue(stage.isShowing());
+                assertEquals(1, shown.get());
+                assertSame(floating, NbfxTabPane.componentPane());
+            } finally {
+                if (floating != null) {
+                    NbfxTabPane.closeFloatingPane(floating, false, false);
+                    NbfxTabPane.unregister(floating);
+                }
+                NbfxTabPane.unregister(source);
             }
             return null;
         });

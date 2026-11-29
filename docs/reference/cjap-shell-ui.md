@@ -919,8 +919,19 @@ unknown values fall back per field: invalid close policy becomes `CLOSE_CONTENT`
 becomes `true`, and an unknown profile uses normal hint/policy resolution. Title stays content-derived;
 icon, owner and modality are not persisted and use runtime defaults. Undecorated floating stages get
 minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating stages
-for in-session `HIDE` recovery. Detached region mounting, custom-window chrome, visibility persistence,
-original redock anchors and the all-window session schema remain follow-up work.
+for in-session `HIDE` recovery.
+
+C3-3f appends visibility to the marked detached options field. Capture stores `Stage.isShowing()`;
+missing or malformed visibility reads as visible, so legacy layouts and C3-3e options keep their
+previous behavior. Manager-less detached panes receive neutral option metadata with their actual
+visibility. Manager-backed restore configures and adopts hidden stages without calling `show()` and
+suppresses their selection activation during construction. These windows remain enumerated by
+`WindowManager` and recover through content/Open Views activation or `DockWindow.show()`. Manager-less
+restore creates a raw hidden stage without a `DockWindow`; content/tab/Open Views activation remains
+its recovery path. If the persisted focus index names a hidden stage, focus falls back to MAIN, and
+`restoreSession` reports MAIN's actual selected document only after focus resolves. Detached region
+mounting, custom-window chrome/visibility, public `WindowOptions`/`WindowState` visibility, original
+redock anchors and the versioned all-window session schema remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

@@ -21,6 +21,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
@@ -109,8 +110,8 @@ public final class SessionRestorer {
      * Captures the given projects' expanded tree nodes and the current window layout so the whole
      * session can be restored at the next launch. Every open project's tree state is captured under
      * its own key, while the layout - which spans every project, since one window holds the tabs of
-     * all of them - is captured once. Must be called on the FX thread while the windows are still
-     * showing.
+     * all of them - is captured once. Must be called on the FX thread; detached stages hidden by
+     * their close policy are captured as hidden rather than being shown for capture.
      */
     public void captureSession(Collection<File> projects,
             Collection<? extends ViewStateProvider> providers) {
@@ -248,16 +249,17 @@ public final class SessionRestorer {
             PaneLayout layout = new PaneLayout(role, stage.getX(), stage.getY(),
                     stage.getWidth(), stage.getHeight(), tabs, activeIndex)
                     .withKind(NbfxTabPane.kindOf(pane));
-            if (pane instanceof NbfxTabPane nbfx
-                    && Docking.windowManager() instanceof DefaultWindowManager manager) {
-                WindowOptions options = manager.floatingOptions(nbfx);
-                if (options != null) {
-                    layout = layout.withFloatingOptions(new PaneLayout.FloatingOptions(
+            WindowOptions options = pane instanceof NbfxTabPane nbfx
+                    && Docking.windowManager() instanceof DefaultWindowManager manager
+                    ? manager.floatingOptions(nbfx) : null;
+            PaneLayout.FloatingOptions stored = options == null
+                    ? new PaneLayout.FloatingOptions(null, null, WindowClosePolicy.CLOSE_CONTENT,
+                            stage.isResizable(), stage.isShowing())
+                    : new PaneLayout.FloatingOptions(
                             options.profile() == null ? null : options.profile().id(),
-                            options.decoration(), options.closePolicy(), options.resizable()));
-                }
-            }
-            return layout;
+                            options.decoration(), options.closePolicy(), options.resizable(),
+                            stage.isShowing());
+            return layout.withFloatingOptions(stored);
         }
         return PaneLayout.docked(role, tabs, activeIndex).withKind(NbfxTabPane.kindOf(pane));
     }
@@ -311,13 +313,13 @@ public final class SessionRestorer {
 
     /**
      * Restores the persisted session: reopens the editors of every project, moves the view tabs
-     * into the panes they were left in and recreates the detached windows at their bounds. Files that
-     * no longer exist - typically those of a project that is no longer open - are skipped. Safe to
-     * call on the FX thread once every project of the session has finished loading.
+     * into the panes they were left in and recreates the detached windows at their bounds and saved
+     * visibility. Files that no longer exist - typically those of a project that is no longer open -
+     * are skipped. Safe to call on the FX thread once every project of the session has finished loading.
      *
-     * @param done run on the FX thread once the layout has been applied, with the document of the
-     *             tab that ended up focused ({@code null} when that is not an editor); may be
-     *             {@code null} itself
+     * @param done run on the FX thread once the layout has been applied and focus resolved, with the
+     *             document of the tab that ended up focused ({@code null} when that is not an editor);
+     *             may be {@code null} itself
      */
     public void restoreSession(Consumer<EditorDocument> done) {
         Layout layout = appState.getSessionLayout();
@@ -339,18 +341,13 @@ public final class SessionRestorer {
         Platform.runLater(() -> {
             Map<Tab, TabEntry> editors = new IdentityHashMap<>();
             TabPane focusPane = applyLayout(layout, cm, editors);
-            // Every detached window is shown after the primary one, so it ends up in front whether
-            // or not it should be. Fall back to the main pane, which also covers layouts persisted
-            // before the focused pane was recorded.
-            if (focusPane == null) {
-                focusPane = NbfxTabPane.paneWithRole(PaneRole.MAIN);
-            }
             restoreViews(editors);
             // Open any newly introduced defaults before restoring focus: ViewManager.show()
             // focuses the new tab, and the persisted active pane must win afterwards.
             openStartupViews();
-            focusActivePane(focusPane);
-            runSafely(done, focusedDocument(focusPane));
+            // A persisted hidden window cannot take focus. Resolve the actual fallback and report
+            // its document only after that pane has been focused.
+            focusActivePane(focusPane, done);
         });
     }
 
@@ -437,7 +434,8 @@ public final class SessionRestorer {
      * new window. View tabs the layout does not mention were closed by the user and are removed.
      *
      * @param editors receives every editor tab placed, with the entry it was restored from
-     * @return the pane that should receive focus, or {@code null} when the layout does not say
+     * @return the pane requested by the persisted focus index, or {@code null} when the layout does
+     *         not say
      */
     private TabPane applyLayout(Layout layout, ContentManager cm, Map<Tab, TabEntry> editors) {
         Set<Tab> placed = new LinkedHashSet<>();
@@ -510,17 +508,18 @@ public final class SessionRestorer {
     /** Recreates one persisted detached window and adopts it into the installed shell manager. */
     static TabPane restoreDetachedPane(PaneLayout layout, List<Tab> tabs, Tab active) {
         double[] bounds = AppState.clampBounds(layout.x(), layout.y(), layout.width(), layout.height());
+        boolean visible = layout.floatingOptions() == null || layout.floatingOptions().visible();
         if (Docking.windowManager() instanceof DefaultWindowManager manager) {
             WindowOptions options = manager.restoredFloatingOptions(
                     tabs, active, bounds[2], bounds[3], layout.floatingOptions());
             return NbfxTabPane.openDetachedWindow(tabs, active,
-                    bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), pane -> {
+                    bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), visible, pane -> {
                         pane.setKind(layout.kind());
                         manager.adoptRestoredFloating(pane, options);
                     });
         }
         TabPane detached = NbfxTabPane.openDetachedWindow(tabs, active,
-                bounds[0], bounds[1], bounds[2], bounds[3]);
+                bounds[0], bounds[1], bounds[2], bounds[3], null, visible, _ -> { });
         if (detached instanceof NbfxTabPane nbfx) {
             nbfx.setKind(layout.kind());
         }
@@ -816,21 +815,29 @@ public final class SessionRestorer {
     /**
      * Brings {@code pane}'s window to the front and gives focus to the tab selected in it - the pane
      * that was active when the layout was captured, which is not necessarily the main one since
-     * editors can be dragged into any pane.
+     * editors can be dragged into any pane. A hidden stage cannot receive focus, so it falls back to
+     * MAIN; an unrecorded focus does the same.
      * <p>
      * Every pane already focuses its own selected tab when its window becomes active, so focusing
      * ours right away would just be undone by those handlers. Waiting for the window to actually
      * become active and listening after them (listeners run in registration order) makes ours the
      * one that wins.
+     *
+     * @param done receives the document selected in the pane that actually receives focus
      */
-    private static void focusActivePane(TabPane pane) {
-        if (pane == null) {
+    private static void focusActivePane(TabPane pane, Consumer<EditorDocument> done) {
+        Stage initialStage = NbfxTabPane.stageOf(pane);
+        TabPane target = pane == null || (initialStage != null && !initialStage.isShowing())
+                ? NbfxTabPane.paneWithRole(PaneRole.MAIN) : pane;
+        if (target == null) {
+            runSafely(done, null);
             return;
         }
-        Stage stage = NbfxTabPane.stageOf(pane);
+        Stage stage = NbfxTabPane.stageOf(target);
         if (stage == null || stage.isFocused()) {
             // Already active: no focus change is coming, so nothing will compete with this.
-            NbfxTabPane.focusDocument(pane.getSelectionModel().getSelectedItem());
+            NbfxTabPane.focusDocument(target.getSelectionModel().getSelectedItem());
+            runSafely(done, focusedDocument(target));
             return;
         }
         stage.focusedProperty().addListener(new ChangeListener<Boolean>() {
@@ -838,7 +845,8 @@ public final class SessionRestorer {
             public void changed(ObservableValue<? extends Boolean> obs, Boolean was, Boolean active) {
                 if (Boolean.TRUE.equals(active)) {
                     stage.focusedProperty().removeListener(this);
-                    NbfxTabPane.focusDocument(pane.getSelectionModel().getSelectedItem());
+                    NbfxTabPane.focusDocument(target.getSelectionModel().getSelectedItem());
+                    runSafely(done, focusedDocument(target));
                 }
             }
         });

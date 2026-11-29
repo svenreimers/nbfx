@@ -20,6 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.List;
 import java.util.Map;
+import javafx.event.EventHandler;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
@@ -51,6 +52,7 @@ final class FloatingWindow implements DockWindow {
     private final DockArea.Anchor<TabPane> anchor;
     private final WindowOptions options;
     private final WindowContent content;
+    private final EventHandler<WindowEvent> closePolicy;
     private boolean closed;
 
     FloatingWindow(DefaultWindowManager owner, NbfxTabPane pane, Stage stage,
@@ -61,7 +63,7 @@ final class FloatingWindow implements DockWindow {
         this.anchor = anchor;
         this.options = options;
         this.content = new Content();
-        stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, event -> {
+        this.closePolicy = event -> {
             if (options.closePolicy() == WindowClosePolicy.HIDE) {
                 event.consume();
                 hide();
@@ -69,7 +71,13 @@ final class FloatingWindow implements DockWindow {
                 event.consume();
                 owner.closeFloatingWindow(this);
             }
-        });
+        };
+        stage.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, closePolicy);
+    }
+
+    /** Detaches the user close-policy filter when an empty window must be released unconditionally. */
+    void detachClosePolicy() {
+        stage.removeEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, closePolicy);
     }
 
     DefaultWindowManager owner() {
