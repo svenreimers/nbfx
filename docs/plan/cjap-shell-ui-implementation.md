@@ -385,6 +385,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   redock anchors remain follow-up.
 - C3-3f persists detached visibility with legacy-visible fallback, restores hidden stages without
   showing or activating them, and falls back to MAIN when persisted focus names a hidden window.
+- C3-3g persists whole-group redock anchors against the pruned dock tree, resolves them only after an
+  exact tree restore, and makes REDOCK close return the same group to its original split/share.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

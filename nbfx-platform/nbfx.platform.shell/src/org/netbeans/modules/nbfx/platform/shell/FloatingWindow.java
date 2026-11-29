@@ -38,6 +38,7 @@ import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
+import org.netbeans.modules.nbfx.platform.workspace.DockTree;
 import org.openide.util.Lookup;
 
 /**
@@ -50,17 +51,22 @@ final class FloatingWindow implements DockWindow {
     private final NbfxTabPane pane;
     private final Stage stage;
     private final DockArea.Anchor<TabPane> anchor;
+    private final DockTree anchorShape;
+    private final List<TabPane> anchorLeaves;
     private final WindowOptions options;
     private final WindowContent content;
     private final EventHandler<WindowEvent> closePolicy;
     private boolean closed;
 
     FloatingWindow(DefaultWindowManager owner, NbfxTabPane pane, Stage stage,
-            DockArea.Anchor<TabPane> anchor, WindowOptions options) {
+            DockArea.Anchor<TabPane> anchor, DockTree anchorShape, List<TabPane> anchorLeaves,
+            WindowOptions options) {
         this.owner = owner;
         this.pane = pane;
         this.stage = stage;
         this.anchor = anchor;
+        this.anchorShape = anchorShape;
+        this.anchorLeaves = anchorLeaves;
         this.options = options;
         this.content = new Content();
         this.closePolicy = event -> {
@@ -94,6 +100,14 @@ final class FloatingWindow implements DockWindow {
 
     DockArea.Anchor<TabPane> anchor() {
         return anchor;
+    }
+
+    DockTree anchorShape() {
+        return anchorShape;
+    }
+
+    List<TabPane> anchorLeaves() {
+        return anchorLeaves;
     }
 
     WindowOptions options() {

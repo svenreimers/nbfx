@@ -930,8 +930,21 @@ suppresses their selection activation during construction. These windows remain 
 restore creates a raw hidden stage without a `DockWindow`; content/tab/Open Views activation remains
 its recovery path. If the persisted focus index names a hidden stage, focus falls back to MAIN, and
 `restoreSession` reports MAIN's actual selected document only after focus resolves. Detached region
-mounting, custom-window chrome/visibility, public `WindowOptions`/`WindowState` visibility, original
-redock anchors and the versioned all-window session schema remain follow-up work.
+mounting, custom-window chrome/visibility, public `WindowOptions`/`WindowState` visibility and the
+versioned all-window session schema remain follow-up work.
+
+C3-3g optionally appends a whole-group redock anchor to the marked detached options field. Its near/far
+leaf indices refer to the persisted, pruned dock tree, not live pane identities. Capture uses the
+manager's retained `DockArea.Anchor`; single-content floats and manager-less panes have none. Startup
+editor pruning remaps surviving indices and forgets anchors whose target leaves disappear. Restore
+resolves an anchor only after the exact recorded tree has been rebuilt; invalid or replaced trees use
+no anchor. The live handle also retains the tree shape and identity-ordered leaves, so later structural
+moves invalidate the anchor. `WindowClosePolicy.REDOCK` reattaches the same pane/group at its original
+side and share, without showing a hidden stage, confirming dirty content, or publishing content-close
+lifecycles. If no anchor is usable, content returns to its normal home or MAIN. Explicit
+`WindowManager.redock` continues to honor its requested target and policy. Stable detached identities,
+anchors into minimized panes,
+persisted undo history and custom-window restoration remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 
@@ -1662,7 +1675,8 @@ Registration:
 
 - Floating detaches a group/content without changing content ownership.
 - Empty source groups are removed or retained by explicit area/product policy.
-- `WindowClosePolicy.REDOCK` returns content to its default main area.
+- `WindowClosePolicy.REDOCK` returns a whole group to its original split/share when available,
+  otherwise returning content to its normal home or default main area.
 - `WindowClosePolicy.CLOSE_CONTENT` requests normal content close and honors dirty vetoes.
 - `WindowClosePolicy.HIDE` hides the window without closing/redocking content.
 - Main-window close applies the chosen policy to owned floating/custom windows and may be vetoed.

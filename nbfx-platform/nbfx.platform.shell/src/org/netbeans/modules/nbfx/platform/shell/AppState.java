@@ -540,12 +540,18 @@ public final class AppState {
          * legacy visibility metadata reads as {@code true}.
          */
         public record FloatingOptions(String profileId, WindowDecoration decoration,
-                WindowClosePolicy closePolicy, boolean resizable, boolean visible) {
+                WindowClosePolicy closePolicy, boolean resizable, boolean visible, RedockAnchor redockAnchor) {
 
             /** Compatibility constructor for options written before visibility was persisted. */
             public FloatingOptions(String profileId, WindowDecoration decoration,
                     WindowClosePolicy closePolicy, boolean resizable) {
-                this(profileId, decoration, closePolicy, resizable, true);
+                this(profileId, decoration, closePolicy, resizable, true, null);
+            }
+
+            /** Compatibility constructor for options written before redock anchors were persisted. */
+            public FloatingOptions(String profileId, WindowDecoration decoration,
+                    WindowClosePolicy closePolicy, boolean resizable, boolean visible) {
+                this(profileId, decoration, closePolicy, resizable, visible, null);
             }
 
             public FloatingOptions {
@@ -555,6 +561,27 @@ public final class AppState {
                     profileId = null;
                 }
                 closePolicy = closePolicy == null ? WindowClosePolicy.CLOSE_CONTENT : closePolicy;
+            }
+
+            FloatingOptions withRedockAnchor(RedockAnchor anchor) {
+                return new FloatingOptions(profileId, decoration, closePolicy, resizable, visible, anchor);
+            }
+
+            /**
+             * A whole-group float's former position, indexed into the persisted pruned dock tree.
+             * A missing legacy anchor reads as {@code null}; single-content floats have none.
+             */
+            public record RedockAnchor(int leafIndex, int farLeafIndex, Side side, double share) {
+
+                public RedockAnchor {
+                    if (leafIndex < 0 || farLeafIndex < 0) {
+                        throw new IllegalArgumentException("Negative redock anchor index");
+                    }
+                    Objects.requireNonNull(side, "side");
+                    if (!Double.isFinite(share) || share <= 0 || share >= 1) {
+                        throw new IllegalArgumentException("Redock anchor share must be between 0 and 1");
+                    }
+                }
             }
         }
 
@@ -756,23 +783,34 @@ public final class AppState {
             }
             for (int i = 0; i < kept.size(); i++) {
                 PaneLayout pane = kept.get(i);
-                if (!pane.isMinimized() || !pane.minimized().hasAnchor()) {
-                    continue;
-                }
-                int leaf = pane.minimized().anchorIndex();
-                int remappedLeaf = remapLeaf(leaf, leafPanes, dropped);
-                int remappedFar = remapLeaf(pane.minimized().anchorFar(), leafPanes, dropped);
-                int anchorPane = pane.minimized().anchorPane();
-                int remappedPane = PaneLayout.Minimized.NO_ANCHOR;
-                if (anchorPane >= 0 && anchorPane < panes.size() && !dropped.contains(panes.get(anchorPane))) {
-                    remappedPane = 0;
-                    for (int j = 0; j < anchorPane; j++) {
-                        if (!dropped.contains(panes.get(j))) {
-                            remappedPane++;
+                PaneLayout remapped = pane;
+                if (pane.isMinimized() && pane.minimized().hasAnchor()) {
+                    int leaf = pane.minimized().anchorIndex();
+                    int remappedLeaf = remapLeaf(leaf, leafPanes, dropped);
+                    int remappedFar = remapLeaf(pane.minimized().anchorFar(), leafPanes, dropped);
+                    int anchorPane = pane.minimized().anchorPane();
+                    int remappedPane = PaneLayout.Minimized.NO_ANCHOR;
+                    if (anchorPane >= 0 && anchorPane < panes.size() && !dropped.contains(panes.get(anchorPane))) {
+                        remappedPane = 0;
+                        for (int j = 0; j < anchorPane; j++) {
+                            if (!dropped.contains(panes.get(j))) {
+                                remappedPane++;
+                            }
                         }
                     }
+                    remapped = pane.withMinimized(pane.minimized().withAnchor(remappedLeaf, remappedFar, remappedPane));
                 }
-                kept.set(i, pane.withMinimized(pane.minimized().withAnchor(remappedLeaf, remappedFar, remappedPane)));
+                if (pane.floatingOptions() != null && pane.floatingOptions().redockAnchor() != null) {
+                    PaneLayout.FloatingOptions.RedockAnchor anchor = pane.floatingOptions().redockAnchor();
+                    int leaf = remapLeaf(anchor.leafIndex(), leafPanes, dropped);
+                    int far = remapLeaf(anchor.farLeafIndex(), leafPanes, dropped);
+                    PaneLayout.FloatingOptions.RedockAnchor remappedAnchor = leaf >= 0 && far >= 0
+                            ? new PaneLayout.FloatingOptions.RedockAnchor(
+                                    leaf, far, anchor.side(), anchor.share()) : null;
+                    remapped = remapped.withFloatingOptions(
+                            pane.floatingOptions().withRedockAnchor(remappedAnchor));
+                }
+                kept.set(i, remapped);
             }
             return new Layout(kept, focused, pruned, maximized);
         }
@@ -931,6 +969,13 @@ public final class AppState {
                     .append(TAB_SEP).append(options.closePolicy().name())
                     .append(TAB_SEP).append(options.resizable())
                     .append(TAB_SEP).append(options.visible());
+            if (options.redockAnchor() != null) {
+                PaneLayout.FloatingOptions.RedockAnchor anchor = options.redockAnchor();
+                sb.append(TAB_SEP).append(anchor.leafIndex())
+                        .append(TAB_SEP).append(anchor.farLeafIndex())
+                        .append(TAB_SEP).append(anchor.side().name())
+                        .append(TAB_SEP).append(anchor.share());
+            }
         }
         for (TabEntry tab : pane.tabs()) {
             sb.append(FIELD_SEP).append(tab.kind().name())
@@ -1012,7 +1057,30 @@ public final class AppState {
                 ? parseEnum(WindowClosePolicy.class, parts[3]) : null;
         boolean resizable = parts.length <= 4 || !"false".equals(parts[4]);
         boolean visible = parts.length <= 5 || !"false".equals(parts[5]);
-        return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable, visible);
+        PaneLayout.FloatingOptions.RedockAnchor anchor = parseRedockAnchor(parts);
+        return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable, visible, anchor);
+    }
+
+    private static PaneLayout.FloatingOptions.RedockAnchor parseRedockAnchor(String[] parts) {
+        if (parts.length != 10) {
+            return null;
+        }
+        final int leaf;
+        final int far;
+        final double share;
+        try {
+            leaf = Integer.parseInt(parts[6].trim());
+            far = Integer.parseInt(parts[7].trim());
+            share = Double.parseDouble(parts[9].trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        Side side = parseEnum(Side.class, parts[8]);
+        if (leaf < 0 || far < 0 || side == null
+                || !Double.isFinite(share) || share <= 0 || share >= 1) {
+            return null;
+        }
+        return new PaneLayout.FloatingOptions.RedockAnchor(leaf, far, side, share);
     }
 
     private static String validProfileId(String value) {

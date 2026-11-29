@@ -154,6 +154,35 @@ public class NbfxTabPaneFloatTest {
     }
 
     @Test
+    public void nonActivatingSelectionPreservesOuterSuppression() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane source = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane floating = null;
+            try {
+                Tab first = new Tab("First");
+                Tab second = new Tab("Second");
+                NbfxTabPane.attachTab(source, first);
+                NbfxTabPane.attachTab(source, second);
+                floating = (NbfxTabPane) NbfxTabPane.openDetachedWindow(
+                        List.of(first, second), first, 10, 20, 400, 300, null, false, pane -> {
+                            NbfxTabPane.selectTabWithoutActivation(second);
+                            assertSame(second, pane.getSelectionModel().getSelectedItem());
+                            assertSame(source, NbfxTabPane.componentPane());
+                        });
+                assertSame(second, floating.getSelectionModel().getSelectedItem());
+                assertSame(source, NbfxTabPane.componentPane());
+            } finally {
+                if (floating != null) {
+                    NbfxTabPane.closeFloatingPane(floating, false, false);
+                    NbfxTabPane.unregister(floating);
+                }
+                NbfxTabPane.unregister(source);
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void detachedBarsReceiveProfileBeforeConfigurationAndShow() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             ShellProfileSpec profile = new ShellProfileSpec("floating-editor", WindowKind.FLOATING,

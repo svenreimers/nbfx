@@ -28,7 +28,10 @@ public enum WindowClosePolicy {
     /** Hide the window and keep its content live and managed. */
     HIDE,
 
-    /** Redock floating content into the main window; invalid for custom product windows. */
+    /**
+     * Redock floating content into its original group position when available, otherwise to each
+     * tab's normal home or the main window; invalid for custom product windows.
+     */
     REDOCK,
 
     /** Close the content using the shell's normal close lifecycle. */
