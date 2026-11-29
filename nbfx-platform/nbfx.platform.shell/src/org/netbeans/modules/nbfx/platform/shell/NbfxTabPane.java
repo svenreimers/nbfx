@@ -31,7 +31,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Consumer;
@@ -257,7 +259,11 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         TabDragOverlays.setDropHandler(NbfxTabPane::detachTabToNewWindow);
     }
 
-    private static final java.util.concurrent.atomic.AtomicInteger GROUP_SEQ = new java.util.concurrent.atomic.AtomicInteger();
+    private static final AtomicLong GROUP_SEQ = new AtomicLong();
+    /** Saved identities reserved before dock shaping, plus every identity allocated in this process. */
+    private static final Set<DockGroupId> RESERVED_GROUP_IDS = ConcurrentHashMap.newKeySet();
+    /** Identities already assigned to a physical pane; never released, including undo-retained panes. */
+    private static final Set<DockGroupId> ALLOCATED_GROUP_IDS = ConcurrentHashMap.newKeySet();
 
     private PaneRole role;
     private final DockGroupId groupId;
@@ -435,8 +441,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Creates a new pane with cross-pane drag and drop features and focus/active-document wiring. */
     public NbfxTabPane(PaneRole role, PaneKind kind) {
+        this(role, kind, groupIdFor(role));
+    }
+
+    /** Creates a restored dynamic pane with an already-resolved physical identity. */
+    NbfxTabPane(PaneRole role, PaneKind kind, DockGroupId groupId) {
         this.role = Objects.requireNonNull(role);
-        this.groupId = groupIdFor(role);
+        this.groupId = Objects.requireNonNull(groupId);
+        if (role == PaneRole.DETACHED || role == PaneRole.DOCKED) {
+            if (isLiveGroupId(groupId)) {
+                throw new IllegalStateException("Dock group is already live: " + groupId);
+            }
+            RESERVED_GROUP_IDS.add(groupId);
+            advanceGroupSequence(groupId);
+        }
+        ALLOCATED_GROUP_IDS.add(groupId);
         this.kind = Objects.requireNonNull(kind);
         setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         getStyleClass().add(TAB_PANE_CLASS);
@@ -572,9 +591,76 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         if (PaneRole.DETACHED.equals(role) || PaneRole.DOCKED.equals(role)) {
             String prefix = PaneRole.DETACHED.equals(role) ? "detached" : "docked";
-            return DockGroupId.of("nbfx:" + prefix + "." + GROUP_SEQ.incrementAndGet());
+            while (true) {
+                DockGroupId candidate = DockGroupId.of(
+                        "nbfx:" + prefix + "." + nextGroupSequence());
+                if (!RESERVED_GROUP_IDS.contains(candidate) && !isLiveGroupId(candidate)) {
+                    RESERVED_GROUP_IDS.add(candidate);
+                    ALLOCATED_GROUP_IDS.add(candidate);
+                    return candidate;
+                }
+            }
         }
         return DockGroupId.of("nbfx:" + id);
+    }
+
+    /** Reserves a persisted detached identity before replacement dock panes are created. */
+    static void reserveDetachedGroupId(DockGroupId groupId) {
+        if (groupId != null) {
+            RESERVED_GROUP_IDS.add(groupId);
+            advanceGroupSequence(groupId);
+        }
+    }
+
+    /** Adopts an unused saved identity once; legacy, duplicate or colliding ids get a fresh one. */
+    static DockGroupId resolveDetachedGroupId(DockGroupId stored) {
+        if (stored != null && !ALLOCATED_GROUP_IDS.contains(stored) && !isLiveGroupId(stored)) {
+            reserveDetachedGroupId(stored);
+            ALLOCATED_GROUP_IDS.add(stored);
+            return stored;
+        }
+        return groupIdFor(PaneRole.DETACHED);
+    }
+
+    private static boolean isLiveGroupId(DockGroupId groupId) {
+        return isLiveGroupId(groupId, null);
+    }
+
+    private static boolean isLiveGroupId(DockGroupId groupId, NbfxTabPane except) {
+        for (TabPane pane : TAB_PANES) {
+            if (pane instanceof NbfxTabPane nbfx && nbfx != except && nbfx.groupId.equals(groupId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static long nextGroupSequence() {
+        while (true) {
+            long current = GROUP_SEQ.get();
+            long next = current <= 0 || current == Long.MAX_VALUE ? 1 : current + 1;
+            if (GROUP_SEQ.compareAndSet(current, next)) {
+                return next;
+            }
+        }
+    }
+
+    private static void advanceGroupSequence(DockGroupId groupId) {
+        if (!"nbfx".equals(groupId.namespace())) {
+            return;
+        }
+        int dot = groupId.name().lastIndexOf('.');
+        if (dot < 0 || dot == groupId.name().length() - 1) {
+            return;
+        }
+        try {
+            long value = Long.parseLong(groupId.name().substring(dot + 1));
+            if (value > 0 && value != Long.MAX_VALUE) {
+                GROUP_SEQ.accumulateAndGet(value, Math::max);
+            }
+        } catch (NumberFormatException ex) {
+            // Product identities need not use the generated numeric suffix.
+        }
     }
 
     /** The kind of {@code pane}: a view pane unless it is an {@code NbfxTabPane} that says otherwise. */
@@ -2066,11 +2152,20 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
     static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
             double x, double y, double width, double height,
             ShellChromeProfile profile, boolean visible, Consumer<NbfxTabPane> beforeShow) {
+        return openDetachedWindow(tabs, activeTab, x, y, width, height, profile, null, visible, beforeShow);
+    }
+
+    /** Restores a detached pane with its resolved persistent group identity. */
+    static TabPane openDetachedWindow(List<Tab> tabs, Tab activeTab,
+            double x, double y, double width, double height,
+            ShellChromeProfile profile, DockGroupId groupId, boolean visible,
+            Consumer<NbfxTabPane> beforeShow) {
         if (tabs == null || tabs.isEmpty()) {
             return null;
         }
         Objects.requireNonNull(beforeShow, "beforeShow");
-        NbfxTabPane newPane = new NbfxTabPane();
+        NbfxTabPane newPane = groupId == null ? new NbfxTabPane()
+                : new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW, groupId);
         if (!visible) {
             newPane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
         }
@@ -2236,9 +2331,8 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
      * Every pane in layout order: the dock area's panes in the depth-first order of its
      * {@link DockArea#leaves()}, then any permanent pane hidden for being empty or minimized, then
      * the minimized docked panes and the detached panes in creation order. Layout persistence relies
-     * on this order, since docked panes have no identity beyond their position in the area's
-     * {@link org.netbeans.modules.nbfx.platform.workspace.DockTree} and detached windows none beyond their
-     * position in the list.
+     * on this order for docked panes and legacy detached layouts; current detached panes also persist
+     * their stable group identity.
      */
     public static List<TabPane> panesByRole() {
         List<TabPane> panes = new ArrayList<>();
@@ -2301,6 +2395,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Re-registers a previously unregistered pane, preserving its identity and wired lifecycle. */
     static void register(NbfxTabPane pane) {
+        if ((pane.role() == PaneRole.DETACHED || pane.role() == PaneRole.DOCKED)
+                && isLiveGroupId(pane.groupId(), pane)) {
+            throw new IllegalStateException("Dock group is already live: " + pane.groupId());
+        }
         if (TAB_PANES.add(pane) && componentPane == null) {
             setComponentPane(pane);
         }

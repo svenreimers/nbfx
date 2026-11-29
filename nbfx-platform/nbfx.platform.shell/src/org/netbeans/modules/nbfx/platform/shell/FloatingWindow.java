@@ -26,6 +26,7 @@ import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.AreaState;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -120,7 +121,8 @@ final class FloatingWindow implements DockWindow {
 
     @Override
     public WindowId id() {
-        return WindowId.of("nbfx:window." + pane.groupId().name());
+        DockGroupId group = pane.groupId();
+        return WindowId.of(group.namespace() + ":window." + group.name());
     }
 
     @Override

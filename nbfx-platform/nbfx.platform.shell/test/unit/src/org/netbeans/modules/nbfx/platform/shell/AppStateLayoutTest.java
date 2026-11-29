@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
@@ -210,12 +211,51 @@ public class AppStateLayoutTest {
     }
 
     @Test
+    public void detachedGroupIdRoundTripsAfterWindowOptions() {
+        DockGroupId groupId = DockGroupId.of("product:tool.7");
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR,
+                new PaneLayout.FloatingOptions("presentation", WindowDecoration.NATIVE,
+                        WindowClosePolicy.REDOCK, true, false), groupId);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\rtrue\rfalse\t"
+                + "GROUP_ID\rproduct:tool.7\tEDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+    }
+
+    @Test
+    public void detachedGroupIdSerializesWithoutFloatingOptions() {
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(PROJECTS), 0, null, PaneKind.VIEW, null, DockGroupId.of("nbfx:detached.9"));
+
+        assertEquals("DETACHED\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "GROUP_ID\rnbfx:detached.9\tVIEW\rprojects\r0\r0\r0", AppState.serialize(pane));
+        assertEquals(pane, AppState.parsePane(AppState.serialize(pane)));
+    }
+
+    @Test
+    public void malformedDetachedGroupIdKeepsPaneAndTabs() {
+        for (String field : List.of("GROUP_ID", "GROUP_ID\r", "GROUP_ID\rtool",
+                "GROUP_ID\rbad id", "GROUP_ID\rproduct:tool:extra", "GROUP_ID\rproduct:tool\rextra")) {
+            PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                    + field + "\tVIEW\rprojects\r0\r0\r0");
+            assertNotNull(read);
+            assertEquals(List.of(PROJECTS), read.tabs());
+            assertNull("malformed group id: " + field, read.groupId());
+        }
+    }
+
+    @Test
     public void legacyDetachedLayoutHasNoFloatingOptions() {
         PaneLayout read = AppState.parsePane(
                 "DETACHED\t100\t200\t640\t480\t0\tVIEW\rprojects\r0\r0\r0");
 
         assertNotNull(read);
         assertNull(read.floatingOptions());
+        assertNull(read.groupId());
     }
 
     @Test
@@ -223,16 +263,21 @@ public class AppStateLayoutTest {
         PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
                 "missing-profile", null, WindowClosePolicy.REDOCK, true, false,
                 new RedockAnchor(0, 1, Side.RIGHT, 0.35));
+        DockGroupId groupId = DockGroupId.of("product:persisted");
         PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
-                List.of(PROJECTS, EDITOR), 0, null, PaneKind.VIEW, options);
+                List.of(PROJECTS, EDITOR), 0, null, PaneKind.VIEW, options, groupId);
 
         assertFalse(options.visible());
+        assertEquals(groupId, pane.groupId());
         assertNotNull(options.redockAnchor());
         assertSame(options, pane.withKind(PaneKind.VIEW).floatingOptions());
         assertSame(options, pane.withMinimized(null).floatingOptions());
         assertSame(options, pane.withoutEditors().floatingOptions());
+        assertEquals(groupId, pane.withKind(PaneKind.VIEW).groupId());
+        assertEquals(groupId, pane.withMinimized(null).groupId());
+        assertEquals(groupId, pane.withoutEditors().groupId());
         assertNull(PaneLayout.docked(PaneRole.MAIN, List.of(PROJECTS), 0)
-                .withFloatingOptions(options).floatingOptions());
+                .withGroupId(groupId).groupId());
         assertFalse(AppState.serialize(PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0))
                 .contains("WINDOW_OPTIONS"));
     }
