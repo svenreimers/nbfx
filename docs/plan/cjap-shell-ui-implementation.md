@@ -379,8 +379,10 @@ Acceptance: keyboard and pointer split/move/float tests.
 - C3-3c resolves FLOATING/CUSTOM profile and decoration before first show and retains the effective
   profile in window state.
 - C3-3d delivers that profile to detached bars before show; IDE chrome intersects it with the legacy
-  reduced predicates and uses its id for action filtering. Region mounting/custom chrome/persistence
-  remain follow-up.
+  reduced predicates and uses its id for action filtering.
+- C3-3e persists detached profile/decoration/close-policy/resizability with legacy fallback and
+  minimal undecorated window controls; full session schema, visibility, custom windows and original
+  redock anchors remain follow-up.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

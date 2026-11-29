@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree;
 import org.netbeans.api.nbfx.views.PaneKind;
@@ -87,6 +89,7 @@ public final class AppState {
     private static final String FIELD_SEP = "\t";
     /** Field separator between the attributes of a single tab within a serialized pane field. */
     private static final String TAB_SEP = "\r";
+    private static final String WINDOW_OPTIONS = "WINDOW_OPTIONS"; // NOI18N
     /** Separates a pane's role from how it is minimized, within the first field of its line. */
     private static final String MINIMIZED_SEP = "@";
     /** Separates a pane's role from its kind (an editor pane) within the first field of its line. */
@@ -461,10 +464,12 @@ public final class AppState {
      * Tabs of both kinds may appear in any pane, since the user can drag them freely between panes.
      */
     public record PaneLayout(PaneRole role, double x, double y, double width, double height,
-                      List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind) {
+                      List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind,
+                      FloatingOptions floatingOptions) {
 
         public PaneLayout {
             kind = kind != null ? kind : defaultKind(role);
+            floatingOptions = role == PaneRole.DETACHED ? floatingOptions : null;
         }
 
         /** A pane that is showing, or detached: not minimized; of the kind its role implies. */
@@ -479,6 +484,12 @@ public final class AppState {
             this(role, x, y, width, height, tabs, activeIndex, minimized, null);
         }
 
+        /** Compatibility constructor for layouts written before floating options were persisted. */
+        public PaneLayout(PaneRole role, double x, double y, double width, double height,
+                          List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind) {
+            this(role, x, y, width, height, tabs, activeIndex, minimized, kind, null);
+        }
+
         /** The kind a pane of {@code role} is unless the layout says otherwise: the editor pane an editor pane. */
         static PaneKind defaultKind(PaneRole role) {
             return role.defaultKind();
@@ -486,7 +497,28 @@ public final class AppState {
 
         /** This pane of {@code kind} (an editor group split off the editor pane, say). */
         public PaneLayout withKind(PaneKind kind) {
-            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind);
+            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
+                    floatingOptions);
+        }
+
+        /** Persisted detached-window options that do not contain live scene-graph objects. */
+        public record FloatingOptions(String profileId, WindowDecoration decoration,
+                WindowClosePolicy closePolicy, boolean resizable) {
+
+            public FloatingOptions {
+                if (profileId != null && (profileId.isBlank() || profileId.codePoints().anyMatch(
+                        character -> Character.isWhitespace(character)
+                                || Character.isISOControl(character) || character == ','))) {
+                    profileId = null;
+                }
+                closePolicy = closePolicy == null ? WindowClosePolicy.CLOSE_CONTENT : closePolicy;
+            }
+        }
+
+        /** This detached pane with the supplied effective window options. */
+        public PaneLayout withFloatingOptions(FloatingOptions options) {
+            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
+                    options);
         }
 
         /**
@@ -547,7 +579,8 @@ public final class AppState {
 
         /** This pane minimized as {@code state} says ({@code null} for showing). */
         public PaneLayout withMinimized(Minimized state) {
-            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, state, kind);
+            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, state, kind,
+                    floatingOptions);
         }
 
         /** This pane with its editor tabs removed, and {@code activeIndex} adjusted accordingly. */
@@ -563,7 +596,8 @@ public final class AppState {
                 }
             }
             return new PaneLayout(role, x, y, width, height, kept,
-                    active >= 0 ? active : (kept.isEmpty() ? -1 : 0), minimized, kind);
+                    active >= 0 ? active : (kept.isEmpty() ? -1 : 0), minimized, kind,
+                    floatingOptions);
         }
     }
 
@@ -819,7 +853,7 @@ public final class AppState {
     /**
      * One line per pane: the role - followed by {@code #EDITOR} for a non-default editor pane kind,
      * and, for a minimized pane, by {@code @side@size@anchorLeaf@anchorSide@share@anchorPane@anchorFar} - then
-     * the bounds, the active index and the tabs, tab-separated.
+     * the bounds, the active index, optional detached-window metadata and the tabs, tab-separated.
      */
     static String serialize(PaneLayout pane) {
         StringBuilder sb = new StringBuilder(pane.role().name());
@@ -841,6 +875,14 @@ public final class AppState {
                 .append(FIELD_SEP).append(pane.width())
                 .append(FIELD_SEP).append(pane.height())
                 .append(FIELD_SEP).append(pane.activeIndex());
+        if (pane.role() == PaneRole.DETACHED && pane.floatingOptions() != null) {
+            PaneLayout.FloatingOptions options = pane.floatingOptions();
+            sb.append(FIELD_SEP).append(WINDOW_OPTIONS)
+                    .append(TAB_SEP).append(options.profileId() == null ? "" : options.profileId())
+                    .append(TAB_SEP).append(options.decoration() == null ? "" : options.decoration().name())
+                    .append(TAB_SEP).append(options.closePolicy().name())
+                    .append(TAB_SEP).append(options.resizable());
+        }
         for (TabEntry tab : pane.tabs()) {
             sb.append(FIELD_SEP).append(tab.kind().name())
                     .append(TAB_SEP).append(tab.id())
@@ -878,8 +920,14 @@ public final class AppState {
         PaneRole role = PaneRole.of(roleName);
         PaneKind kind = roleAndKind.length > 1 ? parseEnum(PaneKind.class, roleAndKind[1]) : null;
         PaneLayout.Minimized minimized = parseMinimized(role, head);
+        int tabStart = 6;
+        PaneLayout.FloatingOptions floatingOptions = null;
+        if (role == PaneRole.DETACHED && f.length > tabStart && isWindowOptions(f[tabStart])) {
+            floatingOptions = parseFloatingOptions(f[tabStart]);
+            tabStart++;
+        }
         List<TabEntry> tabs = new ArrayList<>();
-        for (int i = 6; i < f.length; i++) {
+        for (int i = tabStart; i < f.length; i++) {
             TabEntry tab = parseTab(f[i]);
             if (tab != null) {
                 tabs.add(tab);
@@ -898,7 +946,32 @@ public final class AppState {
             return null;
         }
         return new PaneLayout(role, parseDouble(f, 1), parseDouble(f, 2),
-                parseDouble(f, 3), parseDouble(f, 4), tabs, active, minimized, kind);
+                parseDouble(f, 3), parseDouble(f, 4), tabs, active, minimized, kind,
+                floatingOptions);
+    }
+
+    private static boolean isWindowOptions(String field) {
+        return WINDOW_OPTIONS.equals(field) || field.startsWith(WINDOW_OPTIONS + TAB_SEP);
+    }
+
+    private static PaneLayout.FloatingOptions parseFloatingOptions(String field) {
+        String[] parts = field.split(TAB_SEP, -1);
+        String profileId = parts.length > 1 ? validProfileId(parts[1]) : null;
+        WindowDecoration decoration = parts.length > 2
+                ? parseEnum(WindowDecoration.class, parts[2]) : null;
+        WindowClosePolicy closePolicy = parts.length > 3
+                ? parseEnum(WindowClosePolicy.class, parts[3]) : null;
+        boolean resizable = parts.length <= 4 || !"false".equals(parts[4]);
+        return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable);
+    }
+
+    private static String validProfileId(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        boolean valid = value.codePoints().noneMatch(character -> Character.isWhitespace(character)
+                || Character.isISOControl(character) || character == ',');
+        return valid ? value : null;
     }
 
     /**
