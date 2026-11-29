@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
@@ -90,6 +91,7 @@ public final class AppState {
     /** Field separator between the attributes of a single tab within a serialized pane field. */
     private static final String TAB_SEP = "\r";
     private static final String WINDOW_OPTIONS = "WINDOW_OPTIONS"; // NOI18N
+    private static final String GROUP_ID = "GROUP_ID"; // NOI18N
     /** Separates a pane's role from how it is minimized, within the first field of its line. */
     private static final String MINIMIZED_SEP = "@";
     /** Separates a pane's role from its kind (an editor pane) within the first field of its line. */
@@ -457,19 +459,20 @@ public final class AppState {
     /**
      * A persisted pane: its {@link org.netbeans.api.nbfx.shell.PaneRole role},
      * its bounds (only meaningful, and only valid, for a detached pane), its tabs in order, the
-     * index of the selected one ({@code -1} when the pane is empty) and, for a pane minimized to a
-     * sliding side of the main window, how it is {@linkplain Minimized minimized} ({@code null} for
-     * a pane that is showing or detached).
+     * index of the selected one ({@code -1} when the pane is empty), the physical group identity of a
+     * detached pane, and, for a pane minimized to a sliding side of the main window, how it is
+     * {@linkplain Minimized minimized} ({@code null} for a pane that is showing or detached).
      * <p>
      * Tabs of both kinds may appear in any pane, since the user can drag them freely between panes.
      */
     public record PaneLayout(PaneRole role, double x, double y, double width, double height,
                       List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind,
-                      FloatingOptions floatingOptions) {
+                      FloatingOptions floatingOptions, DockGroupId groupId) {
 
         public PaneLayout {
             kind = kind != null ? kind : defaultKind(role);
             floatingOptions = role == PaneRole.DETACHED ? floatingOptions : null;
+            groupId = role == PaneRole.DETACHED ? groupId : null;
         }
 
         /** A pane that is showing, or detached: not minimized; of the kind its role implies. */
@@ -490,6 +493,13 @@ public final class AppState {
             this(role, x, y, width, height, tabs, activeIndex, minimized, kind, null);
         }
 
+        /** Compatibility constructor for layouts written before detached identities were persisted. */
+        public PaneLayout(PaneRole role, double x, double y, double width, double height,
+                          List<TabEntry> tabs, int activeIndex, Minimized minimized, PaneKind kind,
+                          FloatingOptions floatingOptions) {
+            this(role, x, y, width, height, tabs, activeIndex, minimized, kind, floatingOptions, null);
+        }
+
         /** The kind a pane of {@code role} is unless the layout says otherwise: the editor pane an editor pane. */
         static PaneKind defaultKind(PaneRole role) {
             return role.defaultKind();
@@ -498,7 +508,7 @@ public final class AppState {
         /** This pane of {@code kind} (an editor group split off the editor pane, say). */
         public PaneLayout withKind(PaneKind kind) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
-                    floatingOptions);
+                    floatingOptions, groupId);
         }
 
         /**
@@ -554,7 +564,13 @@ public final class AppState {
         /** This detached pane with the supplied effective window options. */
         public PaneLayout withFloatingOptions(FloatingOptions options) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
-                    options);
+                    options, groupId);
+        }
+
+        /** This detached pane with its persisted physical group identity. */
+        PaneLayout withGroupId(DockGroupId groupId) {
+            return new PaneLayout(role, x, y, width, height, tabs, activeIndex, minimized, kind,
+                    floatingOptions, groupId);
         }
 
         /**
@@ -616,7 +632,7 @@ public final class AppState {
         /** This pane minimized as {@code state} says ({@code null} for showing). */
         public PaneLayout withMinimized(Minimized state) {
             return new PaneLayout(role, x, y, width, height, tabs, activeIndex, state, kind,
-                    floatingOptions);
+                    floatingOptions, groupId);
         }
 
         /** This pane with its editor tabs removed, and {@code activeIndex} adjusted accordingly. */
@@ -633,7 +649,7 @@ public final class AppState {
             }
             return new PaneLayout(role, x, y, width, height, kept,
                     active >= 0 ? active : (kept.isEmpty() ? -1 : 0), minimized, kind,
-                    floatingOptions);
+                    floatingOptions, groupId);
         }
     }
 
@@ -938,6 +954,9 @@ public final class AppState {
                         .append(TAB_SEP).append(anchor.share());
             }
         }
+        if (pane.role() == PaneRole.DETACHED && pane.groupId() != null) {
+            sb.append(FIELD_SEP).append(GROUP_ID).append(TAB_SEP).append(pane.groupId().value());
+        }
         for (TabEntry tab : pane.tabs()) {
             sb.append(FIELD_SEP).append(tab.kind().name())
                     .append(TAB_SEP).append(tab.id())
@@ -981,6 +1000,10 @@ public final class AppState {
             floatingOptions = parseFloatingOptions(f[tabStart]);
             tabStart++;
         }
+        DockGroupId groupId = null;
+        if (role == PaneRole.DETACHED && f.length > tabStart && isGroupId(f[tabStart])) {
+            groupId = parseGroupId(f[tabStart++]);
+        }
         List<TabEntry> tabs = new ArrayList<>();
         for (int i = tabStart; i < f.length; i++) {
             TabEntry tab = parseTab(f[i]);
@@ -1002,11 +1025,27 @@ public final class AppState {
         }
         return new PaneLayout(role, parseDouble(f, 1), parseDouble(f, 2),
                 parseDouble(f, 3), parseDouble(f, 4), tabs, active, minimized, kind,
-                floatingOptions);
+                floatingOptions, groupId);
     }
 
     private static boolean isWindowOptions(String field) {
         return WINDOW_OPTIONS.equals(field) || field.startsWith(WINDOW_OPTIONS + TAB_SEP);
+    }
+
+    private static boolean isGroupId(String field) {
+        return GROUP_ID.equals(field) || field.startsWith(GROUP_ID + TAB_SEP);
+    }
+
+    private static DockGroupId parseGroupId(String field) {
+        String[] parts = field.split(TAB_SEP, -1);
+        if (parts.length != 2 || parts[1].isBlank()) {
+            return null;
+        }
+        try {
+            return DockGroupId.of(parts[1]);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     private static PaneLayout.FloatingOptions parseFloatingOptions(String field) {

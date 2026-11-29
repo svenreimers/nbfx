@@ -34,6 +34,7 @@ import org.netbeans.modules.nbfx.platform.shell.SlidingArea;
 
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.view.ViewManager;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.ViewRegistration;
@@ -80,7 +81,8 @@ import org.openide.util.Lookup;
  * <p>Layout is persisted <em>per pane</em> rather than per tab kind, because the user may drag any
  * tab into any pane: the main pane can hold navigator tabs, the navigator pane can hold editors, and
  * a detached window can hold a mix of both. Each pane is identified by its
- * {@link PaneRole} (detached panes additionally by their position in the list).</p>
+ * {@link PaneRole}; detached panes also persist their physical {@link DockGroupId}, with list position
+ * retained only for deterministic legacy and duplicate-id fallback.</p>
  */
 public final class SessionRestorer {
 
@@ -249,6 +251,9 @@ public final class SessionRestorer {
             PaneLayout layout = new PaneLayout(role, stage.getX(), stage.getY(),
                     stage.getWidth(), stage.getHeight(), tabs, activeIndex)
                     .withKind(NbfxTabPane.kindOf(pane));
+            if (pane instanceof NbfxTabPane nbfx) {
+                layout = layout.withGroupId(nbfx.groupId());
+            }
             WindowOptions options = pane instanceof NbfxTabPane nbfx
                     && Docking.windowManager() instanceof DefaultWindowManager manager
                     ? manager.floatingOptions(nbfx) : null;
@@ -328,7 +333,21 @@ public final class SessionRestorer {
      * come back with {@link #restoreSession(Consumer)} once they have.
      */
     public Layout startupLayout() {
+        reservePersistedIdentities();
         return appState.getSessionLayout().withoutEditors();
+    }
+
+    /** Reserves saved detached ids before any product startup layout can allocate dynamic groups. */
+    void reservePersistedIdentities() {
+        reserveDetachedGroupIds(appState.getSessionLayout());
+    }
+
+    private static void reserveDetachedGroupIds(Layout layout) {
+        for (PaneLayout pane : layout.panes()) {
+            if (pane.role() == PaneRole.DETACHED) {
+                NbfxTabPane.reserveDetachedGroupId(pane.groupId());
+            }
+        }
     }
 
     /**
@@ -343,6 +362,7 @@ public final class SessionRestorer {
      */
     public void restoreSession(Consumer<EditorDocument> done) {
         Layout layout = appState.getSessionLayout();
+        reserveDetachedGroupIds(layout);
         if (layout.isEmpty()) {
             openStartupViews();
             runSafely(done, null);
@@ -534,17 +554,18 @@ public final class SessionRestorer {
         double[] bounds = AppState.clampBounds(layout.x(), layout.y(), layout.width(), layout.height());
         boolean visible = layout.floatingOptions() == null || layout.floatingOptions().visible();
         Anchor<TabPane> anchor = resolveRedockAnchor(layout, shaped);
+        DockGroupId groupId = NbfxTabPane.resolveDetachedGroupId(layout.groupId());
         if (Docking.windowManager() instanceof DefaultWindowManager manager) {
             WindowOptions options = manager.restoredFloatingOptions(
                     tabs, active, bounds[2], bounds[3], layout.floatingOptions());
             return NbfxTabPane.openDetachedWindow(tabs, active,
-                    bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), visible, pane -> {
+                    bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), groupId, visible, pane -> {
                         pane.setKind(layout.kind());
                         manager.adoptRestoredFloating(pane, options, anchor);
                     });
         }
         TabPane detached = NbfxTabPane.openDetachedWindow(tabs, active,
-                bounds[0], bounds[1], bounds[2], bounds[3], null, visible, _ -> { });
+                bounds[0], bounds[1], bounds[2], bounds[3], null, groupId, visible, _ -> { });
         if (detached instanceof NbfxTabPane nbfx) {
             nbfx.setKind(layout.kind());
         }

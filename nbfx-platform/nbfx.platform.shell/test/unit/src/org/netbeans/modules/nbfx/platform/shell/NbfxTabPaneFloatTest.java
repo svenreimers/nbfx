@@ -28,6 +28,7 @@ import javafx.scene.layout.Region;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import org.junit.Test;
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileSpec;
@@ -223,6 +224,47 @@ public class NbfxTabPaneFloatTest {
                     NbfxTabPane.unregister(floating);
                 }
                 MockLookup.setInstances();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void detachedIdentityAllocationIsStableAndUnique() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            DockGroupId stored = DockGroupId.of("product:allocated.float");
+            DockGroupId firstId = NbfxTabPane.resolveDetachedGroupId(stored);
+            NbfxTabPane first = new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW, firstId);
+            NbfxTabPane generated = new NbfxTabPane(PaneRole.DETACHED);
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            try {
+                assertEquals(stored, firstId);
+                NbfxTabPane.register(first);
+                NbfxTabPane.unregister(first);
+                DockGroupId secondId = NbfxTabPane.resolveDetachedGroupId(stored);
+                assertNotEquals(firstId, secondId);
+                assertNotEquals(main.groupId(), NbfxTabPane.resolveDetachedGroupId(main.groupId()));
+                NbfxTabPane.unregister(generated);
+                NbfxTabPane next = new NbfxTabPane(PaneRole.DETACHED);
+                assertNotEquals(generated.groupId(), next.groupId());
+                NbfxTabPane.unregister(next);
+                DockGroupId beforeMaximum = DockGroupId.of("nbfx:detached.9223372036854775806");
+                DockGroupId maximum = DockGroupId.of("nbfx:detached.9223372036854775807");
+                NbfxTabPane.reserveDetachedGroupId(beforeMaximum);
+                NbfxTabPane.reserveDetachedGroupId(maximum);
+                NbfxTabPane afterMaximum = new NbfxTabPane(PaneRole.DETACHED);
+                NbfxTabPane afterRollover = new NbfxTabPane(PaneRole.DETACHED);
+                assertFalse(afterMaximum.groupId().name().contains(".-"));
+                assertFalse(afterRollover.groupId().name().contains(".-"));
+                assertNotEquals(beforeMaximum, afterMaximum.groupId());
+                assertNotEquals(maximum, afterMaximum.groupId());
+                assertNotEquals(afterMaximum.groupId(), afterRollover.groupId());
+                NbfxTabPane.unregister(afterMaximum);
+                NbfxTabPane.unregister(afterRollover);
+            } finally {
+                NbfxTabPane.unregister(first);
+                NbfxTabPane.unregister(generated);
+                NbfxTabPane.unregister(main);
             }
             return null;
         });

@@ -182,11 +182,12 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     @Override
     public final void start(Stage stage) {
         Budget.mark("fxStart");
+        sessionRestorer.reservePersistedIdentities();
         this.stage = stage;
-        bindViewContentLifecycle();
-        bindEditorContentLifecycle();
         NbfxTheme.install();
         prepare();
+        bindViewContentLifecycle();
+        bindEditorContentLifecycle();
         WindowComposition composition = WindowCompositionResolver.resolve();
         Lookup shellLookup = shellLookup();
         WindowPaneContext paneContext = new WindowPaneContext(shellLookup, composition.panes(), this,

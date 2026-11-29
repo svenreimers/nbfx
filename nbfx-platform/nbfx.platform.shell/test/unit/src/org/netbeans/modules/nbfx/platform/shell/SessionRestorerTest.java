@@ -53,6 +53,8 @@ import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.PaneRole;
@@ -726,12 +728,15 @@ public class SessionRestorerTest {
                 Tab tab = new Tab("Fallback hidden");
                 NbfxTabPane.setViewId(tab, "restore.visibility.fallback");
                 TabPane activeBefore = NbfxTabPane.componentPane();
+                DockGroupId stored = DockGroupId.of("product:fallback.hidden");
+                PaneLayout layout = hiddenDetachedLayout("restore.visibility.fallback").withGroupId(stored);
 
                 NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
-                        hiddenDetachedLayout("restore.visibility.fallback"), List.of(tab), tab);
+                        layout, List.of(tab), tab);
                 Stage stage = NbfxTabPane.stageOf(pane);
 
                 assertNull(Docking.windowManager());
+                assertEquals(stored, pane.groupId());
                 assertFalse(stage.isShowing());
                 assertSame(activeBefore, NbfxTabPane.componentPane());
                 NbfxTabPane.selectTabAndMoveToFront(tab);
@@ -952,6 +957,112 @@ public class SessionRestorerTest {
     }
 
     @Test
+    public void restoredDetachedIdentitiesAreUniqueOnDuplicatesAndPrimaryCollisions() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture();
+            try {
+                Tab first = new Tab("First");
+                Tab second = new Tab("Second");
+                Tab collision = new Tab("Collision");
+                NbfxTabPane.setViewId(first, "identity.first");
+                NbfxTabPane.setViewId(second, "identity.second");
+                NbfxTabPane.setViewId(collision, "identity.collision");
+                DockGroupId stored = DockGroupId.of("product:duplicate.float");
+                NbfxTabPane firstPane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        detachedLayout("identity.first").withGroupId(stored), List.of(first), first);
+                NbfxTabPane secondPane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        detachedLayout("identity.second").withGroupId(stored), List.of(second), second);
+                NbfxTabPane collisionPane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        detachedLayout("identity.collision").withGroupId(f.main.groupId()),
+                        List.of(collision), collision);
+
+                assertEquals(stored, firstPane.groupId());
+                assertFalse(stored.equals(secondPane.groupId()));
+                assertFalse(f.main.groupId().equals(collisionPane.groupId()));
+                assertFalse(secondPane.groupId().equals(collisionPane.groupId()));
+                assertFalse(firstPane.groupId().equals(collisionPane.groupId()));
+                assertEquals(3, f.manager.windows().size());
+                DockWindow window = f.manager.windows().getFirst();
+                assertEquals("product:window.duplicate.float", window.id().value());
+                assertEquals(LayoutNode.group(stored), window.layout());
+                assertEquals(window.id(), window.content().saveState().windowId());
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void savedDetachedIdentityIsReservedBeforeDockShaping() throws InterruptedException {
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicReference<DockGroupId> stored = new AtomicReference<>();
+        AtomicBoolean restored = new AtomicBoolean();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                unregisterOtherMainPanes(f.main);
+                NbfxTabPane probe = new NbfxTabPane(PaneRole.DOCKED);
+                int next = Integer.parseInt(probe.groupId().name().substring(
+                        probe.groupId().name().lastIndexOf('.') + 1)) + 1;
+                NbfxTabPane.unregister(probe);
+                DockGroupId groupId = DockGroupId.of("nbfx:docked." + next);
+                stored.set(groupId);
+                Map<String, Tab> tabs = new LinkedHashMap<>();
+                for (String id : List.of("identity.reserve.main", "identity.reserve.docked",
+                        "identity.reserve.floating")) {
+                    Tab tab = new Tab(id);
+                    NbfxTabPane.setViewId(tab, id);
+                    tabs.put(id, tab);
+                }
+                PaneLayout detached = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                        List.of(TabEntry.view("identity.reserve.floating")), 0, null,
+                        PaneKind.VIEW, null, groupId);
+                f.appState.setSessionLayout(new Layout(List.of(
+                        PaneLayout.docked(PaneRole.MAIN,
+                                List.of(TabEntry.view("identity.reserve.main")), 0),
+                        PaneLayout.docked(PaneRole.DOCKED,
+                                List.of(TabEntry.view("identity.reserve.docked")), 0), detached),
+                        -1, DockTrees.parse("H[0.50](P:MAIN,L)")));
+                MockLookup.setInstances(f.contentManager);
+                SessionRestorer restorer = new SessionRestorer(f.appState, tabs::get, () -> null);
+                Layout startup = restorer.startupLayout();
+                assertEquals(groupId, startup.panes().stream()
+                        .filter(pane -> pane.role() == PaneRole.DETACHED)
+                        .findFirst().orElseThrow().groupId());
+                restorer.restoreSession(_ -> restored.set(true));
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = fixture.get();
+                try {
+                    assertTrue(restored.get());
+                    Tab floatingTab = NbfxTabPane.findViewTab("identity.reserve.floating").orElseThrow();
+                    Tab dockedTab = NbfxTabPane.findViewTab("identity.reserve.docked").orElseThrow();
+                    assertEquals(stored.get(), ((NbfxTabPane) floatingTab.getTabPane()).groupId());
+                    assertFalse(stored.get().equals(((NbfxTabPane) dockedTab.getTabPane()).groupId()));
+                    assertFalse(f.main.groupId().equals(((NbfxTabPane) dockedTab.getTabPane()).groupId()));
+                    new SessionRestorer(f.appState, _ -> null, () -> null).captureSession(null, null);
+                    assertEquals(stored.get(), savedDetached(f.appState).groupId());
+                } finally {
+                    f.close();
+                    fixture.set(null);
+                }
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                if (fixture.get() != null) {
+                    fixture.get().close();
+                }
+                MockLookup.setInstances();
+                return null;
+            });
+        }
+    }
+
+    @Test
     public void restoredRedockAnchorReturnsGroupToOriginalSplit() throws InterruptedException {
         AtomicReference<Fixture> sourceFixture = new AtomicReference<>();
         AtomicReference<Fixture> targetFixture = new AtomicReference<>();
@@ -998,11 +1109,20 @@ public class SessionRestorerTest {
                     Layout captured = source.appState.getSessionLayout();
                     savedLayout.set(captured);
                     RedockAnchor anchor = savedDetached(source.appState).floatingOptions().redockAnchor();
+                    assertEquals(lower.groupId(), savedDetached(source.appState).groupId());
                     assertNotNull(anchor);
                     assertTrue(anchor.leafIndex() >= 0 && anchor.leafIndex() < captured.dock().leafCount());
                     assertTrue(anchor.farLeafIndex() >= 0 && anchor.farLeafIndex() < captured.dock().leafCount());
                     assertTrue(anchor.leafIndex() != anchor.farLeafIndex());
                     assertFalse(savedDetached(source.appState).floatingOptions().visible());
+                    // The allocator intentionally never reuses an id inside one process. Simulate
+                    // the next process with a fresh persisted identity while retaining the anchor.
+                    DockGroupId restoredIdentity = DockGroupId.of("product:anchor.restored");
+                    List<PaneLayout> restoredPanes = captured.panes().stream()
+                            .map(pane -> pane.role() == PaneRole.DETACHED
+                                    ? pane.withGroupId(restoredIdentity) : pane).toList();
+                    savedLayout.set(new Layout(restoredPanes, captured.focusedIndex(),
+                            captured.dock(), captured.maximizedIndex()));
                 } finally {
                     source.close();
                     sourceFixture.set(null);
@@ -1038,8 +1158,15 @@ public class SessionRestorerTest {
                     FloatingWindow window = (FloatingWindow) target.manager.windows().getFirst();
                     Stage stage = window.stage();
                     RedockAnchor stored = savedDetached(target.appState).floatingOptions().redockAnchor();
+                    DockGroupId storedGroup = savedDetached(target.appState).groupId();
 
                     assertFalse(stage.isShowing());
+                    assertEquals(storedGroup, pane.groupId());
+                    assertEquals(LayoutNode.group(storedGroup), window.layout());
+                    assertEquals(window.id(), window.content().saveState().windowId());
+                    assertEquals(storedGroup.namespace() + ":window." + storedGroup.name(),
+                            window.id().value());
+                    assertEquals(storedGroup.value(), window.state().areas().getFirst().areaId());
                     assertEquals(PaneKind.EDITOR, pane.getKind());
                     assertEquals(List.of(
                             NbfxTabPane.findViewTab("anchor.restore.floating").orElseThrow(), extraTab),
@@ -1053,6 +1180,8 @@ public class SessionRestorerTest {
                     assertFalse(target.manager.canRedo());
                     AtomicInteger shown = new AtomicInteger();
                     stage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+                    new SessionRestorer(target.appState, _ -> null, () -> null).captureSession(null, null);
+                    assertEquals(storedGroup, savedDetached(target.appState).groupId());
 
                     window.close();
 

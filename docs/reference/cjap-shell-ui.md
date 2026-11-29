@@ -942,9 +942,18 @@ no anchor. The live handle also retains the tree shape and identity-ordered leav
 moves invalidate the anchor. `WindowClosePolicy.REDOCK` reattaches the same pane/group at its original
 side and share, without showing a hidden stage, confirming dirty content, or publishing content-close
 lifecycles. If no anchor is usable, content returns to its normal home or MAIN. Explicit
-`WindowManager.redock` continues to honor its requested target and policy. Stable detached identities,
-anchors into minimized panes,
+`WindowManager.redock` continues to honor its requested target and policy. Anchors into minimized panes,
 persisted undo history and custom-window restoration remain follow-up work.
+
+C3-3h appends `GROUP_ID\rnamespace:name` after detached window options. Capture writes the physical
+`DockGroupId`; legacy or malformed identities allocate a fresh id. Startup and full restore reserve all
+saved detached ids before dock shaping, generated ids skip reserved/allocated values, and the first
+usable occurrence wins. Duplicate saved ids and collisions with live permanent panes receive fresh ids
+without losing tabs, options, anchors or visibility. Ids remain reserved for the process lifetime, even
+while undo retains an unregistered pane. Manager-backed and manager-less restore use the same resolved
+id, and floating `DockWindow.id()` derives `namespace:window.name` from it. Docked/minimized identities,
+permanent-role float identity, global custom/window-id arbitration and the versioned all-window schema
+remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

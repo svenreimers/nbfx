@@ -425,9 +425,16 @@ api.plugins (T1)        → api.layer, api.resources
   later structural mutations invalidate it. `REDOCK` close reattaches that same pane at its original
   side/share, including while hidden; without a usable anchor it retains the per-tab
   home/main fallback. Explicit `WindowManager.redock` remains request-driven, restore creates no undo
-  edit, and redock success no longer depends on Stage visibility. Custom windows, stable detached
-  identities, anchors into minimized panes, persisted undo history and the all-window schema remain
-  unchanged.
+  edit, and redock success no longer depends on Stage visibility. Custom windows, anchors into
+  minimized panes, persisted undo history and the all-window schema remain unchanged.
+- C3-3h persists detached `DockGroupId` in a marked `GROUP_ID` field after window options. Capture
+  writes the physical pane identity; legacy/malformed values allocate a fresh id. Saved ids are
+  reserved before dock shaping, generated ids skip reserved/allocated values, and the first usable
+  occurrence wins while live-primary collisions and duplicates receive fresh ids. Allocated ids are
+  never reassigned during the process, including while a pane is unregistered for undo. Restore uses
+  the same manager-backed and manager-less pre-show path, and `WindowId` preserves the group namespace.
+  Docked/minimized identities, permanent-role float identity, custom/global window-id arbitration,
+  persisted undo and the all-window schema remain unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
