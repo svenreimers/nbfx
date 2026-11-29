@@ -18,11 +18,17 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,6 +38,7 @@ import java.util.function.Supplier;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
@@ -43,6 +50,7 @@ import javafx.stage.WindowEvent;
 import org.junit.Test;
 import org.netbeans.api.nbfx.content.DockPlacement;
 import org.netbeans.api.nbfx.content.TransferMode;
+import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -62,7 +70,10 @@ import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
 import org.netbeans.modules.nbfx.platform.shell.AppState.Layout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabEntry;
+import org.netbeans.modules.nbfx.platform.shell.AppState.TabKind;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
 import org.openide.util.test.MockLookup;
@@ -115,6 +126,16 @@ public class SessionRestorerTest {
         @Override
         public Lookup getLookup() {
             return lookup;
+        }
+    }
+
+    private static final class TrackingChrome extends Region implements DisposableChrome {
+
+        private int disposals;
+
+        @Override
+        public void dispose() {
+            disposals++;
         }
     }
 
@@ -222,8 +243,208 @@ public class SessionRestorerTest {
                 assertEquals(WindowDecoration.NATIVE, saved.floatingOptions().decoration());
                 assertEquals(WindowClosePolicy.HIDE, saved.floatingOptions().closePolicy());
                 assertFalse(saved.floatingOptions().resizable());
+                assertTrue(saved.floatingOptions().visible());
                 assertEquals(640, saved.width(), 0.001);
                 assertEquals(480, saved.height(), 0.001);
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void hiddenRestoredWindowIsAdoptedRecapturedAndRecovered() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture();
+            try {
+                ViewContent content = f.open("restore.visibility.hidden");
+                Tab tab = tab(content);
+                TabPane activeBefore = NbfxTabPane.componentPane();
+                NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        hiddenDetachedLayout("restore.visibility.hidden"), List.of(tab), tab);
+                DockWindow window = f.manager.windows().getFirst();
+                Stage stage = NbfxTabPane.stageOf(pane);
+                AtomicInteger shown = new AtomicInteger();
+                stage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+                SessionRestorer restorer = new SessionRestorer(f.appState, _ -> null, () -> null);
+
+                assertFalse(stage.isShowing());
+                assertEquals(List.of(window), f.manager.windows());
+                assertSame(activeBefore, NbfxTabPane.componentPane());
+                restorer.captureSession(null, null);
+                assertFalse(savedDetached(f.appState).floatingOptions().visible());
+
+                window.close();
+
+                assertFalse(stage.isShowing());
+                assertEquals(0, shown.get());
+                assertEquals(List.of(window), f.manager.windows());
+                f.manager.select(content.id());
+                assertTrue(stage.isShowing());
+                assertEquals(1, shown.get());
+                restorer.captureSession(null, null);
+                assertTrue(savedDetached(f.appState).floatingOptions().visible());
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void closingLastTabReleasesHiddenRestoredWindow() throws InterruptedException {
+        assertHiddenEmptyWindowRelease(false);
+        assertHiddenEmptyWindowRelease(true);
+    }
+
+    private static void assertHiddenEmptyWindowRelease(boolean showFirst) throws InterruptedException {
+        TrackingChrome chrome = new TrackingChrome();
+        WindowEnvironment environment = new WindowEnvironment() {
+            @Override
+            public Region createDetachedBars(
+                    javafx.beans.value.ObservableValue<EditorDocument> activeDocument,
+                    List<org.netbeans.api.nbfx.actions.Command> scopedCommands,
+                    ShellChromeProfile profile) {
+                return chrome;
+            }
+        };
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicReference<DockWindow> handle = new AtomicReference<>();
+        AtomicReference<NbfxTabPane> pane = new AtomicReference<>();
+        AtomicReference<Stage> stage = new AtomicReference<>();
+        AtomicInteger shown = new AtomicInteger();
+        AtomicBoolean cleaned = new AtomicBoolean();
+        MockLookup.setInstances(environment);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                ViewContent content = f.open("restore.visibility.empty." + showFirst);
+                Tab tab = tab(content);
+                NbfxTabPane restored = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        hiddenDetachedLayout(content.view().getId()), List.of(tab), tab);
+                DockWindow window = f.manager.windows().getFirst();
+                Stage restoredStage = NbfxTabPane.stageOf(restored);
+                if (showFirst) {
+                    window.show();
+                    window.hide();
+                }
+                restoredStage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+                handle.set(window);
+                pane.set(restored);
+                stage.set(restoredStage);
+                restored.getTabs().remove(tab);
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = fixture.get();
+                try {
+                    assertEquals(0, shown.get());
+                    assertFalse(NbfxTabPane.tabPanes().contains(pane.get()));
+                    assertTrue(f.manager.windows().isEmpty());
+                    assertNull(stage.get().getScene());
+                    assertEquals(1, chrome.disposals);
+                    assertThrows(IllegalStateException.class, handle.get()::show);
+                } finally {
+                    f.close();
+                    cleaned.set(true);
+                }
+                return null;
+            });
+        } finally {
+            MockLookup.setInstances();
+            if (!cleaned.get() && fixture.get() != null) {
+                JavaFxTestSupport.onFx(() -> {
+                    fixture.get().close();
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test
+    public void managerlessNeverShownWindowLastTabCloseReleasesResources() throws InterruptedException {
+        TrackingChrome chrome = new TrackingChrome();
+        WindowEnvironment environment = new WindowEnvironment() {
+            @Override
+            public Region createDetachedBars(
+                    javafx.beans.value.ObservableValue<EditorDocument> activeDocument,
+                    List<org.netbeans.api.nbfx.actions.Command> scopedCommands,
+                    ShellChromeProfile profile) {
+                return chrome;
+            }
+        };
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicReference<NbfxTabPane> pane = new AtomicReference<>();
+        AtomicReference<Stage> stage = new AtomicReference<>();
+        AtomicInteger shown = new AtomicInteger();
+        AtomicBoolean cleaned = new AtomicBoolean();
+        MockLookup.setInstances(environment);
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                f.runtime.setWindowManager(null);
+                Tab tab = new Tab("Raw empty");
+                NbfxTabPane.setViewId(tab, "restore.visibility.raw.empty");
+                NbfxTabPane restored = (NbfxTabPane) NbfxTabPane.openDetachedWindow(
+                        List.of(tab), tab, 100, 200, 640, 480, null, false, _ -> { });
+                Stage restoredStage = NbfxTabPane.stageOf(restored);
+                restoredStage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+                pane.set(restored);
+                stage.set(restoredStage);
+                restored.getTabs().remove(tab);
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = fixture.get();
+                try {
+                    assertEquals(0, shown.get());
+                    assertFalse(NbfxTabPane.tabPanes().contains(pane.get()));
+                    assertNull(stage.get().getScene());
+                    assertEquals(1, chrome.disposals);
+                } finally {
+                    f.close();
+                    cleaned.set(true);
+                }
+                return null;
+            });
+        } finally {
+            MockLookup.setInstances();
+            if (!cleaned.get() && fixture.get() != null) {
+                JavaFxTestSupport.onFx(() -> {
+                    fixture.get().close();
+                    return null;
+                });
+            }
+        }
+    }
+
+    @Test
+    public void managerlessDetachedCaptureStoresNeutralVisibility() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture();
+            f.runtime.setWindowManager(null);
+            try {
+                Tab tab = new Tab("Raw hidden");
+                NbfxTabPane.setViewId(tab, "restore.visibility.raw");
+                NbfxTabPane pane = new NbfxTabPane(PaneRole.DETACHED, PaneKind.VIEW);
+                NbfxTabPane.attachTab(pane, tab);
+                NbfxTabPane.showDetachedPane(pane, 100, 200, 640, 480);
+                Stage stage = NbfxTabPane.stageOf(pane);
+                stage.setResizable(false);
+                stage.hide();
+
+                SessionRestorer restorer = new SessionRestorer(f.appState, _ -> null, () -> null);
+                restorer.captureSession(null, null);
+                PaneLayout.FloatingOptions saved = savedDetached(f.appState).floatingOptions();
+
+                assertNull(saved.profileId());
+                assertNull(saved.decoration());
+                assertEquals(WindowClosePolicy.CLOSE_CONTENT, saved.closePolicy());
+                assertFalse(saved.resizable());
+                assertFalse(saved.visible());
             } finally {
                 f.close();
             }
@@ -490,6 +711,174 @@ public class SessionRestorerTest {
             }
             return null;
         });
+    }
+
+    @Test
+    public void managerlessHiddenDetachedRestoreStaysHiddenUntilActivation() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture();
+            f.runtime.setWindowManager(null);
+            try {
+                Tab tab = new Tab("Fallback hidden");
+                NbfxTabPane.setViewId(tab, "restore.visibility.fallback");
+                TabPane activeBefore = NbfxTabPane.componentPane();
+
+                NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        hiddenDetachedLayout("restore.visibility.fallback"), List.of(tab), tab);
+                Stage stage = NbfxTabPane.stageOf(pane);
+
+                assertNull(Docking.windowManager());
+                assertFalse(stage.isShowing());
+                assertSame(activeBefore, NbfxTabPane.componentPane());
+                NbfxTabPane.selectTabAndMoveToFront(tab);
+                assertTrue(stage.isShowing());
+                assertSame(pane, NbfxTabPane.componentPane());
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void restoreCompletionWaitsForFallbackStageFocus() throws InterruptedException {
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicReference<Stage> mainStage = new AtomicReference<>();
+        AtomicBoolean focusedAtCompletion = new AtomicBoolean();
+        CountDownLatch completed = new CountDownLatch(1);
+        MockLookup.setInstances();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                unregisterOtherMainPanes(f.main);
+                MockLookup.setLayersAndInstances(f.contentManager);
+                Tab tab = new Tab("Focused view");
+                NbfxTabPane.setViewId(tab, "restore.visibility.async.focus");
+                NbfxTabPane.attachTab(f.main, tab);
+                Stage stage = new Stage();
+                stage.setScene(new Scene(Docking.slides(), 800, 600));
+                stage.show();
+                stage.hide();
+                stage.show();
+                mainStage.set(stage);
+                f.appState.setSessionLayout(new Layout(List.of(PaneLayout.docked(PaneRole.MAIN,
+                        List.of(TabEntry.view("restore.visibility.async.focus")), 0)), -1));
+                SessionRestorer restorer = new SessionRestorer(
+                        f.appState, _ -> tab, () -> null);
+                restorer.restoreSession(_ -> {
+                    focusedAtCompletion.set(stage.isFocused());
+                    completed.countDown();
+                });
+                return null;
+            });
+            assertTrue("restore did not complete after MAIN received focus",
+                    completed.await(10, TimeUnit.SECONDS));
+            JavaFxTestSupport.onFx(() -> {
+                assertTrue(focusedAtCompletion.get());
+                assertTrue(mainStage.get().isFocused());
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                try {
+                    if (mainStage.get() != null) {
+                        mainStage.get().close();
+                    }
+                    if (fixture.get() != null) {
+                        fixture.get().close();
+                    }
+                } finally {
+                    MockLookup.setInstances();
+                }
+                return null;
+            });
+        }
+    }
+
+    @Test
+    public void hiddenPersistedFocusFallsBackToMainDocument() throws InterruptedException {
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicReference<File> tempFile = new AtomicReference<>();
+        AtomicReference<EditorDocument> mainDocument = new AtomicReference<>();
+        AtomicReference<EditorDocument> focusedDocument = new AtomicReference<>();
+        AtomicReference<TabPane> paneAtCompletion = new AtomicReference<>();
+        AtomicBoolean restored = new AtomicBoolean();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                File file;
+                try {
+                    file = Files.createTempFile("nbfx-hidden-focus-", ".java").toFile();
+                } catch (IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+                tempFile.set(file);
+                Fixture f = new Fixture(documents -> true);
+                fixture.set(f);
+                unregisterOtherMainPanes(f.main);
+                FileObject editorFile = FileUtil.toFileObject(file);
+                EditorDocument document = restorableDocument(editorFile);
+                mainDocument.set(document);
+                Tab mainTab = new Tab("Main editor");
+                mainTab.setUserData(editorFile);
+                NbfxTabPane.setDocument(mainTab, document);
+                NbfxTabPane.attachTab(f.main, mainTab);
+                Tab hiddenTab = new Tab("Hidden view");
+                NbfxTabPane.setViewId(hiddenTab, "restore.visibility.focus");
+                ContentManager contentManager = (ContentManager) Proxy.newProxyInstance(
+                        ContentManager.class.getClassLoader(), new Class<?>[]{ContentManager.class},
+                        (proxy, method, args) -> "openFile".equals(method.getName())
+                                ? null : method.invoke(f.contentManager, args));
+                MockLookup.setLayersAndInstances(contentManager);
+                PaneLayout main = PaneLayout.docked(PaneRole.MAIN,
+                        List.of(new TabEntry(TabKind.EDITOR, file.getAbsolutePath(), 0, 0, 0)), 0)
+                        .withKind(PaneKind.EDITOR);
+                f.appState.setSessionLayout(new Layout(
+                        List.of(main, hiddenDetachedLayout("restore.visibility.focus")), 1));
+                SessionRestorer restorer = new SessionRestorer(
+                        f.appState, _ -> hiddenTab, () -> null);
+
+                restorer.restoreSession(focused -> {
+                    focusedDocument.set(focused);
+                    paneAtCompletion.set(NbfxTabPane.paneWithRole(PaneRole.MAIN));
+                    restored.set(true);
+                });
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = fixture.get();
+                assertTrue(restored.get());
+                assertSame(f.main, paneAtCompletion.get());
+                assertSame(mainDocument.get(), focusedDocument.get());
+                assertSame(mainDocument.get(), NbfxTabPane.documentOf(
+                        f.main.getSelectionModel().getSelectedItem()));
+                assertEquals(1, f.manager.windows().size());
+                Tab hiddenTab = NbfxTabPane.findViewTab("restore.visibility.focus").orElseThrow();
+                Stage hidden = NbfxTabPane.stageOf(hiddenTab.getTabPane());
+                assertFalse(hidden.isShowing());
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                try {
+                    Fixture f = fixture.get();
+                    if (f != null) {
+                        f.close();
+                    }
+                } finally {
+                    MockLookup.setInstances();
+                    File file = tempFile.get();
+                    if (file != null) {
+                        try {
+                            Files.deleteIfExists(file.toPath());
+                        } catch (IOException ex) {
+                            throw new UncheckedIOException(ex);
+                        }
+                    }
+                }
+                return null;
+            });
+        }
     }
 
     @Test
@@ -898,12 +1287,39 @@ public class SessionRestorerTest {
         });
     }
 
+    private static void unregisterOtherMainPanes(NbfxTabPane main) {
+        for (TabPane pane : List.copyOf(NbfxTabPane.tabPanes())) {
+            if (pane != main && NbfxTabPane.roleOf(pane) == PaneRole.MAIN) {
+                NbfxTabPane.unregister(pane);
+            }
+        }
+    }
+
+    private static PaneLayout savedDetached(AppState appState) {
+        return appState.getSessionLayout().panes().stream()
+                .filter(layout -> layout.role() == PaneRole.DETACHED)
+                .findFirst().orElseThrow();
+    }
+
+    private static PaneLayout hiddenDetachedLayout(String viewId) {
+        return detachedLayout(viewId).withFloatingOptions(new PaneLayout.FloatingOptions(
+                null, null, WindowClosePolicy.HIDE, true, false));
+    }
+
+    private static EditorDocument restorableDocument(FileObject file) {
+        return document(file, false);
+    }
+
     private static EditorDocument dirtyDocument() {
+        return document(null, true);
+    }
+
+    private static EditorDocument document(FileObject file, boolean modified) {
         return (EditorDocument) Proxy.newProxyInstance(EditorDocument.class.getClassLoader(),
                 new Class<?>[]{EditorDocument.class}, (proxy, method, args) -> switch (method.getName()) {
-                    case "isModified" -> true;
+                    case "isModified" -> modified;
                     case "getTitle" -> "Dirty";
-                    case "getFileObject" -> null;
+                    case "getFileObject" -> file;
                     case "getNode" -> new Region();
                     case "getLookup" -> Lookup.EMPTY;
                     case "sharesContentWith" -> false;

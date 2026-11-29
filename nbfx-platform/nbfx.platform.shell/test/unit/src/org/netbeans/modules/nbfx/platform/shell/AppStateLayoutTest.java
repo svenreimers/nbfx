@@ -153,9 +153,26 @@ public class AppStateLayoutTest {
         String serialized = AppState.serialize(pane);
 
         assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
-                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rfalse\t"
+                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rfalse\rtrue\t"
                 + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
         assertEquals(pane, AppState.parsePane(serialized));
+        assertTrue(AppState.parsePane(serialized).floatingOptions().visible());
+    }
+
+    @Test
+    public void hiddenDetachedFloatingOptionsRoundTrip() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "presentation", WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, true, false);
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR, options);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rtrue\rfalse\t"
+                + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+        assertFalse(AppState.parsePane(serialized).floatingOptions().visible());
     }
 
     @Test
@@ -170,10 +187,11 @@ public class AppStateLayoutTest {
     @Test
     public void floatingOptionsSurvivePaneCopyHelpers() {
         PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
-                "missing-profile", null, WindowClosePolicy.REDOCK, true);
+                "missing-profile", null, WindowClosePolicy.REDOCK, true, false);
         PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
                 List.of(PROJECTS, EDITOR), 0, null, PaneKind.VIEW, options);
 
+        assertFalse(options.visible());
         assertSame(options, pane.withKind(PaneKind.VIEW).floatingOptions());
         assertSame(options, pane.withMinimized(null).floatingOptions());
         assertSame(options, pane.withoutEditors().floatingOptions());
@@ -186,7 +204,7 @@ public class AppStateLayoutTest {
     @Test
     public void malformedFloatingOptionsFallBackWithoutLosingTabs() {
         PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
-                + "WINDOW_OPTIONS\rbad token\rUNKNOWN\rUNKNOWN\tyes\tVIEW\rprojects\r0\r0\r0");
+                + "WINDOW_OPTIONS\rbad token\rUNKNOWN\rUNKNOWN\tyes\thidden\tVIEW\rprojects\r0\r0\r0");
 
         assertNotNull(read);
         assertEquals(List.of(PROJECTS), read.tabs());
@@ -195,12 +213,19 @@ public class AppStateLayoutTest {
         assertNull(read.floatingOptions().decoration());
         assertEquals(WindowClosePolicy.CLOSE_CONTENT, read.floatingOptions().closePolicy());
         assertTrue(read.floatingOptions().resizable());
+        assertTrue("malformed visibility falls back to shown", read.floatingOptions().visible());
 
         PaneLayout truncated = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
                 + "WINDOW_OPTIONS\tVIEW\rprojects\r0\r0\r0");
         assertNotNull(truncated);
         assertEquals(List.of(PROJECTS), truncated.tabs());
         assertTrue(truncated.floatingOptions().resizable());
+        assertTrue("missing visibility falls back to shown", truncated.floatingOptions().visible());
+
+        PaneLayout beforeVisibility = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rHIDE\ttrue\tVIEW\rprojects\r0\r0\r0");
+        assertNotNull(beforeVisibility);
+        assertTrue(beforeVisibility.floatingOptions().visible());
     }
 
     @Test

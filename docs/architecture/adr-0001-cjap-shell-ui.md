@@ -408,6 +408,15 @@ api.plugins (T1)        → api.layer, api.resources
   minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating
   stages, providing in-session recovery for `HIDE`. Visibility persistence, original redock anchors,
   custom windows and the all-window schema are unchanged.
+- C3-3f appends detached visibility to the optional `WINDOW_OPTIONS` field. Missing or malformed
+  values read as visible, preserving legacy and C3-3e layouts. Capture records `Stage.isShowing()`,
+  using neutral metadata for manager-less panes. Manager-backed hidden restore configures and adopts
+  the stage without showing it or publishing its selection as active; a hidden persisted focus target
+  falls back to MAIN, and the restore callback reports that pane's actual document after focus
+  resolves. Manager-less stages have no public window handle; content/Open Views activation remains
+  their recovery path. Empty hidden windows use explicit no-show cleanup so chrome is disposed and
+  manager handles are invalidated without relying on `WINDOW_HIDDEN`. Original redock anchors, custom
+  windows/visibility, public option/state visibility and the versioned all-window schema are unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

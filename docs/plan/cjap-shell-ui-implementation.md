@@ -383,6 +383,8 @@ Acceptance: keyboard and pointer split/move/float tests.
 - C3-3e persists detached profile/decoration/close-policy/resizability with legacy fallback and
   minimal undecorated window controls; full session schema, visibility, custom windows and original
   redock anchors remain follow-up.
+- C3-3f persists detached visibility with legacy-visible fallback, restores hidden stages without
+  showing or activating them, and falls back to MAIN when persisted focus names a hidden window.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

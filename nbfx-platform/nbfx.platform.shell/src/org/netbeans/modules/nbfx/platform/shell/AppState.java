@@ -535,9 +535,18 @@ public final class AppState {
                     floatingOptions);
         }
 
-        /** Persisted detached-window options that do not contain live scene-graph objects. */
+        /**
+         * Persisted detached-window options that do not contain live scene-graph objects. Missing
+         * legacy visibility metadata reads as {@code true}.
+         */
         public record FloatingOptions(String profileId, WindowDecoration decoration,
-                WindowClosePolicy closePolicy, boolean resizable) {
+                WindowClosePolicy closePolicy, boolean resizable, boolean visible) {
+
+            /** Compatibility constructor for options written before visibility was persisted. */
+            public FloatingOptions(String profileId, WindowDecoration decoration,
+                    WindowClosePolicy closePolicy, boolean resizable) {
+                this(profileId, decoration, closePolicy, resizable, true);
+            }
 
             public FloatingOptions {
                 if (profileId != null && (profileId.isBlank() || profileId.codePoints().anyMatch(
@@ -920,7 +929,8 @@ public final class AppState {
                     .append(TAB_SEP).append(options.profileId() == null ? "" : options.profileId())
                     .append(TAB_SEP).append(options.decoration() == null ? "" : options.decoration().name())
                     .append(TAB_SEP).append(options.closePolicy().name())
-                    .append(TAB_SEP).append(options.resizable());
+                    .append(TAB_SEP).append(options.resizable())
+                    .append(TAB_SEP).append(options.visible());
         }
         for (TabEntry tab : pane.tabs()) {
             sb.append(FIELD_SEP).append(tab.kind().name())
@@ -1001,7 +1011,8 @@ public final class AppState {
         WindowClosePolicy closePolicy = parts.length > 3
                 ? parseEnum(WindowClosePolicy.class, parts[3]) : null;
         boolean resizable = parts.length <= 4 || !"false".equals(parts[4]);
-        return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable);
+        boolean visible = parts.length <= 5 || !"false".equals(parts[5]);
+        return new PaneLayout.FloatingOptions(profileId, decoration, closePolicy, resizable, visible);
     }
 
     private static String validProfileId(String value) {
