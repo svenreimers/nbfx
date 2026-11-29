@@ -606,6 +606,21 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         focusDocument(tab);
     }
 
+    /** Selects a tab after a non-activating move without publishing focus or active-component changes. */
+    static void selectTabWithoutActivation(Tab tab) {
+        TabPane pane = tab == null ? null : tab.getTabPane();
+        if (pane == null) {
+            return;
+        }
+        boolean suppressed = activationSuppressed(pane);
+        pane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        try {
+            pane.getSelectionModel().select(tab);
+        } finally {
+            restoreActivationSuppression(pane, suppressed);
+        }
+    }
+
     /** The title shown in {@code tab}'s header: its label graphic's text, or its plain text. */
     public static String titleOf(Tab tab) {
         return tab.getGraphic() instanceof Label label ? label.getText() : tab.getText();
@@ -2100,6 +2115,36 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         target.getTabs().add(Math.clamp(index, 0, target.getTabs().size()), tab);
         addTabDragHandlers(tab);
+    }
+
+    /** Moves a tab without publishing intermediate source/destination selection or focus changes. */
+    static void moveTabWithoutActivation(TabPane target, Tab tab, int index) {
+        TabPane source = tab.getTabPane();
+        boolean sourceSuppressed = source != null && activationSuppressed(source);
+        boolean targetSuppressed = activationSuppressed(target);
+        if (source != null) {
+            source.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        if (target != source) {
+            target.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        }
+        try {
+            moveTab(target, tab, index);
+        } finally {
+            restoreActivationSuppression(source, sourceSuppressed);
+            restoreActivationSuppression(target, targetSuppressed);
+        }
+    }
+
+    private static void restoreActivationSuppression(TabPane pane, boolean suppressed) {
+        if (pane == null) {
+            return;
+        }
+        if (suppressed) {
+            pane.getProperties().put(ACTIVATION_SUPPRESSED, Boolean.TRUE);
+        } else {
+            pane.getProperties().remove(ACTIVATION_SUPPRESSED);
+        }
     }
 
     /** Returns the {@link Stage} showing {@code pane}, or {@code null} if it is not in a Stage. */

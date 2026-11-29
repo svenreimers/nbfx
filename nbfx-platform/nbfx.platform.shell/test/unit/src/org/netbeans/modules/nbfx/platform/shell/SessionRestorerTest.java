@@ -37,6 +37,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import javafx.geometry.Side;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
@@ -66,9 +67,11 @@ import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
+import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.modules.nbfx.platform.workspace.WindowEnvironment;
 import org.netbeans.modules.nbfx.platform.shell.AppState.Layout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout;
+import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.FloatingOptions.RedockAnchor;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabEntry;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabKind;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
@@ -80,6 +83,7 @@ import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
@@ -945,6 +949,203 @@ public class SessionRestorerTest {
             }
             return null;
         });
+    }
+
+    @Test
+    public void restoredRedockAnchorReturnsGroupToOriginalSplit() throws InterruptedException {
+        AtomicReference<Fixture> sourceFixture = new AtomicReference<>();
+        AtomicReference<Fixture> targetFixture = new AtomicReference<>();
+        AtomicReference<Layout> savedLayout = new AtomicReference<>();
+        AtomicReference<String> originalTree = new AtomicReference<>();
+        AtomicInteger confirmations = new AtomicInteger();
+        AtomicBoolean restored = new AtomicBoolean();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture source = new Fixture();
+                sourceFixture.set(source);
+                unregisterOtherMainPanes(source.main);
+                try {
+                    ViewContent mainContent = source.open("anchor.restore.main");
+                    ViewContent rowContent = source.open("anchor.restore.row");
+                    ViewContent floatingContent = source.open("anchor.restore.floating");
+                    ViewContent extraContent = source.open("anchor.restore.extra");
+                    Tab mainTab = tab(mainContent);
+                    Tab rowTab = tab(rowContent);
+                    Tab floatingTab = tab(floatingContent);
+                    Tab extraTab = tab(extraContent);
+                    NbfxTabPane.attachTab(source.main, mainTab);
+                    NbfxTabPane.attachTab(source.main, rowTab);
+                    NbfxTabPane.attachTab(source.main, floatingTab);
+                    source.manager.dock(new DockRequest(rowContent.id(), source.main.groupId(), null,
+                            source.main.groupId(), DockPlacement.SPLIT_RIGHT, TransferMode.MOVE, Set.of()));
+                    NbfxTabPane skipped = (NbfxTabPane) Docking.area().splitArea(javafx.geometry.Side.TOP);
+                    NbfxTabPane.attachTab(skipped, new Tab("Not persistable"));
+                    NbfxTabPane lower = (NbfxTabPane) Docking.area().splitArea(javafx.geometry.Side.BOTTOM);
+                    NbfxTabPane.attachTab(lower, floatingTab);
+                    NbfxTabPane.attachTab(lower, extraTab);
+                    lower.setKind(PaneKind.EDITOR);
+                    lower.getSelectionModel().select(extraTab);
+                    List<TabPane> fullLeaves = Docking.area().leaves();
+                    originalTree.set(DockTrees.format(Docking.area().tree().retainLeaves(
+                            i -> fullLeaves.get(i) != skipped)));
+                    WindowOptions options = new WindowOptions(WindowKind.FLOATING, null, null, null, null,
+                            false, 640, 480, true, false, null, WindowClosePolicy.REDOCK);
+                    DockWindow window = source.manager.floatGroup(lower.groupId(), options);
+                    window.hide();
+
+                    SessionRestorer restorer = new SessionRestorer(source.appState, _ -> null, () -> null);
+                    restorer.captureSession(null, null);
+                    Layout captured = source.appState.getSessionLayout();
+                    savedLayout.set(captured);
+                    RedockAnchor anchor = savedDetached(source.appState).floatingOptions().redockAnchor();
+                    assertNotNull(anchor);
+                    assertTrue(anchor.leafIndex() >= 0 && anchor.leafIndex() < captured.dock().leafCount());
+                    assertTrue(anchor.farLeafIndex() >= 0 && anchor.farLeafIndex() < captured.dock().leafCount());
+                    assertTrue(anchor.leafIndex() != anchor.farLeafIndex());
+                    assertFalse(savedDetached(source.appState).floatingOptions().visible());
+                } finally {
+                    source.close();
+                    sourceFixture.set(null);
+                }
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture target = new Fixture(documents -> {
+                    confirmations.incrementAndGet();
+                    return false;
+                });
+                targetFixture.set(target);
+                unregisterOtherMainPanes(target.main);
+                Map<String, Tab> tabs = new LinkedHashMap<>();
+                for (String id : List.of("anchor.restore.main", "anchor.restore.row",
+                        "anchor.restore.floating", "anchor.restore.extra")) {
+                    Tab tab = new Tab(id);
+                    NbfxTabPane.setViewId(tab, id);
+                    tabs.put(id, tab);
+                }
+                MockLookup.setInstances(target.contentManager);
+                target.appState.setSessionLayout(savedLayout.get());
+                SessionRestorer restorer = new SessionRestorer(target.appState, tabs::get, () -> null);
+                restorer.restoreSession(_ -> restored.set(true));
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture target = targetFixture.get();
+                try {
+                    assertTrue(restored.get());
+                    Tab extraTab = NbfxTabPane.findViewTab("anchor.restore.extra").orElseThrow();
+                    NbfxTabPane pane = (NbfxTabPane) extraTab.getTabPane();
+                    FloatingWindow window = (FloatingWindow) target.manager.windows().getFirst();
+                    Stage stage = window.stage();
+                    RedockAnchor stored = savedDetached(target.appState).floatingOptions().redockAnchor();
+
+                    assertFalse(stage.isShowing());
+                    assertEquals(PaneKind.EDITOR, pane.getKind());
+                    assertEquals(List.of(
+                            NbfxTabPane.findViewTab("anchor.restore.floating").orElseThrow(), extraTab),
+                            pane.getTabs());
+                    assertSame(extraTab, pane.getSelectionModel().getSelectedItem());
+                    assertSame(Docking.area().leaves().get(stored.leafIndex()), window.anchor().leaf());
+                    assertSame(Docking.area().leaves().get(stored.farLeafIndex()), window.anchor().farLeaf());
+                    assertEquals(stored.side(), window.anchor().side());
+                    assertEquals(stored.share(), window.anchor().share(), 0.0001);
+                    assertFalse(target.manager.canUndo());
+                    assertFalse(target.manager.canRedo());
+                    AtomicInteger shown = new AtomicInteger();
+                    stage.addEventHandler(WindowEvent.WINDOW_SHOWN, _ -> shown.incrementAndGet());
+
+                    window.close();
+
+                    assertEquals(0, confirmations.get());
+                    assertEquals(0, shown.get());
+                    assertTrue(Docking.area().contains(pane));
+                    assertSame(pane, extraTab.getTabPane());
+                    assertEquals(originalTree.get(), DockTrees.format(Docking.area().tree()));
+                    assertTrue(target.manager.windows().isEmpty());
+                    assertNull(stage.getScene());
+                } finally {
+                    target.close();
+                    targetFixture.set(null);
+                }
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                if (sourceFixture.get() != null) {
+                    sourceFixture.get().close();
+                }
+                if (targetFixture.get() != null) {
+                    targetFixture.get().close();
+                }
+                MockLookup.setInstances();
+                return null;
+            });
+        }
+    }
+
+    @Test
+    public void restoredRedockAnchorIsIgnoredWhenTreeFallsBack() throws InterruptedException {
+        assertRestoredAnchorIgnored("P:MISSING", 0, 0);
+    }
+
+    @Test
+    public void restoredRedockAnchorWithMissingFarLeafIsIgnored() throws InterruptedException {
+        assertRestoredAnchorIgnored("P:MAIN", 0, 1);
+    }
+
+    private static void assertRestoredAnchorIgnored(String tree, int leaf, int far) throws InterruptedException {
+        AtomicReference<Fixture> fixture = new AtomicReference<>();
+        AtomicBoolean restored = new AtomicBoolean();
+        try {
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = new Fixture();
+                fixture.set(f);
+                unregisterOtherMainPanes(f.main);
+                Tab mainTab = new Tab("Main");
+                Tab hiddenTab = new Tab("Hidden");
+                NbfxTabPane.setViewId(mainTab, "anchor.fallback.main");
+                NbfxTabPane.setViewId(hiddenTab, "anchor.fallback.hidden");
+                NbfxTabPane.attachTab(f.main, mainTab);
+                Map<String, Tab> tabs = Map.of("anchor.fallback.main", mainTab,
+                        "anchor.fallback.hidden", hiddenTab);
+                PaneLayout detached = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                        List.of(TabEntry.view("anchor.fallback.hidden")), 0, null, PaneKind.VIEW,
+                        new PaneLayout.FloatingOptions(null, null, WindowClosePolicy.REDOCK, true, false,
+                                new RedockAnchor(leaf, far, Side.RIGHT, 0.3)));
+                f.appState.setSessionLayout(new Layout(List.of(
+                        PaneLayout.docked(PaneRole.MAIN,
+                                List.of(TabEntry.view("anchor.fallback.main")), 0), detached),
+                        1, DockTrees.parse(tree)));
+                MockLookup.setInstances(f.contentManager);
+                SessionRestorer restorer = new SessionRestorer(f.appState, tabs::get, () -> null);
+                restorer.restoreSession(_ -> restored.set(true));
+                return null;
+            });
+            JavaFxTestSupport.onFx(() -> {
+                Fixture f = fixture.get();
+                try {
+                    assertTrue(restored.get());
+                    FloatingWindow window = (FloatingWindow) f.manager.windows().getFirst();
+                    assertNull(window.anchor());
+                    window.close();
+                    Tab hiddenTab = NbfxTabPane.findViewTab("anchor.fallback.hidden").orElseThrow();
+                    assertSame(f.main, hiddenTab.getTabPane());
+                    assertTrue(f.manager.windows().isEmpty());
+                } finally {
+                    f.close();
+                    fixture.set(null);
+                }
+                return null;
+            });
+        } finally {
+            JavaFxTestSupport.onFx(() -> {
+                if (fixture.get() != null) {
+                    fixture.get().close();
+                }
+                MockLookup.setInstances();
+                return null;
+            });
+        }
     }
 
     @Test

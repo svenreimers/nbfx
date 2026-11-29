@@ -417,6 +417,17 @@ api.plugins (T1)        → api.layer, api.resources
   their recovery path. Empty hidden windows use explicit no-show cleanup so chrome is disposed and
   manager handles are invalidated without relying on `WINDOW_HIDDEN`. Original redock anchors, custom
   windows/visibility, public option/state visibility and the versioned all-window schema are unchanged.
+- C3-3g appends an optional whole-group redock anchor to the marked detached options field. Capture
+  translates the live `DockArea.Anchor` into depth-first indices of the persisted pruned dock tree;
+  single-content floats and manager-less panes have no anchor. Startup pruning remaps or forgets those
+  indices. Restore resolves them only after the exact recorded tree has been rebuilt, and adopts the
+  floating pane with the resulting live anchor plus the tree shape and identity-ordered leaf snapshot;
+  later structural mutations invalidate it. `REDOCK` close reattaches that same pane at its original
+  side/share, including while hidden; without a usable anchor it retains the per-tab
+  home/main fallback. Explicit `WindowManager.redock` remains request-driven, restore creates no undo
+  edit, and redock success no longer depends on Stage visibility. Custom windows, stable detached
+  identities, anchors into minimized panes, persisted undo history and the all-window schema remain
+  unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
@@ -462,9 +473,9 @@ C6-2 lands, so custom shells do not reimplement default-shell behavior.
 
 - Floating detaches a group/content without changing content ownership. An empty source group is
   removed or retained by `ViewArea`/product policy.
-- `WindowClosePolicy` is explicit: `REDOCK`, `CLOSE_CONTENT` or `HIDE`. The default floating-window
-  policy is `REDOCK`; main-window close requests close/redock for all owned windows and may be vetoed
-  by dirty content.
+- `WindowClosePolicy` is explicit: `REDOCK`, `CLOSE_CONTENT` or `HIDE`. The compatibility/default
+  floating-window policy is `CLOSE_CONTENT`; main-window close requests close/redock for all owned
+  windows and may be vetoed by dirty content.
 - Closing an owner window applies the same policy to owned floating/custom windows.
 - Focus has three separate facts: OS-window activation, logical selection and keyboard focus.
   `FocusController` publishes window/group/content context and restores focus after float/redock/

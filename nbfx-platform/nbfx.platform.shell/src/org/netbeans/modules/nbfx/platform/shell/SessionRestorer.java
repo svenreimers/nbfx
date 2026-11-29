@@ -187,7 +187,7 @@ public final class SessionRestorer {
         int focused = -1;
         for (Map.Entry<TabPane, PaneLayout> entry : captured.entrySet()) {
             TabPane pane = entry.getKey();
-            PaneLayout layout = entry.getValue();
+            PaneLayout layout = withRedockAnchor(pane, entry.getValue(), keptLeaves);
             if (slides != null && slides.isMinimized(pane)) {
                 layout = layout.withMinimized(minimizedState(pane, slides, area, keptLeaves, capturedPanes));
             }
@@ -262,6 +262,26 @@ public final class SessionRestorer {
             return layout.withFloatingOptions(stored);
         }
         return PaneLayout.docked(role, tabs, activeIndex).withKind(NbfxTabPane.kindOf(pane));
+    }
+
+    /** Adds a whole-group float's original position, indexed into the persisted pruned tree. */
+    private static PaneLayout withRedockAnchor(TabPane pane, PaneLayout layout, List<TabPane> leaves) {
+        if (!(pane instanceof NbfxTabPane nbfx) || layout.floatingOptions() == null
+                || !(Docking.windowManager() instanceof DefaultWindowManager manager)) {
+            return layout;
+        }
+        Anchor<TabPane> anchor = manager.floatingAnchor(nbfx);
+        if (anchor == null || anchor.joins()) {
+            return layout;
+        }
+        int leaf = leaves.indexOf(anchor.leaf());
+        int far = leaves.indexOf(anchor.farLeaf());
+        if (leaf < 0 || far < 0) {
+            return layout;
+        }
+        PaneLayout.FloatingOptions.RedockAnchor stored =
+                new PaneLayout.FloatingOptions.RedockAnchor(leaf, far, anchor.side(), anchor.share());
+        return layout.withFloatingOptions(layout.floatingOptions().withRedockAnchor(stored));
     }
 
     /**
@@ -451,7 +471,7 @@ public final class SessionRestorer {
                 if (tabs.isEmpty()) {
                     continue;
                 }
-                TabPane detached = restoreDetachedPane(pane, tabs, activeTab(tabs, pane.activeIndex()));
+                TabPane detached = restoreDetachedPane(pane, tabs, activeTab(tabs, pane.activeIndex()), shaped);
                 if (pane == focusedPane) {
                     focusTarget = detached;
                 }
@@ -507,15 +527,20 @@ public final class SessionRestorer {
 
     /** Recreates one persisted detached window and adopts it into the installed shell manager. */
     static TabPane restoreDetachedPane(PaneLayout layout, List<Tab> tabs, Tab active) {
+        return restoreDetachedPane(layout, tabs, active, null);
+    }
+
+    private static TabPane restoreDetachedPane(PaneLayout layout, List<Tab> tabs, Tab active, Shaped shaped) {
         double[] bounds = AppState.clampBounds(layout.x(), layout.y(), layout.width(), layout.height());
         boolean visible = layout.floatingOptions() == null || layout.floatingOptions().visible();
+        Anchor<TabPane> anchor = resolveRedockAnchor(layout, shaped);
         if (Docking.windowManager() instanceof DefaultWindowManager manager) {
             WindowOptions options = manager.restoredFloatingOptions(
                     tabs, active, bounds[2], bounds[3], layout.floatingOptions());
             return NbfxTabPane.openDetachedWindow(tabs, active,
                     bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), visible, pane -> {
                         pane.setKind(layout.kind());
-                        manager.adoptRestoredFloating(pane, options);
+                        manager.adoptRestoredFloating(pane, options, anchor);
                     });
         }
         TabPane detached = NbfxTabPane.openDetachedWindow(tabs, active,
@@ -524,6 +549,20 @@ public final class SessionRestorer {
             nbfx.setKind(layout.kind());
         }
         return detached;
+    }
+
+    /** Resolves positional metadata only after the exact recorded tree has been rebuilt. */
+    private static Anchor<TabPane> resolveRedockAnchor(PaneLayout layout, Shaped shaped) {
+        PaneLayout.FloatingOptions.RedockAnchor stored = layout.floatingOptions() == null
+                ? null : layout.floatingOptions().redockAnchor();
+        if (stored == null || shaped == null || !shaped.recordedShape()
+                || stored.leafIndex() >= shaped.leaves().size()
+                || stored.farLeafIndex() >= shaped.leaves().size()) {
+            return null;
+        }
+        TabPane leaf = shaped.leaves().get(stored.leafIndex());
+        TabPane far = shaped.leaves().get(stored.farLeafIndex());
+        return new Anchor<>(leaf, far, stored.side(), stored.share());
     }
 
     /**
