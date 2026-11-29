@@ -400,6 +400,14 @@ api.plugins (T1)        → api.layer, api.resources
   with the legacy reduced menu/toolbar predicates while carrying the selected profile id for static
   action filtering. Raw/manager-less detached paths retain the legacy fallback. Detached region
   mounting, custom-window chrome and per-window option persistence remain separate work.
+- C3-3e persists detached `profileId`, decoration, close policy and resizability in an optional
+  marked pane field. Capture reads the manager's retained effective options; restore treats a valid
+  declarative profile id as explicit ahead of content hints/policy and falls back per field for
+  malformed or unknown values. Legacy lines remain readable; title stays content-derived, while
+  icon/owner/modality are not persisted and use runtime defaults. Undecorated floating stages receive
+  minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating
+  stages, providing in-session recovery for `HIDE`. Visibility persistence, original redock anchors,
+  custom windows and the all-window schema are unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

@@ -23,11 +23,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import javafx.event.Event;
+import javafx.event.EventType;
 import javafx.scene.Node;
 import javafx.scene.control.Tab;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
@@ -89,6 +93,22 @@ public class WindowChromeRuntimeTest {
 
                 DockWindow window = manager.floatContent(content.id(), options(WindowKind.FLOATING));
                 assertEquals(StageStyle.UNDECORATED, ((Stage) window.window()).getStyle());
+                assertTrue(window.window().getScene().lookup(".nbfx-detached-titlebar") != null);
+                assertTrue(window.window().getScene().lookup(".nbfx-detached-resize-vertical") != null);
+                assertTrue(window.window().getScene().lookup(".nbfx-detached-resize-horizontal") != null);
+                Stage stage = (Stage) window.window();
+                double oldWidth = stage.getWidth();
+                Node right = stage.getScene().lookup(".nbfx-detached-resize-vertical");
+                Event.fireEvent(right, mouse(MouseEvent.MOUSE_PRESSED, 500, 500));
+                Event.fireEvent(right, mouse(MouseEvent.MOUSE_DRAGGED, 540, 500));
+                assertEquals(oldWidth + 40, stage.getWidth(), 0.001);
+                double oldX = stage.getX();
+                double oldY = stage.getY();
+                Node titleBar = stage.getScene().lookup(".nbfx-detached-titlebar");
+                Event.fireEvent(titleBar, mouse(MouseEvent.MOUSE_PRESSED, 200, 200));
+                Event.fireEvent(titleBar, mouse(MouseEvent.MOUSE_DRAGGED, 220, 230));
+                assertEquals(oldX + 20, stage.getX(), 0.001);
+                assertEquals(oldY + 30, stage.getY(), 0.001);
                 assertEquals("presentation", window.state().profileId());
                 assertEquals("presentation", ((FloatingWindow) window).options().profile().id());
                 assertEquals(1, resolutions.get());
@@ -216,14 +236,14 @@ public class WindowChromeRuntimeTest {
                 Stage stage = (Stage) window.window();
                 assertEquals("presentation", received.get().id());
                 assertEquals(1, builds.get());
-                assertSame(bars, ((BorderPane) stage.getScene().getRoot()).getTop());
+                assertSame(bars, ((BorderPane) stage.getScene().lookup(".nbfx-detached-content")).getTop());
 
                 navigator.getSelectionModel().select(secondTab);
 
                 assertEquals("presentation", window.state().profileId());
                 assertSame(received.get(), ((FloatingWindow) window).options().profile());
                 assertEquals(1, builds.get());
-                assertSame(bars, ((BorderPane) stage.getScene().getRoot()).getTop());
+                assertSame(bars, ((BorderPane) stage.getScene().lookup(".nbfx-detached-content")).getTop());
             } finally {
                 manager.windows().forEach(DockWindow::close);
                 NbfxTabPane.unregister(main);
@@ -346,6 +366,11 @@ public class WindowChromeRuntimeTest {
             }
             return null;
         });
+    }
+
+    private static MouseEvent mouse(EventType<MouseEvent> type, double screenX, double screenY) {
+        return new MouseEvent(type, 0, 0, screenX, screenY, MouseButton.PRIMARY, 1,
+                false, false, false, false, true, false, false, false, false, false, null);
     }
 
     private static DefaultWindowManager manager(DefaultContentManager contentManager,

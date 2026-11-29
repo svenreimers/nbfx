@@ -907,13 +907,20 @@ restore.
 C3-3b adopts recreated detached session panes into `DefaultWindowManager`. Restored floating windows
 preserve tabs, selection, bounds and pane kind, and appear in `WindowManager.windows()`. Restoration
 itself creates no undo edit and does not re-run dock policy; later hide/show/close/redock operations use
-the normal manager lifecycle, and redock remains undoable. Restore uses neutral `CLOSE_CONTENT`
-options. C3-3c resolves the effective FLOATING/CUSTOM profile and decoration before the first show
-and retains the profile id in `WindowState`; restored detached windows use the same pre-show path.
+the normal manager lifecycle, and redock remains undoable. Options-less legacy restore defaults to
+`CLOSE_CONTENT`, resizable, and normal profile resolution. C3-3c resolves the effective
+FLOATING/CUSTOM profile and decoration before the first show and retains the profile id in
+`WindowState`; restored detached windows use the same pre-show path.
 C3-3d also delivers the effective profile to detached menu/toolbar creation before the stage is shown.
 IDE detached chrome intersects it with the legacy reduced predicates and uses the selected profile id
-for declarative static-action filtering. Detached region mounting, custom-window chrome, per-window
-option persistence and the all-window session schema remain follow-up work.
+for declarative static-action filtering. C3-3e persists detached profile id, decoration, close policy
+and resizability; a valid persisted declarative profile wins over content hints, while malformed or
+unknown values fall back per field: invalid close policy becomes `CLOSE_CONTENT`, invalid resizability
+becomes `true`, and an unknown profile uses normal hint/policy resolution. Title stays content-derived;
+icon, owner and modality are not persisted and use runtime defaults. Undecorated floating stages get
+minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating stages
+for in-session `HIDE` recovery. Detached region mounting, custom-window chrome, visibility persistence,
+original redock anchors and the all-window session schema remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

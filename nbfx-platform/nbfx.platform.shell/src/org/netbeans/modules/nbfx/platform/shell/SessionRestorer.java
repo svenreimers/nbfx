@@ -22,6 +22,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.logging.Level;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree;
@@ -247,9 +248,19 @@ public final class SessionRestorer {
             return null;
         }
         if (role == PaneRole.DETACHED) {
-            return new PaneLayout(role, stage.getX(), stage.getY(),
+            PaneLayout layout = new PaneLayout(role, stage.getX(), stage.getY(),
                     stage.getWidth(), stage.getHeight(), tabs, activeIndex)
                     .withKind(NbfxTabPane.kindOf(pane));
+            if (pane instanceof NbfxTabPane nbfx
+                    && Docking.windowManager() instanceof DefaultWindowManager manager) {
+                WindowOptions options = manager.floatingOptions(nbfx);
+                if (options != null) {
+                    layout = layout.withFloatingOptions(new PaneLayout.FloatingOptions(
+                            options.profile() == null ? null : options.profile().id(),
+                            options.decoration(), options.closePolicy(), options.resizable()));
+                }
+            }
+            return layout;
         }
         return PaneLayout.docked(role, tabs, activeIndex).withKind(NbfxTabPane.kindOf(pane));
     }
@@ -570,8 +581,8 @@ public final class SessionRestorer {
     static TabPane restoreDetachedPane(PaneLayout layout, List<Tab> tabs, Tab active) {
         double[] bounds = AppState.clampBounds(layout.x(), layout.y(), layout.width(), layout.height());
         if (Docking.windowManager() instanceof DefaultWindowManager manager) {
-            org.netbeans.api.nbfx.shell.WindowOptions options = manager.restoredFloatingOptions(
-                    tabs, active, bounds[2], bounds[3]);
+            WindowOptions options = manager.restoredFloatingOptions(
+                    tabs, active, bounds[2], bounds[3], layout.floatingOptions());
             return NbfxTabPane.openDetachedWindow(tabs, active,
                     bounds[0], bounds[1], bounds[2], bounds[3], options.profile(), pane -> {
                         pane.setKind(layout.kind());

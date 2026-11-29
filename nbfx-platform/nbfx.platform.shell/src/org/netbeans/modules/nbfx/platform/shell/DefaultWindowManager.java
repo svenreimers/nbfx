@@ -56,8 +56,11 @@ import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.ShellChromeProfile;
+import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowContent;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
@@ -1206,10 +1209,26 @@ final class DefaultWindowManager implements WindowManager {
         }
     }
 
+    /** Effective options retained by a manager-owned floating pane, or {@code null} for raw panes. */
+    WindowOptions floatingOptions(NbfxTabPane pane) {
+        FloatingWindow window = floating.get(pane);
+        return window == null ? null : window.options();
+    }
+
     /** Resolves neutral restored-window options before the restored stage is shown. */
     WindowOptions restoredFloatingOptions(List<Tab> tabs, Tab active, double width, double height) {
-        WindowOptions restored = new WindowOptions(WindowKind.FLOATING, null, null, null, null,
-                false, width, height, true, false, null, WindowClosePolicy.CLOSE_CONTENT);
+        return restoredFloatingOptions(tabs, active, width, height, null);
+    }
+
+    /** Restores persisted detached options, with a valid profile id taking precedence over hints. */
+    WindowOptions restoredFloatingOptions(List<Tab> tabs, Tab active, double width, double height,
+            AppState.PaneLayout.FloatingOptions stored) {
+        ShellChromeProfile profile = stored == null || stored.profileId() == null ? null
+                : ShellProfileRegistry.find(stored.profileId()).orElse(null);
+        WindowOptions restored = new WindowOptions(WindowKind.FLOATING, profile, null, null, null,
+                false, width, height, stored == null || stored.resizable(), false,
+                stored == null ? null : stored.decoration(),
+                stored == null ? WindowClosePolicy.CLOSE_CONTENT : stored.closePolicy());
         return effectiveWindowOptions(restored, tabLookup(tabs, active));
     }
 
@@ -1281,6 +1300,9 @@ final class DefaultWindowManager implements WindowManager {
             }
             applyWindowIcon(stage, options.icon());
             stage.setResizable(options.resizable());
+            if (options.kind() == WindowKind.FLOATING && options.decoration() == WindowDecoration.UNDECORATED) {
+                DetachedWindowChrome.install(stage, options.resizable());
+            }
             stage.setX(x);
             stage.setY(y);
         };

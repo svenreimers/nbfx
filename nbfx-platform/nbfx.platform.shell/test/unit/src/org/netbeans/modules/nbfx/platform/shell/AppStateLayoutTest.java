@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.shell;
 
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.modules.nbfx.platform.shell.AppState.Layout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.Minimized;
@@ -38,6 +40,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -138,6 +141,66 @@ public class AppStateLayoutTest {
         assertNotNull(read);
         assertEquals(PaneKind.EDITOR, read.kind());
         assertTrue(AppState.serialize(pane).startsWith("DETACHED#EDITOR\t"));
+    }
+
+    @Test
+    public void detachedFloatingOptionsRoundTripWithStableFormat() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "presentation", WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, false);
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR, options);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rfalse\t"
+                + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+    }
+
+    @Test
+    public void legacyDetachedLayoutHasNoFloatingOptions() {
+        PaneLayout read = AppState.parsePane(
+                "DETACHED\t100\t200\t640\t480\t0\tVIEW\rprojects\r0\r0\r0");
+
+        assertNotNull(read);
+        assertNull(read.floatingOptions());
+    }
+
+    @Test
+    public void floatingOptionsSurvivePaneCopyHelpers() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "missing-profile", null, WindowClosePolicy.REDOCK, true);
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(PROJECTS, EDITOR), 0, null, PaneKind.VIEW, options);
+
+        assertSame(options, pane.withKind(PaneKind.VIEW).floatingOptions());
+        assertSame(options, pane.withMinimized(null).floatingOptions());
+        assertSame(options, pane.withoutEditors().floatingOptions());
+        assertNull(PaneLayout.docked(PaneRole.MAIN, List.of(PROJECTS), 0)
+                .withFloatingOptions(options).floatingOptions());
+        assertFalse(AppState.serialize(PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0))
+                .contains("WINDOW_OPTIONS"));
+    }
+
+    @Test
+    public void malformedFloatingOptionsFallBackWithoutLosingTabs() {
+        PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\rbad token\rUNKNOWN\rUNKNOWN\tyes\tVIEW\rprojects\r0\r0\r0");
+
+        assertNotNull(read);
+        assertEquals(List.of(PROJECTS), read.tabs());
+        assertNotNull(read.floatingOptions());
+        assertNull(read.floatingOptions().profileId());
+        assertNull(read.floatingOptions().decoration());
+        assertEquals(WindowClosePolicy.CLOSE_CONTENT, read.floatingOptions().closePolicy());
+        assertTrue(read.floatingOptions().resizable());
+
+        PaneLayout truncated = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\tVIEW\rprojects\r0\r0\r0");
+        assertNotNull(truncated);
+        assertEquals(List.of(PROJECTS), truncated.tabs());
+        assertTrue(truncated.floatingOptions().resizable());
     }
 
     @Test

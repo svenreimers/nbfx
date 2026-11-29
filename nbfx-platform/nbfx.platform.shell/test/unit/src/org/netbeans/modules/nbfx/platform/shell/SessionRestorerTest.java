@@ -32,8 +32,10 @@ import java.util.function.Supplier;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 import javafx.stage.Stage;
 import javafx.stage.StageStyle;
@@ -47,7 +49,9 @@ import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileHint;
+import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.view.ViewProvider;
@@ -186,6 +190,143 @@ public class SessionRestorerTest {
                 assertTrue(navigator.getTabs().contains(tab));
             } finally {
                 NbfxTabPane.unregister(navigator);
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void capturePersistsEffectiveFloatingOptions() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture();
+            try {
+                ViewContent content = f.open("restore.options.capture");
+                Tab tab = tab(content);
+                NbfxTabPane source = (NbfxTabPane) Docking.area().split(
+                        new org.netbeans.modules.nbfx.platform.workspace.DropTarget<>(
+                                f.main, javafx.geometry.Side.RIGHT));
+                NbfxTabPane.attachTab(source, tab);
+                WindowOptions options = new WindowOptions(WindowKind.FLOATING,
+                        ShellProfileRegistry.find("presentation").orElseThrow(), null, null, null,
+                        false, 640, 480, false, false, WindowDecoration.NATIVE,
+                        WindowClosePolicy.HIDE);
+                f.manager.floatGroup(source.groupId(), options);
+
+                SessionRestorer restorer = new SessionRestorer(f.appState, _ -> null, () -> null);
+                restorer.captureSession(null, null);
+                PaneLayout saved = f.appState.getSessionLayout().panes().stream()
+                        .filter(layout -> layout.role() == PaneRole.DETACHED)
+                        .findFirst().orElseThrow();
+
+                assertEquals("presentation", saved.floatingOptions().profileId());
+                assertEquals(WindowDecoration.NATIVE, saved.floatingOptions().decoration());
+                assertEquals(WindowClosePolicy.HIDE, saved.floatingOptions().closePolicy());
+                assertFalse(saved.floatingOptions().resizable());
+                assertEquals(640, saved.width(), 0.001);
+                assertEquals(480, saved.height(), 0.001);
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void restoreAppliesPersistedOptionsBeforeContentHint() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture(null, () -> Lookup.EMPTY);
+            try {
+                ViewContent content = new ViewContent(new View("restore.options.apply", "Options",
+                        Lookups.singleton(new ShellProfileHint("floating-editor"))));
+                f.contentManager.open(content);
+                Tab tab = tab(content);
+                PaneLayout.FloatingOptions stored = new PaneLayout.FloatingOptions(
+                        "presentation", WindowDecoration.NATIVE, WindowClosePolicy.HIDE, false);
+                PaneLayout layout = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                        List.of(TabEntry.view("restore.options.apply")), 0, null,
+                        PaneKind.VIEW, stored);
+
+                NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        layout, List.of(tab), tab);
+                DockWindow window = f.manager.windows().getFirst();
+
+                assertEquals("presentation", window.state().profileId());
+                assertEquals(StageStyle.DECORATED, NbfxTabPane.stageOf(pane).getStyle());
+                assertFalse(NbfxTabPane.stageOf(pane).isResizable());
+                assertEquals(WindowClosePolicy.HIDE, ((FloatingWindow) window).options().closePolicy());
+                window.close();
+                assertFalse(window.window().isShowing());
+                assertEquals(List.of(window), f.manager.windows());
+                assertFalse(f.manager.canUndo());
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void unknownPersistedProfileFallsBackToContentHint() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture(null, () -> Lookup.EMPTY);
+            try {
+                ViewContent content = new ViewContent(new View("restore.options.unknown", "Unknown",
+                        Lookups.singleton(new ShellProfileHint("floating-editor"))));
+                f.contentManager.open(content);
+                Tab tab = tab(content);
+                PaneLayout layout = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                        List.of(TabEntry.view("restore.options.unknown")), 0, null,
+                        PaneKind.VIEW, new PaneLayout.FloatingOptions(
+                                "missing-profile", null, WindowClosePolicy.CLOSE_CONTENT, true));
+
+                NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        layout, List.of(tab), tab);
+                DockWindow window = f.manager.windows().getFirst();
+
+                assertEquals("floating-editor", window.state().profileId());
+                assertTrue(NbfxTabPane.stageOf(pane).isResizable());
+            } finally {
+                f.close();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void restoredUndecoratedWindowHasUsableChrome() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Fixture f = new Fixture(null, () -> Lookup.EMPTY);
+            try {
+                ViewContent content = new ViewContent(new View("restore.options.chrome", "Chrome",
+                        Lookup.EMPTY));
+                f.contentManager.open(content);
+                Tab tab = tab(content);
+                PaneLayout layout = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                        List.of(TabEntry.view("restore.options.chrome")), 0, null,
+                        PaneKind.VIEW, new PaneLayout.FloatingOptions(
+                                "presentation", WindowDecoration.UNDECORATED,
+                                WindowClosePolicy.HIDE, false));
+
+                NbfxTabPane pane = (NbfxTabPane) SessionRestorer.restoreDetachedPane(
+                        layout, List.of(tab), tab);
+                DockWindow window = f.manager.windows().getFirst();
+                Stage stage = NbfxTabPane.stageOf(pane);
+                BorderPane root = (BorderPane) stage.getScene().getRoot();
+
+                assertEquals(StageStyle.UNDECORATED, stage.getStyle());
+                assertFalse(stage.isResizable());
+                assertTrue(root.getTop().getStyleClass().contains("nbfx-detached-titlebar"));
+                assertTrue(stage.getScene().lookup(".nbfx-detached-resize-vertical") == null);
+                assertTrue(stage.getScene().lookup(".nbfx-detached-resize-horizontal") == null);
+                Button close = (Button) stage.getScene().lookup(".nbfx-detached-titlebar .close");
+                assertTrue(close != null);
+                close.fire();
+                assertFalse(stage.isShowing());
+                assertEquals(List.of(window), f.manager.windows());
+                f.manager.select(content.id());
+                assertTrue(stage.isShowing());
+            } finally {
+                f.close();
             }
             return null;
         });
