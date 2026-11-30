@@ -63,6 +63,8 @@ final class CustomWindow implements DockWindow {
         NbfxTheme.apply(scene);
         stage.setScene(scene);
         Objects.requireNonNull(configure, "configure").accept(stage);
+        stage.setWidth(options.width());
+        stage.setHeight(options.height());
         stage.setOnCloseRequest(event -> {
             if (options.closePolicy() == WindowClosePolicy.HIDE) {
                 event.consume();

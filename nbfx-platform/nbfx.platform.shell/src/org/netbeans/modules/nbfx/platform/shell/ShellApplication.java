@@ -184,10 +184,15 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         Budget.mark("fxStart");
         sessionRestorer.reservePersistedIdentities();
         this.stage = stage;
-        NbfxTheme.install();
-        prepare();
         bindViewContentLifecycle();
         bindEditorContentLifecycle();
+        NbfxTheme.install();
+        try {
+            prepare();
+        } catch (RuntimeException | Error ex) {
+            unbindContentLifecycles();
+            throw ex;
+        }
         WindowComposition composition = WindowCompositionResolver.resolve();
         Lookup shellLookup = shellLookup();
         WindowPaneContext paneContext = new WindowPaneContext(shellLookup, composition.panes(), this,
@@ -358,14 +363,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     @Override
     public void stop() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
+        unbindContentLifecycles();
         if (!stateCaptured) {
             captureSession();
         }
@@ -403,6 +401,17 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         }
         LOG.info("JavaFX shell stopping, shutting down the NetBeans Platform...");
         LifecycleManager.getDefault().exit();
+    }
+
+    private void unbindContentLifecycles() {
+        if (viewLifecycle != null) {
+            NbfxTabPane.removeViewLifecycle(viewLifecycle);
+            viewLifecycle = null;
+        }
+        if (editorLifecycle != null) {
+            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
+            editorLifecycle = null;
+        }
     }
 
     private void closeShellFrame() {

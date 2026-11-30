@@ -126,6 +126,9 @@ public final class SessionRestorer {
             }
         }
         captureLayout();
+        if (Docking.windowManager() instanceof DefaultWindowManager manager) {
+            manager.captureCustomWindows(appState);
+        }
     }
 
     private void captureExpansion(File project, Collection<? extends ViewStateProvider> providers) {
