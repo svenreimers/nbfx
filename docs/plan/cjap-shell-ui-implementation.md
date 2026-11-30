@@ -260,6 +260,10 @@ Acceptance: property/fuzz tests; normalization is idempotent.
 - Missing/corrupt persisted state produces diagnostics and falls back deterministically to the
   normalized product default layout.
 
+C3-4a starts this slice: `SessionState`/`SessionWindowState` model all windows, `ViewStateStore`
+writes schema 2, and the legacy single-window snapshot migrates once as the MAIN entry with its
+backup retained. Detached/custom window entries move into the session next.
+
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.
 

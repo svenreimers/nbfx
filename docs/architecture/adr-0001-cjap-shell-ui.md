@@ -184,7 +184,8 @@ api.plugins (T1)        → api.layer, api.resources
 - `SessionState` is all windows plus the active window.
 - `WindowStateStore` owns `SessionState`; `ContentStateStore` owns only per-content payloads keyed by
   `ContentId`/instance key. It does not own order or window placement.
-- `DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
+- `DockWindow.state()` returns `WindowState`; the session-level `WindowSystem.snapshot()` contract that
+  returns `SessionState` remains the final wiring step.
 - Persistence implementation follows the neutral content-id/state contract; C1-3 is resequenced.
 - C4-1 lands the content vocabulary and lifecycle in `api.content` (`ContentId`, `ContentKind`,
   `ContentState`, `Content`, `ContentFactory`, `ContentRequirements`, `ContentManager`) and the
@@ -457,6 +458,13 @@ api.plugins (T1)        → api.layer, api.resources
   layout returned by `saveState()`; restore passes it unchanged to `CustomWindowProvider`. Malformed
   or oversized layout is dropped while preserving the rest of the descriptor. The shell does not
   interpret or apply custom layout; the versioned all-window schema remains unchanged.
+- C3-4a starts the versioned all-window schema: `SessionState`/`SessionWindowState` in `api.shell`
+  carry every window's stable id, kind and `WindowState` plus the active id without JavaFX types.
+  `ViewStateStore` writes schema 2 session entries behind a completion marker and last schema flip,
+  migrates the legacy single-window snapshot once as the canonical MAIN entry, retains the old keys
+  as backup, preserves unknown future schemas without rewriting, and falls back deterministically on
+  corruption, duplicates or a missing active id. The window system populates MAIN now; detached and
+  custom entries move into the session in a follow-up slice.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

@@ -1782,6 +1782,11 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 
 `ContentStateStore` does not own content order or window placement.
 
+The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 persists a
+`SessionState` under one `session/windows/<hashed id>` entry per window. The window system currently
+populates the canonical MAIN entry; detached and custom windows still use their existing shell
+sidecars and move into the session in a follow-up slice.
+
 ### 19.2 WindowState and SessionState
 
 `WindowState` is one window and contains:
@@ -1791,9 +1796,12 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 - geometry/profile/decoration;
 - references to content-state payloads.
 
-`SessionState` contains all `WindowState`s plus the active window id.
+`SessionState` contains all `WindowState`s plus the active window id. A non-empty session must contain
+exactly one MAIN entry with the canonical `nbfx:window.main` id.
 
-`DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
+`DockWindow.state()` returns `WindowState`. A session-level `WindowSystem` snapshot that returns
+`SessionState` is the remaining wiring step; the current `WindowSystem` still works through
+`WindowState`.
 
 No JavaFX types are persisted.
 
@@ -1805,6 +1813,20 @@ No JavaFX types are persisted.
 - missing content/window/monitor/corruption produces diagnostics and deterministic fallback to the
   normalized product default layout;
 - public compatibility APIs are not retained.
+
+A legacy single-window snapshot is wrapped as the canonical MAIN entry and rewritten as schema 2 on
+first read while its original keys stay as the backup. The session is written only after all window
+entries, the backup and a completion marker, and the schema is flipped last; an interrupted write is
+therefore read as incomplete and falls back to the backup instead of masking it.
+
+A corrupt or incomplete session falls back to that backup, then to the defaults. An unknown future
+schema is read through the backup only and is never rewritten, so newer data survives a downgrade.
+Window entries are read in stable identity order; duplicate or unreadable entries are skipped, a
+missing active id falls back to MAIN and then the first window, and a non-empty session without a
+single unique MAIN invalidates the session rather than resurrecting a partial one.
+
+`SessionState`/`SessionWindowState` live in `api.shell` and contain only ids, kinds, strings and
+numbers; no JavaFX type is persisted.
 
 ## 20. Extensions and ownership
 
