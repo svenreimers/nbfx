@@ -389,6 +389,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   exact tree restore, and makes REDOCK close return the same group to its original split/share.
 - C3-3h persists detached group/window identities with pre-shaping reservation, legacy fallback and
   deterministic duplicate/live-collision handling.
+- C3-3i reconciles product-recreated custom windows with persisted visibility and remembered bounds,
+  pruning closed windows without treating legacy bounds as liveness.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

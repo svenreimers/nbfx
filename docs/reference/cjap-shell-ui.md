@@ -790,6 +790,14 @@ public record WindowContentState(
 
 `WindowContentState.payload` is opaque to the shell and owned by the content implementation.
 
+C3-3i adds a separate live custom-window descriptor for visibility and remembered bounds. The product
+must still recreate its `WindowContent` and call `WindowManager.createCustomWindow` with the same
+`WindowId`; the shell then applies persisted visibility before the first show and restores geometry only
+when both the saved and current `WindowOptions.rememberBounds()` values are true. Closed custom windows
+are pruned at capture and removed immediately on explicit close. Legacy bounds alone never resurrect a
+window. Content payloads, profiles, decoration, close policy and other options remain product-owned in
+this slice.
+
 ### 8.3 `WindowContent`
 
 ```java
@@ -943,7 +951,7 @@ moves invalidate the anchor. `WindowClosePolicy.REDOCK` reattaches the same pane
 side and share, without showing a hidden stage, confirming dirty content, or publishing content-close
 lifecycles. If no anchor is usable, content returns to its normal home or MAIN. Explicit
 `WindowManager.redock` continues to honor its requested target and policy. Anchors into minimized panes,
-persisted undo history and custom-window restoration remain follow-up work.
+persisted undo history and automatic custom-window restoration remain follow-up work.
 
 C3-3h appends `GROUP_ID\rnamespace:name` after detached window options. Capture writes the physical
 `DockGroupId`; legacy or malformed identities allocate a fresh id. Startup and full restore reserve all
@@ -954,6 +962,15 @@ while undo retains an unregistered pane. Manager-backed and manager-less restore
 id, and floating `DockWindow.id()` derives `namespace:window.name` from it. Docked/minimized identities,
 permanent-role float identity, global custom/window-id arbitration and the versioned all-window schema
 remain follow-up work.
+
+C3-3i stores custom-window visibility and remembered bounds in live-window descriptors keyed by the
+stable `WindowId`, separate from legacy bounds. Capture includes only live handles; explicit close
+removes the descriptor, and the next capture prunes any stale entry. A product-recreated window adopts
+saved visibility without being shown when hidden, and saved geometry only when both saved and current
+options remember bounds. Missing or structurally invalid descriptors fall back to normal visible
+creation and legacy bounds; a valid descriptor with malformed visibility defaults to shown while
+retaining its other fields. Automatic content reconstruction, opaque payload restore and custom option
+persistence remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

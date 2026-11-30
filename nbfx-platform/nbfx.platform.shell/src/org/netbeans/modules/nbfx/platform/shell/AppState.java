@@ -30,10 +30,13 @@ import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 import org.netbeans.api.nbfx.editor.EditorSettings;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -226,6 +229,19 @@ public final class AppState {
     /** A main-window geometry snapshot: position ({@code NaN} when unknown), size and maximized flag. */
     public record WindowBounds(double x, double y, double width, double height, boolean maximized) {}
 
+    /** A live product-recreated custom window's persisted visibility and optional geometry. */
+    public record CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds) {
+
+        public CustomWindowState {
+            id = Objects.requireNonNull(id, "id");
+            bounds = Objects.requireNonNull(bounds, "bounds");
+            if (!Double.isFinite(bounds.width()) || !Double.isFinite(bounds.height())
+                    || bounds.width() <= 0 || bounds.height() <= 0) {
+                throw new IllegalArgumentException("Custom window bounds must have a finite positive size");
+            }
+        }
+    }
+
     /** Returns remembered bounds for a custom window, or {@code null} when none were stored. */
     public WindowBounds customWindowBounds(WindowId id) {
         String key = customWindowKey(id);
@@ -251,8 +267,75 @@ public final class AppState {
         flush();
     }
 
+    /** Returns the persisted session descriptor for a live custom window, or {@code null}. */
+    public CustomWindowState customWindowState(WindowId id) {
+        String raw = get(customWindowKey(id) + ".session", null);
+        return raw == null ? null : parseCustomWindowState(id, raw);
+    }
+
+    /** Replaces the live custom-window descriptors, pruning windows closed before capture. */
+    public void saveCustomWindows(Collection<CustomWindowState> windows) {
+        Map<String, CustomWindowState> states = new LinkedHashMap<>();
+        if (windows != null) {
+            for (CustomWindowState state : windows) {
+                if (state != null) {
+                    states.put(encodeWindowId(state.id()), state);
+                }
+            }
+        }
+        try {
+            Set<String> liveKeys = new LinkedHashSet<>();
+            for (Map.Entry<String, CustomWindowState> entry : states.entrySet()) {
+                String key = CUSTOM_WINDOW_BOUNDS_PREFIX + entry.getKey() + ".session";
+                liveKeys.add(key);
+                prefs.put(key, serializeCustomWindowState(entry.getValue()));
+            }
+            for (String key : prefs.keys()) {
+                if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
+                        && !liveKeys.contains(key)) {
+                    prefs.remove(key);
+                }
+            }
+            flush();
+        } catch (BackingStoreException ex) {
+            LOG.log(Level.WARNING, "Failed to persist custom-window session", ex);
+        }
+    }
+
+    /** Removes a closed custom window so it cannot be restored on the next launch. */
+    public void removeCustomWindowState(WindowId id) {
+        prefs.remove(customWindowKey(id) + ".session");
+        flush();
+    }
+
+    private static CustomWindowState parseCustomWindowState(WindowId id, String raw) {
+        String[] fields = raw.split("\t", -1);
+        if (fields.length != 6) {
+            return null;
+        }
+        double width = parseDouble(fields, 3);
+        double height = parseDouble(fields, 4);
+        if (!Double.isFinite(width) || !Double.isFinite(height) || width <= 0 || height <= 0) {
+            return null;
+        }
+        return new CustomWindowState(id, !"false".equals(fields[0]),
+                new WindowBounds(parseDouble(fields, 1), parseDouble(fields, 2), width, height, false),
+                "true".equals(fields[5]));
+    }
+
+    private static String serializeCustomWindowState(CustomWindowState state) {
+        WindowBounds bounds = state.bounds();
+        return String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
+                Double.toString(bounds.y()), Double.toString(bounds.width()), Double.toString(bounds.height()),
+                Boolean.toString(state.rememberBounds()));
+    }
+
     private static String customWindowKey(WindowId id) {
-        return CUSTOM_WINDOW_BOUNDS_PREFIX + Base64.getUrlEncoder().withoutPadding()
+        return CUSTOM_WINDOW_BOUNDS_PREFIX + encodeWindowId(id);
+    }
+
+    private static String encodeWindowId(WindowId id) {
+        return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(id.value().getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 

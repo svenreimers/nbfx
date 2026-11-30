@@ -435,6 +435,13 @@ api.plugins (T1)        → api.layer, api.resources
   the same manager-backed and manager-less pre-show path, and `WindowId` preserves the group namespace.
   Docked/minimized identities, permanent-role float identity, custom/global window-id arbitration,
   persisted undo and the all-window schema remain unchanged.
+- C3-3i persists live custom-window visibility and remembered bounds separately from legacy bounds.
+  Session capture writes descriptors only for live `CustomWindow` handles and prunes closed ids;
+  explicit close removes the descriptor immediately. When the product recreates the same `WindowId`
+  through `createCustomWindow`, the manager applies saved visibility before first show and uses saved
+  geometry only when both the persisted and current options remember bounds. Product content and all
+  other options remain caller-owned. Hidden stages receive explicit finite dimensions before capture.
+  Automatic content factories, opaque payload restoration and the all-window schema remain unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

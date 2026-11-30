@@ -180,7 +180,8 @@ public interface WindowManager {
     DockResult redock(DockWindow window, DockRequest request);
 
     /**
-     * Creates and shows a product-owned custom window.
+     * Creates a product-owned custom window. The product recreates the content for a stable id; the
+     * shell then applies any persisted visibility and remembered bounds before showing it.
      *
      * @param id the stable window identity
      * @param options initial window options; kind must be {@link WindowKind#CUSTOM}

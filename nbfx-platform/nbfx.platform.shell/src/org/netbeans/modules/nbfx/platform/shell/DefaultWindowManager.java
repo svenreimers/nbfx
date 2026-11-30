@@ -964,8 +964,11 @@ final class DefaultWindowManager implements WindowManager {
         double x = defaultFloatingX(options);
         double y = defaultFloatingY(options);
         WindowOptions effective = effectiveWindowOptions(options, content.lookup());
+        AppState.CustomWindowState stored = appState == null ? null : appState.customWindowState(id);
+        boolean visible = stored == null || stored.visible();
         if (effective.rememberBounds() && appState != null) {
-            AppState.WindowBounds bounds = appState.customWindowBounds(id);
+            AppState.WindowBounds bounds = stored == null ? appState.customWindowBounds(id)
+                    : stored.rememberBounds() ? stored.bounds() : null;
             if (bounds != null) {
                 double[] clamped = AppState.clampBounds(bounds.x(), bounds.y(),
                         bounds.width(), bounds.height());
@@ -979,7 +982,9 @@ final class DefaultWindowManager implements WindowManager {
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
         CustomWindow window = new CustomWindow(this, id, effective, content, configure);
         custom.put(id, window);
-        window.show();
+        if (visible) {
+            window.show();
+        }
         undoStack.clear();
         redoStack.clear();
         return window;
@@ -1142,8 +1147,23 @@ final class DefaultWindowManager implements WindowManager {
         }
     }
 
+    /** Captures only live custom windows; legacy remembered bounds do not imply liveness. */
+    void captureCustomWindows(AppState appState) {
+        List<AppState.CustomWindowState> states = new ArrayList<>();
+        for (CustomWindow window : custom.values()) {
+            Stage stage = window.stage();
+            states.add(new AppState.CustomWindowState(window.windowId(), stage.isShowing(),
+                    new AppState.WindowBounds(stage.getX(), stage.getY(),
+                            stage.getWidth(), stage.getHeight(), false),
+                    window.options().rememberBounds()));
+        }
+        appState.saveCustomWindows(states);
+    }
+
     void removeCustomWindow(CustomWindow window) {
-        custom.remove(window.windowId(), window);
+        if (custom.remove(window.windowId(), window) && appState != null) {
+            appState.removeCustomWindowState(window.windowId());
+        }
         undoStack.clear();
         redoStack.clear();
     }
