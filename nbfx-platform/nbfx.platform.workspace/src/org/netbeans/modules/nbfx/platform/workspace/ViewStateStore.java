@@ -18,16 +18,26 @@
  */
 package org.netbeans.modules.nbfx.platform.workspace;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Logger;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 import org.netbeans.api.nbfx.shell.AreaState;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.shell.WindowSystem;
 import org.openide.util.NbPreferences;
@@ -43,11 +53,19 @@ import org.openide.util.NbPreferences;
  * store is the local folder for nbfx, overlaid on the layer-derived defaults computed by
  * {@link WindowSystem} from the view registrations.
  *
- * <p>The state is kept under the {@code org/netbeans/modules/nbfx/window} preferences node: the window
- * geometry at the node itself, each area under the {@code areas/<areaId>} child node (view order,
- * active view and detach geometry) and each view payload under the {@code views/<viewId>} child node.
- * Writing replaces the previous snapshot wholesale; {@link #save(WindowState)} is idempotent and safe
- * to call repeatedly.
+ * <p>The state is kept under the {@code org/netbeans/modules/nbfx/window} preferences node. Schema 2
+ * stores a {@link SessionState} under the {@code session/windows/<hashed id>} child nodes, with each
+ * window's own areas, view order, active view, geometry, profile and payloads. The pre-session
+ * single-window layout is still written as a main-window backup and is migrated once on read, so
+ * older builds can still read the file and one-time migration keeps the backup.
+ *
+ * <p>Writing replaces the previous snapshot wholesale; {@link #save(WindowState)} and
+ * {@link #saveSession(SessionState)} are idempotent and safe to call repeatedly. The completion
+ * marker is removed first and the schema is written last, so an interrupted write is read as
+ * incomplete instead of hiding the backup. Unreadable state never fails: unreadable windows are
+ * skipped, a missing active id falls back deterministically to the main window (then the first
+ * window), an unknown future schema is read through the backup without being rewritten, and a
+ * corrupt or incomplete session falls back to the legacy single-window state or the layer defaults.
  *
  * @since 1.0
  */
@@ -60,6 +78,8 @@ public final class ViewStateStore {
 
     /** Written marker so {@link #load()} can distinguish "no state yet" from an empty snapshot. */
     private static final String KEY_SCHEMA = "schema"; // NOI18N
+    private static final String SCHEMA_LEGACY = "1"; // NOI18N
+    private static final String SCHEMA_SESSION = "2"; // NOI18N
 
     private static final String KEY_X = "x"; // NOI18N
     private static final String KEY_Y = "y"; // NOI18N
@@ -72,11 +92,18 @@ public final class ViewStateStore {
     private static final String KEY_ACTIVE = "active"; // NOI18N
     private static final String KEY_DETACHED = "detached"; // NOI18N
 
-    /** The order list delimiter inside the single {@link #KEY_ORDER} preference value. */
-    private static final String ORDER_SEPARATOR = ","; // NOI18N
-
     private static final String NODE_AREAS = "areas"; // NOI18N
     private static final String NODE_VIEWS = "views"; // NOI18N
+
+    private static final String NODE_SESSION = "session"; // NOI18N
+    private static final String NODE_SESSION_WINDOWS = "windows"; // NOI18N
+    private static final String KEY_SESSION_ACTIVE = "session.active"; // NOI18N
+    private static final String KEY_SESSION_COMPLETE = "session.complete"; // NOI18N
+    private static final String KEY_ID = "id"; // NOI18N
+    private static final String KEY_KIND = "kind"; // NOI18N
+
+    /** The order list delimiter inside the single {@link #KEY_ORDER} preference value. */
+    private static final String ORDER_SEPARATOR = ","; // NOI18N
 
     private final Preferences prefs;
 
@@ -99,94 +126,339 @@ public final class ViewStateStore {
         return prefs.get(KEY_SCHEMA, null) != null;
     }
 
-    /** Loads only the persisted chrome-profile id, without parsing areas or view payloads. */
+    /** Loads only the persisted chrome-profile id, without restoring areas or view payloads. */
     public Optional<String> loadProfileId() {
-        return hasState() ? Optional.ofNullable(readProfileId()) : Optional.empty();
-    }
-
-    /**
-     * Loads the persisted snapshot, if any. A corrupt or partial snapshot never fails: unreadable
-     * parts simply fall back to their defaults (NetBeans falls back to the module's original file
-     * when a {@code Windows2Local} setting is broken).
-     *
-     * @return the persisted snapshot, or empty when nothing has been saved yet
-     */
-    public Optional<WindowState> load() {
         if (!hasState()) {
             return Optional.empty();
         }
-        List<AreaState> areas = new ArrayList<>();
-        Preferences areasNode = prefs.node(NODE_AREAS);
-        try {
-            for (String areaId : areasNode.childrenNames()) {
-                Preferences areaNode = areasNode.node(areaId);
-                List<String> viewIds = readOrder(areaNode);
-                String active = readActive(areaNode, viewIds);
-                boolean detached = areaNode.getBoolean(KEY_DETACHED, false);
-                double x = areaNode.getDouble(KEY_X, Double.NaN);
-                double y = areaNode.getDouble(KEY_Y, Double.NaN);
-                double width = areaNode.getDouble(KEY_WIDTH, Double.NaN);
-                double height = areaNode.getDouble(KEY_HEIGHT, Double.NaN);
-                areas.add(new AreaState(areaId, viewIds, active, x, y, width, height, detached));
+        if (SCHEMA_SESSION.equals(prefs.get(KEY_SCHEMA, null))
+                && prefs.getBoolean(KEY_SESSION_COMPLETE, false)) {
+            Preferences mainNode = mainWindowNode();
+            if (mainNode != null) {
+                return Optional.ofNullable(sanitizeProfile(mainNode.get(KEY_PROFILE, null)));
             }
-        } catch (BackingStoreException ex) {
-            // Fall back to the defaults; nothing persisted can be read.
+            // A corrupt session falls through to the retained legacy backup.
         }
-        Map<String, String> viewState = new LinkedHashMap<>();
-        Preferences viewsNode = prefs.node(NODE_VIEWS);
-        try {
-            for (String viewId : viewsNode.keys()) {
-                viewState.put(viewId, viewsNode.get(viewId, ""));
-            }
-        } catch (BackingStoreException ex) {
-            // Fall back to the defaults.
-        }
-        double x = prefs.getDouble(KEY_X, Double.NaN);
-        double y = prefs.getDouble(KEY_Y, Double.NaN);
-        double width = prefs.getDouble(KEY_WIDTH, Double.NaN);
-        double height = prefs.getDouble(KEY_HEIGHT, Double.NaN);
-        boolean maximized = prefs.getBoolean(KEY_MAXIMIZED, false);
-        String profileId = readProfileId();
-        return Optional.of(new WindowState(areas, x, y, width, height, maximized, viewState, profileId));
+        return Optional.ofNullable(sanitizeProfile(prefs.get(KEY_PROFILE, null)));
     }
 
-    private String readProfileId() {
+    /**
+     * Loads the persisted main-window snapshot, if any. A corrupt or partial snapshot never fails:
+     * unreadable parts simply fall back to their defaults (NetBeans falls back to the module's
+     * original file when a {@code Windows2Local} setting is broken).
+     *
+     * @return the persisted main-window snapshot, or empty when nothing has been saved yet
+     */
+    public Optional<WindowState> load() {
+        return loadSession().flatMap(SessionState::main).map(SessionWindowState::state);
+    }
+
+    /**
+     * Loads the persisted all-window session. A legacy single-window snapshot is read once, wrapped
+     * as the canonical main entry and written back in the versioned form while its legacy backup is
+     * retained.
+     *
+     * @return the session, or empty when nothing has been saved yet
+     */
+    public Optional<SessionState> loadSession() {
+        if (!hasState()) {
+            return Optional.empty();
+        }
+        String schema = prefs.get(KEY_SCHEMA, null);
+        if (SCHEMA_SESSION.equals(schema)) {
+            Optional<SessionState> session = readSession();
+            if (session.isPresent()) {
+                return session;
+            }
+            LOG.warning("Ignoring unreadable session state; falling back to the legacy backup");
+        } else if (!SCHEMA_LEGACY.equals(schema)) {
+            // Never rewrite a schema this build does not understand: preserve newer data and use
+            // the retained legacy backup only for this read.
+            LOG.warning("Ignoring unsupported window-state schema '" + schema + "'; preserving it");
+            return hasLegacyState()
+                    ? Optional.of(SessionState.of(readWindowState(prefs)))
+                    : Optional.empty();
+        }
+        if (!hasLegacyState()) {
+            return Optional.empty();
+        }
+        SessionState migrated = SessionState.of(readWindowState(prefs));
+        try {
+            saveSession(migrated);
+        } catch (RuntimeException ex) {
+            LOG.warning("Unable to rewrite the legacy window state in the session format: "
+                    + ex.getMessage());
+        }
+        return Optional.of(migrated);
+    }
+
+    /**
+     * Overwrites the persisted snapshot with the given main-window state. The state is stored as the
+     * canonical main entry of a session and retained as the legacy single-window backup.
+     *
+     * @param state the main-window snapshot
+     */
+    public void save(WindowState state) {
+        saveSession(SessionState.of(state));
+    }
+
+    /**
+     * Overwrites the persisted snapshot with the given all-window session.
+     *
+     * @param session the session snapshot
+     */
+    public void saveSession(SessionState session) {
+        Objects.requireNonNull(session, "session");
+        if (!session.windows().isEmpty() && session.main().isEmpty()) {
+            throw new IllegalArgumentException("A session with windows must contain the main window");
+        }
+        // Invalidate completion first so a crash leaves an unreadable session rather than a
+        // partial one, then write windows, backup, completion marker and finally the schema.
+        prefs.remove(KEY_SESSION_COMPLETE);
+        Preferences windowsNode = prefs.node(NODE_SESSION).node(NODE_SESSION_WINDOWS);
+        try {
+            for (String stale : windowsNode.childrenNames()) {
+                windowsNode.node(stale).removeNode();
+            }
+        } catch (BackingStoreException ex) {
+            // Best effort: leftover window nodes are pruned by the next complete write.
+        }
+        List<SessionWindowState> ordered = session.windows().stream()
+                .sorted(Comparator.comparing(window -> window.id().value()))
+                .toList();
+        for (SessionWindowState window : ordered) {
+            Preferences windowNode = windowsNode.node(nodeName(window.id()));
+            windowNode.put(KEY_ID, window.id().value());
+            windowNode.put(KEY_KIND, window.kind().name());
+            writeWindowState(windowNode, window.state());
+        }
+        if (session.main().isPresent()) {
+            writeWindowState(prefs, session.main().orElseThrow().state());
+        } else {
+            clearLegacyState();
+        }
+        if (session.activeWindowId() != null) {
+            prefs.put(KEY_SESSION_ACTIVE, session.activeWindowId().value());
+        } else {
+            prefs.remove(KEY_SESSION_ACTIVE);
+        }
+        prefs.putBoolean(KEY_SESSION_COMPLETE, true);
+        prefs.put(KEY_SCHEMA, SCHEMA_SESSION);
+    }
+
+    private void clearLegacyState() {
+        try {
+            prefs.node(NODE_AREAS).removeNode();
+            prefs.node(NODE_VIEWS).removeNode();
+            prefs.remove(KEY_X);
+            prefs.remove(KEY_Y);
+            prefs.remove(KEY_WIDTH);
+            prefs.remove(KEY_HEIGHT);
+            prefs.remove(KEY_MAXIMIZED);
+            prefs.remove(KEY_PROFILE);
+        } catch (BackingStoreException ex) {
+            // Best effort.
+        }
+    }
+
+    /** Drops all persisted state, so the next {@link WindowSystem#load()} rebuilds the layer defaults. */
+    public void clear() {
+        try {
+            prefs.node(NODE_AREAS).removeNode();
+            prefs.node(NODE_VIEWS).removeNode();
+            prefs.node(NODE_SESSION).removeNode();
+            prefs.remove(KEY_X);
+            prefs.remove(KEY_Y);
+            prefs.remove(KEY_WIDTH);
+            prefs.remove(KEY_HEIGHT);
+            prefs.remove(KEY_MAXIMIZED);
+            prefs.remove(KEY_PROFILE);
+            prefs.remove(KEY_SESSION_ACTIVE);
+            prefs.remove(KEY_SESSION_COMPLETE);
+            prefs.remove(KEY_SCHEMA);
+        } catch (BackingStoreException ex) {
+            // Best effort.
+        }
+    }
+
+    private boolean hasLegacyState() {
+        try {
+            return prefs.get(KEY_X, null) != null || prefs.get(KEY_PROFILE, null) != null
+                    || prefs.nodeExists(NODE_AREAS);
+        } catch (BackingStoreException ex) {
+            return prefs.get(KEY_X, null) != null || prefs.get(KEY_PROFILE, null) != null;
+        }
+    }
+
+    private Optional<SessionState> readSession() {
+        if (!prefs.getBoolean(KEY_SESSION_COMPLETE, false)) {
+            return Optional.empty();
+        }
+        if (!nodeExists(prefs, NODE_SESSION)
+                || !nodeExists(prefs, NODE_SESSION + "/" + NODE_SESSION_WINDOWS)) {
+            return Optional.empty();
+        }
+        Preferences windowsNode = prefs.node(NODE_SESSION).node(NODE_SESSION_WINDOWS);
+        String[] children;
+        try {
+            children = windowsNode.childrenNames();
+        } catch (BackingStoreException ex) {
+            return Optional.empty();
+        }
+        java.util.Arrays.sort(children);
+        List<SessionWindowState> windows = new ArrayList<>();
+        Set<WindowId> ids = new HashSet<>();
+        for (String child : children) {
+            Preferences node = windowsNode.node(child);
+            String idValue = node.get(KEY_ID, null);
+            String kindValue = node.get(KEY_KIND, null);
+            if (idValue == null || kindValue == null) {
+                LOG.warning("Skipping incomplete persisted window entry '" + child + "'");
+                continue;
+            }
+            WindowId id;
+            WindowKind kind;
+            try {
+                id = WindowId.of(idValue);
+                kind = WindowKind.valueOf(kindValue);
+            } catch (IllegalArgumentException ex) {
+                LOG.warning("Skipping invalid persisted window entry '" + child + "': "
+                        + ex.getMessage());
+                continue;
+            }
+            if (!ids.add(id)) {
+                LOG.warning("Skipping duplicate persisted window id " + id);
+                continue;
+            }
+            try {
+                windows.add(new SessionWindowState(id, kind, readWindowState(node)));
+            } catch (RuntimeException ex) {
+                LOG.warning("Skipping unreadable persisted window " + id + ": " + ex.getMessage());
+            }
+        }
+        windows.sort(Comparator.comparing(window -> window.id().value()));
+        if (children.length > 0 && windows.stream()
+                .noneMatch(window -> window.kind() == WindowKind.MAIN)) {
+            LOG.warning("Ignoring persisted session without a main window");
+            return Optional.empty();
+        }
+        WindowId active = parseActive(windows);
+        try {
+            return Optional.of(new SessionState(active, windows));
+        } catch (IllegalArgumentException ex) {
+            LOG.warning("Ignoring invalid persisted session: " + ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private static boolean nodeExists(Preferences node, String name) {
+        try {
+            return node.nodeExists(name);
+        } catch (BackingStoreException ex) {
+            return false;
+        }
+    }
+
+    private Preferences mainWindowNode() {
+        String path = NODE_SESSION + "/" + NODE_SESSION_WINDOWS + "/"
+                + nodeName(SessionWindowState.MAIN_ID);
+        return nodeExists(prefs, path) ? prefs.node(path) : null;
+    }
+
+    private WindowId parseActive(List<SessionWindowState> windows) {
+        Set<WindowId> ids = new HashSet<>();
+        for (SessionWindowState window : windows) {
+            ids.add(window.id());
+        }
+        String value = prefs.get(KEY_SESSION_ACTIVE, null);
+        if (value != null) {
+            try {
+                WindowId active = WindowId.of(value);
+                if (ids.contains(active)) {
+                    return active;
+                }
+            } catch (IllegalArgumentException ex) {
+                LOG.warning("Ignoring invalid persisted active window: " + ex.getMessage());
+            }
+        }
+        return windows.stream().filter(window -> window.kind() == WindowKind.MAIN)
+                .map(SessionWindowState::id).findFirst()
+                .orElseGet(() -> ids.stream().sorted(Comparator.comparing(WindowId::value))
+                        .findFirst().orElse(null));
+    }
+
+    private WindowState readWindowState(Preferences node) {
+        List<AreaState> areas = new ArrayList<>();
+        if (nodeExists(node, NODE_AREAS)) {
+            Preferences areasNode = node.node(NODE_AREAS);
+            try {
+                for (String areaId : areasNode.childrenNames()) {
+                    Preferences areaNode = areasNode.node(areaId);
+                    List<String> viewIds = readOrder(areaNode);
+                    String active = readActive(areaNode, viewIds);
+                    boolean detached = areaNode.getBoolean(KEY_DETACHED, false);
+                    double x = areaNode.getDouble(KEY_X, Double.NaN);
+                    double y = areaNode.getDouble(KEY_Y, Double.NaN);
+                    double width = areaNode.getDouble(KEY_WIDTH, Double.NaN);
+                    double height = areaNode.getDouble(KEY_HEIGHT, Double.NaN);
+                    areas.add(new AreaState(areaId, viewIds, active, x, y, width, height, detached));
+                }
+            } catch (BackingStoreException ex) {
+                // Fall back to the defaults; nothing persisted can be read.
+            }
+        }
+        Map<String, String> viewState = new LinkedHashMap<>();
+        if (nodeExists(node, NODE_VIEWS)) {
+            Preferences viewsNode = node.node(NODE_VIEWS);
+            try {
+                for (String viewId : viewsNode.keys()) {
+                    viewState.put(viewId, viewsNode.get(viewId, ""));
+                }
+            } catch (BackingStoreException ex) {
+                // Fall back to the defaults.
+            }
+        }
+        double x = node.getDouble(KEY_X, Double.NaN);
+        double y = node.getDouble(KEY_Y, Double.NaN);
+        double width = node.getDouble(KEY_WIDTH, Double.NaN);
+        double height = node.getDouble(KEY_HEIGHT, Double.NaN);
+        boolean maximized = node.getBoolean(KEY_MAXIMIZED, false);
+        String profileId = sanitizeProfile(node.get(KEY_PROFILE, null));
+        return new WindowState(areas, x, y, width, height, maximized, viewState, profileId);
+    }
+
+    private String sanitizeProfile(String profileId) {
         // A missing or blank profile key is the pre-profile format; the restore then uses the
         // default profile selection rather than a recorded id.
-        String profileId = prefs.get(KEY_PROFILE, null);
-        if (profileId != null && profileId.isBlank()) {
+        if (profileId == null || profileId.isBlank()) {
             return null;
         }
-        if (profileId != null) {
-            try {
-                // Reuse the public state validation without weakening the persisted schema.
-                new WindowState(List.of(), Double.NaN, Double.NaN, Double.NaN, Double.NaN,
-                        false, Map.of(), profileId);
-            } catch (IllegalArgumentException ex) {
-                LOG.warning("Ignoring invalid persisted shell profile id: " + ex.getMessage());
-                return null;
-            }
+        try {
+            // Reuse the public state validation without weakening the persisted schema.
+            new WindowState(List.of(), Double.NaN, Double.NaN, Double.NaN, Double.NaN,
+                    false, Map.of(), profileId);
+        } catch (IllegalArgumentException ex) {
+            LOG.warning("Ignoring invalid persisted shell profile id: " + ex.getMessage());
+            return null;
         }
         return profileId;
     }
 
-    /** Overwrites the persisted snapshot with the given one. */
-    public void save(WindowState state) {
-        prefs.put(KEY_SCHEMA, "1"); // NOI18N
-        prefs.putDouble(KEY_X, state.x());
-        prefs.putDouble(KEY_Y, state.y());
-        prefs.putDouble(KEY_WIDTH, state.width());
-        prefs.putDouble(KEY_HEIGHT, state.height());
-        prefs.putBoolean(KEY_MAXIMIZED, state.maximized());
+    private void writeWindowState(Preferences node, WindowState state) {
+        node.putDouble(KEY_X, state.x());
+        node.putDouble(KEY_Y, state.y());
+        node.putDouble(KEY_WIDTH, state.width());
+        node.putDouble(KEY_HEIGHT, state.height());
+        node.putBoolean(KEY_MAXIMIZED, state.maximized());
         if (state.profileId() != null) {
-            prefs.put(KEY_PROFILE, state.profileId());
+            node.put(KEY_PROFILE, state.profileId());
         } else {
-            prefs.remove(KEY_PROFILE);
+            node.remove(KEY_PROFILE);
         }
-        Preferences areasNode = prefs.node(NODE_AREAS);
-        Preferences viewsNode = prefs.node(NODE_VIEWS);
+        Preferences areasNode = node.node(NODE_AREAS);
+        Preferences viewsNode = node.node(NODE_VIEWS);
         try {
-            for (String stale : areasNode.keys()) {
+            for (String stale : areasNode.childrenNames()) {
                 areasNode.node(stale).removeNode();
             }
             for (String stale : viewsNode.keys()) {
@@ -216,20 +488,19 @@ public final class ViewStateStore {
         }
     }
 
-    /** Drops all persisted state, so the next {@link WindowSystem#load()} rebuilds the layer defaults. */
-    public void clear() {
+    /** The stable child-node name: SHA-256 of the window id, lowercase hex. */
+    private static String nodeName(WindowId id) {
         try {
-            prefs.node(NODE_AREAS).removeNode();
-            prefs.node(NODE_VIEWS).removeNode();
-            prefs.remove(KEY_X);
-            prefs.remove(KEY_Y);
-            prefs.remove(KEY_WIDTH);
-            prefs.remove(KEY_HEIGHT);
-            prefs.remove(KEY_MAXIMIZED);
-            prefs.remove(KEY_PROFILE);
-            prefs.remove(KEY_SCHEMA);
-        } catch (BackingStoreException ex) {
-            // Best effort.
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest(id.value().getBytes(StandardCharsets.UTF_8));
+            StringBuilder name = new StringBuilder(hash.length * 2);
+            for (byte value : hash) {
+                name.append(Character.forDigit((value >> 4) & 0xF, 16));
+                name.append(Character.forDigit(value & 0xF, 16));
+            }
+            return name.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available", ex);
         }
     }
 

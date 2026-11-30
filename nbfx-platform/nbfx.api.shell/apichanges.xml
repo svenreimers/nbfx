@@ -425,6 +425,22 @@
             <class package="org.netbeans.api.nbfx.shell" name="CustomWindowProvider"/>
             <class package="org.netbeans.api.nbfx.shell" name="CustomWindowRestoration"/>
         </change>
+        <change id="cjap.shell.versioned-session-state">
+            <api name="netbeansfx_shell"/>
+            <summary>Versioned all-window session snapshot model.</summary>
+            <version major="1" minor="20"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>SessionState</code> and <code>SessionWindowState</code>. A session
+                snapshot holds every window's stable id, kind and <code>WindowState</code> plus the
+                active window, without JavaFX types. The window-state store writes this as schema 2,
+                migrates the legacy single-window snapshot once and retains it as a backup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionState"/>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
