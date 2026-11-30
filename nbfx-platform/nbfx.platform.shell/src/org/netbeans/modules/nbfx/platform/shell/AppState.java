@@ -31,14 +31,19 @@ import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -80,6 +85,9 @@ public final class AppState {
     /** The default views the user has been shown once; see {@link #getIntroducedViews()}. */
     private static final String VIEWS_INTRODUCED = "views.introduced";
     private static final String CUSTOM_WINDOW_BOUNDS_PREFIX = "custom.window.";
+    private static final String CUSTOM_WINDOW_GENERATION_KEY = "custom.window.generation";
+    private static final int CUSTOM_WINDOW_PAYLOAD_CHUNK = 4000;
+    private static final int CUSTOM_WINDOW_MAX_PAYLOAD_CHUNKS = 10000;
     private static final String LAYOUT_NODE = "layout";
 
     /**
@@ -238,12 +246,23 @@ public final class AppState {
     /** A main-window geometry snapshot: position ({@code NaN} when unknown), size and maximized flag. */
     public record WindowBounds(double x, double y, double width, double height, boolean maximized) {}
 
-    /** A live product-recreated custom window's persisted visibility and optional geometry. */
-    public record CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds) {
+    /** A live custom window's persisted visibility, safe options, geometry and opaque content state. */
+    public record CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds,
+            String profileId, String title, WindowDecoration decoration, WindowClosePolicy closePolicy,
+            Boolean resizable, Map<String, String> contentState) {
+
+        /** Compatibility constructor for descriptors written before automatic content restoration. */
+        public CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds) {
+            this(id, visible, bounds, rememberBounds, null, null, null, null, null, Map.of());
+        }
 
         public CustomWindowState {
             id = Objects.requireNonNull(id, "id");
             bounds = Objects.requireNonNull(bounds, "bounds");
+            if (closePolicy == WindowClosePolicy.REDOCK) {
+                closePolicy = null;
+            }
+            contentState = Map.copyOf(Objects.requireNonNull(contentState, "contentState"));
             if (!Double.isFinite(bounds.width()) || !Double.isFinite(bounds.height())
                     || bounds.width() <= 0 || bounds.height() <= 0) {
                 throw new IllegalArgumentException("Custom window bounds must have a finite positive size");
@@ -253,7 +272,11 @@ public final class AppState {
 
     /** Returns remembered bounds for a custom window, or {@code null} when none were stored. */
     public WindowBounds customWindowBounds(WindowId id) {
-        String key = customWindowKey(id);
+        WindowBounds bounds = customWindowBounds(customSessionBase(id));
+        return bounds != null ? bounds : customWindowBounds(customWindowKey(id));
+    }
+
+    private WindowBounds customWindowBounds(String key) {
         double width = getDouble(key + ".width", Double.NaN);
         double height = getDouble(key + ".height", Double.NaN);
         if (!Double.isFinite(width) || !Double.isFinite(height) || width <= 0 || height <= 0) {
@@ -268,58 +291,157 @@ public final class AppState {
         if (!Double.isFinite(width) || !Double.isFinite(height) || width <= 0 || height <= 0) {
             return;
         }
-        String key = customWindowKey(id);
-        prefs.putDouble(key + ".x", x);
-        prefs.putDouble(key + ".y", y);
-        prefs.putDouble(key + ".width", width);
-        prefs.putDouble(key + ".height", height);
-        flush();
+        String key = customSessionBase(id);
+        try {
+            prefs.putDouble(key + ".x", x);
+            prefs.putDouble(key + ".y", y);
+            prefs.putDouble(key + ".width", width);
+            prefs.putDouble(key + ".height", height);
+            flush();
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Failed to remember custom-window bounds for " + id, ex);
+        }
     }
 
     /** Returns the persisted session descriptor for a live custom window, or {@code null}. */
     public CustomWindowState customWindowState(WindowId id) {
-        String raw = get(customWindowKey(id) + ".session", null);
-        return raw == null ? null : parseCustomWindowState(id, raw);
+        String key = customSessionKey(id);
+        String raw = getStrict(key, null);
+        if (raw != null) {
+            return parseCustomWindowState(id, key, raw);
+        }
+        key = customWindowKey(id) + ".session";
+        raw = getStrict(key, null);
+        return raw == null ? null : parseCustomWindowState(id, key, raw);
+    }
+
+    /** Returns all valid live custom-window descriptors in stable identity order. */
+    public List<CustomWindowState> customWindowStates() {
+        Map<WindowId, CustomWindowState> states = new LinkedHashMap<>();
+        try {
+            for (String key : prefs.keys()) {
+                if (!key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) || !key.endsWith(".session")) {
+                    continue;
+                }
+                String base = key.substring(0, key.length() - ".session".length());
+                String storedId = getStrict(base + ".id", "");
+                WindowId id = null;
+                if (!storedId.isBlank()) {
+                    try {
+                        id = WindowId.of(storedId);
+                    } catch (IllegalArgumentException ex) {
+                        // A malformed hashed descriptor is ignored; legacy keys are tried below.
+                    }
+                }
+                if (id == null) {
+                    String encoded = key.substring(CUSTOM_WINDOW_BOUNDS_PREFIX.length(),
+                            key.length() - ".session".length());
+                    id = decodeWindowId(encoded);
+                    if (id == null || !encodeWindowId(id).equals(encoded)) {
+                        continue;
+                    }
+                }
+                String raw = getStrict(key, null);
+                CustomWindowState state = raw == null ? null : parseCustomWindowState(id, key, raw);
+                if (state != null && (key.equals(customSessionKey(id)) || !states.containsKey(id))) {
+                    states.put(id, state);
+                }
+            }
+        } catch (BackingStoreException | RuntimeException ex) {
+            throw new IllegalStateException("Cannot read custom-window session", ex);
+        }
+        return states.values().stream().sorted(Comparator.comparing(state -> state.id().value())).toList();
     }
 
     /** Replaces the live custom-window descriptors, pruning windows closed before capture. */
     public void saveCustomWindows(Collection<CustomWindowState> windows) {
-        Map<String, CustomWindowState> states = new LinkedHashMap<>();
+        Map<WindowId, CustomWindowState> states = new LinkedHashMap<>();
         if (windows != null) {
             for (CustomWindowState state : windows) {
                 if (state != null) {
-                    states.put(encodeWindowId(state.id()), state);
+                    states.put(state.id(), state);
                 }
             }
         }
         try {
+            List<String> existingKeys = Arrays.asList(prefs.keys());
             Set<String> liveKeys = new LinkedHashSet<>();
-            for (Map.Entry<String, CustomWindowState> entry : states.entrySet()) {
-                String key = CUSTOM_WINDOW_BOUNDS_PREFIX + entry.getKey() + ".session";
+            Set<String> liveIdKeys = new LinkedHashSet<>();
+            Set<String> livePayloadPrefixes = new LinkedHashSet<>();
+            for (Map.Entry<WindowId, CustomWindowState> entry : states.entrySet()) {
+                CustomWindowState state = entry.getValue();
+                String payload = encodePayload(state.contentState());
+                int chunks = (payload.length() + CUSTOM_WINDOW_PAYLOAD_CHUNK - 1)
+                        / CUSTOM_WINDOW_PAYLOAD_CHUNK;
+                if (chunks > CUSTOM_WINDOW_MAX_PAYLOAD_CHUNKS) {
+                    CustomWindowState previous = customWindowState(state.id());
+                    LOG.warning("Custom-window payload is too large to persist: " + state.id());
+                    state = withSafePayload(state, previous);
+                    entry.setValue(state);
+                    payload = encodePayload(state.contentState());
+                    chunks = (payload.length() + CUSTOM_WINDOW_PAYLOAD_CHUNK - 1)
+                            / CUSTOM_WINDOW_PAYLOAD_CHUNK;
+                }
+                String base = customSessionBase(state.id());
+                String key = base + ".session";
+                String idKey = base + ".id";
+                int generation = nextCustomWindowGeneration();
+                String payloadPrefix = payloadPrefix(base, generation);
+                for (int i = 0; i < chunks; i++) {
+                    prefs.put(payloadPrefix + i, payload.substring(
+                            i * CUSTOM_WINDOW_PAYLOAD_CHUNK,
+                            Math.min(payload.length(), (i + 1) * CUSTOM_WINDOW_PAYLOAD_CHUNK)));
+                }
+                prefs.put(idKey, state.id().value());
+                prefs.put(key, serializeCustomWindowState(state, generation, chunks));
                 liveKeys.add(key);
-                prefs.put(key, serializeCustomWindowState(entry.getValue()));
+                liveIdKeys.add(idKey);
+                livePayloadPrefixes.add(payloadPrefix);
             }
-            for (String key : prefs.keys()) {
+            for (String key : existingKeys) {
                 if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
                         && !liveKeys.contains(key)) {
+                    prefs.remove(key);
+                } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".id")
+                        && !liveIdKeys.contains(key)) {
+                    prefs.remove(key);
+                } else if (key.contains(".payload.") && livePayloadPrefixes.stream().noneMatch(key::startsWith)) {
                     prefs.remove(key);
                 }
             }
             flush();
-        } catch (BackingStoreException ex) {
+        } catch (BackingStoreException | RuntimeException ex) {
             LOG.log(Level.WARNING, "Failed to persist custom-window session", ex);
         }
     }
 
+    private int nextCustomWindowGeneration() {
+        int next = prefs.getInt(CUSTOM_WINDOW_GENERATION_KEY, 0) + 1;
+        prefs.putInt(CUSTOM_WINDOW_GENERATION_KEY, next);
+        flush();
+        return next;
+    }
+
     /** Removes a closed custom window so it cannot be restored on the next launch. */
     public void removeCustomWindowState(WindowId id) {
-        prefs.remove(customWindowKey(id) + ".session");
+        Set<String> bases = Set.of(customSessionBase(id), customWindowKey(id));
+        try {
+            List<String> keys = Arrays.asList(prefs.keys());
+            for (String key : keys) {
+                if (bases.stream().anyMatch(base -> key.equals(base + ".session") || key.equals(base + ".id")
+                        || key.startsWith(base + ".payload."))) {
+                    prefs.remove(key);
+                }
+            }
+        } catch (BackingStoreException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Failed to remove custom-window payload", ex);
+        }
         flush();
     }
 
-    private static CustomWindowState parseCustomWindowState(WindowId id, String raw) {
+    private CustomWindowState parseCustomWindowState(WindowId id, String key, String raw) {
         String[] fields = raw.split("\t", -1);
-        if (fields.length != 6) {
+        if (fields.length != 6 && fields.length != 12) {
             return null;
         }
         double width = parseDouble(fields, 3);
@@ -327,16 +449,146 @@ public final class AppState {
         if (!Double.isFinite(width) || !Double.isFinite(height) || width <= 0 || height <= 0) {
             return null;
         }
-        return new CustomWindowState(id, !"false".equals(fields[0]),
+        boolean visible = !"false".equals(fields[0]);
+        boolean rememberBounds = "true".equals(fields[5]);
+        if (fields.length == 6) {
+            return new CustomWindowState(id, visible,
+                    new WindowBounds(parseDouble(fields, 1), parseDouble(fields, 2), width, height, false),
+                    rememberBounds);
+        }
+        WindowDecoration decoration = parseEnum(WindowDecoration.class, fields[8]);
+        WindowClosePolicy closePolicy = parseEnum(WindowClosePolicy.class, fields[9]);
+        String profileId = decodeNullableToken(fields[6]);
+        if (profileId != null && profileId.isBlank()) {
+            profileId = null;
+        }
+        return new CustomWindowState(id, visible,
                 new WindowBounds(parseDouble(fields, 1), parseDouble(fields, 2), width, height, false),
-                "true".equals(fields[5]));
+                rememberBounds, profileId, decodeNullableToken(fields[7]), decoration,
+                closePolicy, "true".equals(fields[10]) ? Boolean.TRUE
+                        : "false".equals(fields[10]) ? Boolean.FALSE : null,
+                decodePayload(key, fields[11]));
     }
 
-    private static String serializeCustomWindowState(CustomWindowState state) {
+    static CustomWindowState withSafePayload(CustomWindowState current, CustomWindowState previous) {
+        Map<String, String> payload = previous == null ? Map.of() : previous.contentState();
+        return new CustomWindowState(current.id(), current.visible(), current.bounds(),
+                current.rememberBounds(), current.profileId(), current.title(), current.decoration(),
+                current.closePolicy(), current.resizable(), payload);
+    }
+
+    private static String serializeCustomWindowState(CustomWindowState state, int generation, int payloadChunks) {
         WindowBounds bounds = state.bounds();
         return String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
                 Double.toString(bounds.y()), Double.toString(bounds.width()), Double.toString(bounds.height()),
-                Boolean.toString(state.rememberBounds()));
+                Boolean.toString(state.rememberBounds()), encodeNullableToken(state.profileId()),
+                encodeNullableToken(state.title()), state.decoration() == null ? "" : state.decoration().name(),
+                state.closePolicy() == null ? "" : state.closePolicy().name(),
+                state.resizable() == null ? "" : state.resizable().toString(),
+                generation + ":" + payloadChunks);
+    }
+
+    private static String encodeToken(String value) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static String encodeNullableToken(String value) {
+        return value == null ? "~" : encodeToken(value);
+    }
+
+    private static String decodeNullableToken(String value) {
+        if ("~".equals(value)) {
+            return null;
+        }
+        return value.isEmpty() ? "" : decodeBase64(value);
+    }
+
+    private static String decodeBase64(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new String(Base64.getUrlDecoder().decode(value),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static String encodePayload(Map<String, String> payload) {
+        StringBuilder text = new StringBuilder();
+        payload.keySet().stream().sorted().forEach(key -> text.append(encodeToken(key)).append('\t')
+                .append(encodeToken(payload.get(key))).append('\n'));
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(text.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private Map<String, String> decodePayload(String key, String payloadReference) {
+        String[] reference = payloadReference.split(":", -1);
+        final int generation;
+        final int chunks;
+        try {
+            generation = reference.length == 2 ? Integer.parseInt(reference[0], 16) : 0;
+            chunks = Integer.parseInt(reference[reference.length - 1]);
+        } catch (NumberFormatException ex) {
+            return Map.of();
+        }
+        if (chunks < 0 || chunks > CUSTOM_WINDOW_MAX_PAYLOAD_CHUNKS) {
+            return Map.of();
+        }
+        String base = key.substring(0, key.length() - ".session".length());
+        String prefix = payloadPrefix(base, generation);
+        StringBuilder encoded = new StringBuilder();
+        try {
+            for (int i = 0; i < chunks; i++) {
+                String chunk = getStrict(prefix + i, null);
+                if (chunk == null) {
+                    return Map.of();
+                }
+                encoded.append(chunk);
+            }
+            String text = new String(Base64.getUrlDecoder().decode(encoded.toString()),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            Map<String, String> payload = new LinkedHashMap<>();
+            for (String line : text.split("\n")) {
+                String[] parts = line.split("\t", -1);
+                if (parts.length != 2) {
+                    return Map.of();
+                }
+                String itemKey = parts[0].isEmpty() ? "" : decodeBase64(parts[0]);
+                String item = parts[1].isEmpty() ? "" : decodeBase64(parts[1]);
+                if (itemKey == null || item == null) {
+                    return Map.of();
+                }
+                payload.put(itemKey, item);
+            }
+            return payload;
+        } catch (IllegalArgumentException ex) {
+            return Map.of();
+        } catch (RuntimeException ex) {
+            throw ex;
+        }
+    }
+
+    private static String payloadPrefix(String baseKey, int generation) {
+        return baseKey + ".payload." + String.format(Locale.ROOT, "%08x", generation) + ".";
+    }
+
+    private static String customSessionKey(WindowId id) {
+        return customSessionBase(id) + ".session";
+    }
+
+    private static String customSessionBase(WindowId id) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(id.value().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String hash = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    java.util.Arrays.copyOf(digest, 32));
+            return CUSTOM_WINDOW_BOUNDS_PREFIX + hash;
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     private static String customWindowKey(WindowId id) {
@@ -346,6 +598,15 @@ public final class AppState {
     private static String encodeWindowId(WindowId id) {
         return Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(id.value().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static WindowId decodeWindowId(String encoded) {
+        try {
+            return WindowId.of(new String(Base64.getUrlDecoder().decode(encoded),
+                    java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     /**
@@ -390,6 +651,14 @@ public final class AppState {
             return prefs.get(key, def);
         } catch (RuntimeException ex) {
             return def;
+        }
+    }
+
+    private String getStrict(String key, String def) {
+        try {
+            return prefs.get(key, def);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("Cannot read preference " + key, ex);
         }
     }
 

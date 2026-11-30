@@ -790,13 +790,21 @@ public record WindowContentState(
 
 `WindowContentState.payload` is opaque to the shell and owned by the content implementation.
 
-C3-3i adds a separate live custom-window descriptor for visibility and remembered bounds. The product
-must still recreate its `WindowContent` and call `WindowManager.createCustomWindow` with the same
-`WindowId`; the shell then applies persisted visibility before the first show and restores geometry only
-when both the saved and current `WindowOptions.rememberBounds()` values are true. Closed custom windows
-are pruned at capture and removed immediately on explicit close. Legacy bounds alone never resurrect a
-window. Content payloads, profiles, decoration, close policy and other options remain product-owned in
-this slice.
+C3-3i adds a separate live custom-window descriptor for visibility and remembered bounds. A product
+may recreate its `WindowContent` and call `WindowManager.createCustomWindow` with the same `WindowId`;
+the shell applies persisted visibility before the first show and restores geometry only when both the
+saved and current `WindowOptions.rememberBounds()` values are true. Closed custom windows are pruned at
+capture and removed immediately on explicit close. Legacy bounds alone never resurrect a window.
+
+C3-3j adds `CustomWindowProvider` and `CustomWindowRestoration` for automatic content recreation. The
+product registers one provider per stable `WindowId`; the shell passes the opaque saved
+`WindowContentState.payload` and receives fresh unattached content plus current default options. Persisted
+profile id, title, decoration, close policy and resizability override those defaults when valid; icon,
+owner and modality remain product-owned. Exactly one provider must support an id. Missing or ambiguous
+providers skip that window, and a product-created live window wins over automatic restore. Visible custom
+windows are shown without explicit front/focus requests, while hidden windows are never shown. Missing,
+ambiguous or failed restores keep their descriptors for a later launch; only explicit close or a
+successful live replacement prunes them.
 
 ### 8.3 `WindowContent`
 
@@ -969,8 +977,20 @@ removes the descriptor, and the next capture prunes any stale entry. A product-r
 saved visibility without being shown when hidden, and saved geometry only when both saved and current
 options remember bounds. Missing or structurally invalid descriptors fall back to normal visible
 creation and legacy bounds; a valid descriptor with malformed visibility defaults to shown while
-retaining its other fields. Automatic content reconstruction, opaque payload restore and custom option
-persistence remain follow-up work.
+retaining its other fields.
+
+C3-3j extends the descriptor with opaque content payload and safe option fields. Old six-field descriptors
+remain valid and leave those options at product defaults. Capture reads `WindowContent.saveState()` and
+the effective window options; payload encoding preserves empty and arbitrary strings and uses fixed-length
+hashed keys with persisted monotonic generations below preference limits. Bounds use the same hashed
+identity with legacy-read fallback. A failed save preserves the last good payload, strict descriptor read
+failure prevents capture from pruning stored windows, and oversized payloads keep current metadata.
+Invalid custom `REDOCK` metadata falls back to the provider's close policy, and blank titles round-trip
+exactly. Restore asks the
+single supporting `CustomWindowProvider` for fresh content/current options, merges persisted values,
+and creates the stage without activation. Missing, ambiguous or failed restores preserve their
+descriptors; already-live product ids win. Custom layout semantics and the versioned all-window schema
+remain follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

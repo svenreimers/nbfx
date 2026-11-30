@@ -24,6 +24,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,6 +52,8 @@ import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.api.nbfx.shell.DockDecision;
+import org.netbeans.api.nbfx.shell.CustomWindowProvider;
+import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
 import org.netbeans.api.nbfx.shell.DockPolicy;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
@@ -60,6 +63,7 @@ import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowContent;
+import org.netbeans.api.nbfx.shell.WindowContentState;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
@@ -90,6 +94,8 @@ final class DefaultWindowManager implements WindowManager {
     private final Supplier<Lookup> chromeLookup;
     private final Map<NbfxTabPane, FloatingWindow> floating = new LinkedHashMap<>();
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
+    private final Set<WindowId> unresolvedCustomWindows = new LinkedHashSet<>();
+    private boolean customWindowSnapshotUnavailable;
     private final Deque<DockEdit> undoStack = new ArrayDeque<>();
     private final Deque<DockEdit> redoStack = new ArrayDeque<>();
     private MainDockWindow mainWindow;
@@ -982,6 +988,7 @@ final class DefaultWindowManager implements WindowManager {
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
         CustomWindow window = new CustomWindow(this, id, effective, content, configure);
         custom.put(id, window);
+        unresolvedCustomWindows.remove(id);
         if (visible) {
             window.show();
         }
@@ -1149,20 +1156,182 @@ final class DefaultWindowManager implements WindowManager {
 
     /** Captures only live custom windows; legacy remembered bounds do not imply liveness. */
     void captureCustomWindows(AppState appState) {
+        if (customWindowSnapshotUnavailable) {
+            LOG.warning("Preserving custom-window session because its descriptor snapshot was unavailable");
+            return;
+        }
         List<AppState.CustomWindowState> states = new ArrayList<>();
-        for (CustomWindow window : custom.values()) {
+        for (CustomWindow window : List.copyOf(custom.values())) {
+            WindowId id = window.windowId();
+            if (custom.get(id) != window) {
+                continue;
+            }
             Stage stage = window.stage();
-            states.add(new AppState.CustomWindowState(window.windowId(), stage.isShowing(),
+            AppState.CustomWindowState previous;
+            try {
+                previous = appState.customWindowState(id);
+            } catch (RuntimeException ex) {
+                customWindowSnapshotUnavailable = true;
+                LOG.log(Level.WARNING, "Cannot read custom-window descriptor; preserving session", ex);
+                return;
+            }
+            Map<String, String> payload = previous == null ? Map.of() : previous.contentState();
+            try {
+                WindowContentState contentState = window.content().saveState();
+                if (contentState != null) {
+                    payload = contentState.payload();
+                }
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot save custom-window content state for " + id, ex);
+            }
+            if (custom.get(id) != window) {
+                continue;
+            }
+            WindowOptions options = window.options();
+            states.add(new AppState.CustomWindowState(id, stage.isShowing(),
                     new AppState.WindowBounds(stage.getX(), stage.getY(),
                             stage.getWidth(), stage.getHeight(), false),
-                    window.options().rememberBounds()));
+                    options.rememberBounds(), options.profile() == null ? null : options.profile().id(),
+                    options.title(), options.decoration(), options.closePolicy(), options.resizable(), payload));
+        }
+        for (WindowId id : unresolvedCustomWindows) {
+            if (!custom.containsKey(id)) {
+                try {
+                    AppState.CustomWindowState previous = appState.customWindowState(id);
+                    if (previous != null) {
+                        states.add(previous);
+                    }
+                } catch (RuntimeException ex) {
+                    customWindowSnapshotUnavailable = true;
+                    LOG.log(Level.WARNING, "Cannot read unresolved custom-window descriptor; preserving session", ex);
+                    return;
+                }
+            }
         }
         appState.saveCustomWindows(states);
     }
 
+    /** Restores persisted custom windows through the single provider supporting each stable id. */
+    void restoreCustomWindows(AppState appState) {
+        List<AppState.CustomWindowState> states;
+        try {
+            states = appState.customWindowStates();
+        } catch (RuntimeException ex) {
+            customWindowSnapshotUnavailable = true;
+            LOG.log(Level.WARNING, "Cannot read custom-window session; preserving stored descriptors", ex);
+            return;
+        }
+        customWindowSnapshotUnavailable = false;
+        unresolvedCustomWindows.clear();
+        states.forEach(state -> unresolvedCustomWindows.add(state.id()));
+        for (AppState.CustomWindowState state : states) {
+            if (custom.containsKey(state.id())) {
+                unresolvedCustomWindows.remove(state.id());
+                continue;
+            }
+            List<CustomWindowProvider> providers = new ArrayList<>();
+            try {
+                for (CustomWindowProvider provider : Lookup.getDefault().lookupAll(CustomWindowProvider.class)) {
+                    try {
+                        if (provider.supports(state.id())) {
+                            providers.add(provider);
+                        }
+                    } catch (RuntimeException ex) {
+                        LOG.log(Level.WARNING, "Custom-window provider failed for " + state.id(), ex);
+                    }
+                }
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot discover custom-window providers for " + state.id(), ex);
+            }
+            if (providers.size() != 1) {
+                unresolvedCustomWindows.add(state.id());
+                LOG.warning(() -> "Skipping custom window " + state.id() + ": "
+                        + (providers.isEmpty() ? "no provider" : "ambiguous providers"));
+                continue;
+            }
+            CustomWindowRestoration restoration = null;
+            try {
+                WindowContentState contentState = new WindowContentState(
+                        state.id(), null, state.contentState());
+                restoration = providers.getFirst().restore(state.id(), contentState);
+                restoreCustomWindow(state, restoration);
+                unresolvedCustomWindows.remove(state.id());
+            } catch (RuntimeException ex) {
+                unresolvedCustomWindows.add(state.id());
+                if (restoration != null) {
+                    try {
+                        restoration.content().close();
+                    } catch (RuntimeException closeFailure) {
+                        ex.addSuppressed(closeFailure);
+                    }
+                }
+                LOG.log(Level.WARNING, "Cannot restore custom window " + state.id(), ex);
+            }
+        }
+    }
+
+    private void restoreCustomWindow(AppState.CustomWindowState state, CustomWindowRestoration restoration) {
+        WindowOptions current = restoration.options();
+        WindowContent content = restoration.content();
+        CustomWindow window = null;
+        try {
+            ShellChromeProfile profile = state.profileId() == null ? null
+                    : ShellProfileRegistry.find(state.profileId()).orElse(null);
+            if (profile == null) {
+                profile = current.profile();
+            }
+            double width = current.width();
+            double height = current.height();
+            double x = defaultFloatingX(current);
+            double y = defaultFloatingY(current);
+            if (state.rememberBounds() && current.rememberBounds()) {
+                double[] clamped = AppState.clampBounds(state.bounds().x(), state.bounds().y(),
+                        state.bounds().width(), state.bounds().height());
+                x = clamped[0];
+                y = clamped[1];
+                width = clamped[2];
+                height = clamped[3];
+            }
+            WindowOptions restored = new WindowOptions(WindowKind.CUSTOM, profile,
+                    state.title() == null ? current.title() : state.title(), current.icon(),
+                    current.owner(), current.modal(), width, height,
+                    state.resizable() == null ? current.resizable() : state.resizable(),
+                    current.rememberBounds(),
+                    state.decoration() == null ? current.decoration() : state.decoration(),
+                    state.closePolicy() == null ? current.closePolicy() : state.closePolicy());
+            WindowOptions effective = effectiveWindowOptions(restored, content.lookup());
+            Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
+            window = new CustomWindow(this, state.id(), effective, content, configure);
+            if (custom.putIfAbsent(state.id(), window) != null) {
+                throw new IllegalStateException("Custom window already exists: " + state.id());
+            }
+            if (state.visible()) {
+                window.stage().show();
+            }
+            undoStack.clear();
+            redoStack.clear();
+        } catch (RuntimeException ex) {
+            if (window != null) {
+                if (custom.remove(state.id(), window)) {
+                    unresolvedCustomWindows.add(state.id());
+                }
+                try {
+                    window.stage().setOnCloseRequest(null);
+                    window.stage().close();
+                } catch (RuntimeException closeFailure) {
+                    ex.addSuppressed(closeFailure);
+                }
+            }
+            throw ex;
+        }
+    }
+
     void removeCustomWindow(CustomWindow window) {
-        if (custom.remove(window.windowId(), window) && appState != null) {
-            appState.removeCustomWindowState(window.windowId());
+        if (custom.remove(window.windowId(), window)) {
+            unresolvedCustomWindows.remove(window.windowId());
+            if (appState != null) {
+                appState.removeCustomWindowState(window.windowId());
+            }
         }
         undoStack.clear();
         redoStack.clear();

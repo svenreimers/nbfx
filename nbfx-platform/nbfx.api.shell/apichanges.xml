@@ -408,6 +408,23 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
         </change>
+        <change id="cjap.shell.custom-window-restoration">
+            <api name="netbeansfx_shell"/>
+            <summary>Product provider contract for restoring custom-window content.</summary>
+            <version major="1" minor="19"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CustomWindowProvider</code> and <code>CustomWindowRestoration</code>.
+                A product provider recreates fresh content from the stable <code>WindowId</code> and
+                opaque <code>WindowContentState</code>, and supplies current default options. The
+                shell merges persisted safe options and visibility; missing or ambiguous providers
+                skip the affected window without failing startup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowProvider"/>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowRestoration"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

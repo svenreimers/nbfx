@@ -442,6 +442,17 @@ api.plugins (T1)        → api.layer, api.resources
   geometry only when both the persisted and current options remember bounds. Product content and all
   other options remain caller-owned. Hidden stages receive explicit finite dimensions before capture.
   Automatic content factories, opaque payload restoration and the all-window schema remain unchanged.
+- C3-3j adds `CustomWindowProvider`/`CustomWindowRestoration` for product-owned content recreation.
+  Capture extends live descriptors with opaque `WindowContentState.payload` and safe options (profile
+  id, title, decoration, close policy, resizability); icon/owner/modality remain product-owned. Restore
+  selects exactly one provider per stable id, skips missing/ambiguous providers and already-live ids,
+  merges persisted values over current product defaults, and shows visible windows without explicit
+  activation after pane focus resolution. Legacy six-field descriptors keep product option defaults.
+  Unresolved ids retain their descriptors across capture, payloads and bounds use fixed-length hashed
+  keys, persisted monotonic generations switch chunk sets only after complete writes, failed content
+  saves preserve the last good payload, strict snapshot read failure prevents pruning, and
+  post-provider failures close content/stages. The versioned all-window schema and custom layout/state
+  semantics remain unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

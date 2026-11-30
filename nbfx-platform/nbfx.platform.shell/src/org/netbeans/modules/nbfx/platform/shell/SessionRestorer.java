@@ -359,6 +359,12 @@ public final class SessionRestorer {
 
     // --- Restore ------------------------------------------------------------
 
+    private void restoreCustomWindows() {
+        if (Docking.windowManager() instanceof DefaultWindowManager manager) {
+            manager.restoreCustomWindows(appState);
+        }
+    }
+
     /**
      * The persisted session layout stripped of its editor tabs, holding view tabs only. Used at
      * start-up to arrange the navigator pane before the session's projects have loaded; the editors
@@ -397,6 +403,7 @@ public final class SessionRestorer {
         reserveDetachedGroupIds(layout);
         if (layout.isEmpty()) {
             openStartupViews();
+            restoreCustomWindows();
             runSafely(done, null);
             return;
         }
@@ -406,6 +413,7 @@ public final class SessionRestorer {
             // The platform-only shell has no ContentManager but still has panes; open the declared
             // start-up views so its default layout is not empty.
             openStartupViews();
+            restoreCustomWindows();
             runSafely(done, null);
             return;
         }
@@ -417,6 +425,7 @@ public final class SessionRestorer {
             // Open any newly introduced defaults before restoring focus: ViewManager.show()
             // focuses the new tab, and the persisted active pane must win afterwards.
             openStartupViews();
+            restoreCustomWindows();
             // A persisted hidden window cannot take focus. Resolve the actual fallback and report
             // its document only after that pane has been focused.
             focusActivePane(focusPane, done);

@@ -391,6 +391,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   deterministic duplicate/live-collision handling.
 - C3-3i reconciles product-recreated custom windows with persisted visibility and remembered bounds,
   pruning closed windows without treating legacy bounds as liveness.
+- C3-3j restores custom content through a single product provider per stable id, persisting opaque
+  content payloads and safe options while skipping missing/ambiguous providers.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 
