@@ -465,6 +465,140 @@ public class LayoutXmlTest {
                 () -> LayoutXml.write(future, new ByteArrayOutputStream()));
     }
 
+    @Test
+    public void roundTripsStandaloneLayoutNode() throws Exception {
+        LayoutNode node = new LayoutNode.Split(SplitOrientation.HORIZONTAL, List.of(
+                new LayoutNode.Group(DockGroupId.of("product:editor")),
+                new LayoutNode.Split(SplitOrientation.VERTICAL, List.of(
+                        new LayoutNode.Slot(SlotId.of("product:outline"), PaneRole.of("product:side"), DockSide.TOP),
+                        new LayoutNode.Group(DockGroupId.of("product:properties"))),
+                        List.of(0.5d))),
+                List.of(0.7d));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        LayoutXml.writeNode(node, out);
+
+        LayoutNode read = LayoutXml.readNode(input(out.toByteArray()));
+
+        assertEquals(node, read);
+    }
+
+    @Test
+    public void standaloneNodePreservesUnknownNamespacedIds() throws Exception {
+        LayoutNode node = new LayoutNode.Split(SplitOrientation.HORIZONTAL, List.of(
+                new LayoutNode.Group(DockGroupId.of("unknown:group")),
+                new LayoutNode.Slot(SlotId.of("unknown:slot"), PaneRole.of("unknown:area"), DockSide.BOTTOM)),
+                List.of(0.4d));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        LayoutXml.writeNode(node, out);
+        LayoutNode read = LayoutXml.readNode(input(out.toByteArray()));
+
+        assertEquals(node, read);
+    }
+
+    @Test
+    public void rejectsInvalidStandaloneNodes() {
+        assertNodeFailure("""
+                <layout-node version="2">
+                  <group ref="product:g"/>
+                </layout-node>
+                """, "/layout-node/@version");
+        assertNodeFailure("""
+                <layout-node version="1">
+                  <slot id="product:s" area="product:a" side="LEFT"/>
+                </layout-node>
+                """, "/layout-node/slot[1]");
+        assertNodeFailure("""
+                <layout-node version="1">
+                  <split orientation="HORIZONTAL" dividers="0.5">
+                    <group ref="product:g"/>
+                    <group ref="product:g"/>
+                  </split>
+                </layout-node>
+                """, "/layout-node/split[1]/group[2]");
+        assertNodeFailure("""
+                <layout-node version="1">
+                  <split orientation="HORIZONTAL" dividers="0.5">
+                    <slot id="product:s" area="product:a"/>
+                    <slot id="product:s" area="product:a"/>
+                  </split>
+                </layout-node>
+                """, "/layout-node/split[1]/slot[2]");
+    }
+
+    @Test
+    public void standaloneNodeRejectsMalformedXml() {
+        IOException failure = assertThrows(IOException.class,
+                () -> LayoutXml.readNode(input("<layout-node version=\"1\"><group ref=\"x:y\"".getBytes(StandardCharsets.UTF_8))));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("Invalid layout XML"));
+
+        String doctype = "<!DOCTYPE layout-node [<!ENTITY x \"boom\">]>"
+                + "<layout-node version=\"1\"><group ref=\"product:g\"/>&x;</layout-node>";
+        assertThrows(IOException.class, () -> LayoutXml.readNode(input(doctype.getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Test
+    public void standaloneNodeRoundTripsDeepNode() throws Exception {
+        LayoutNode node = new LayoutNode.Group(DockGroupId.of("p:leaf"));
+        for (int i = 0; i < 200; i++) {
+            node = new LayoutNode.Split(SplitOrientation.HORIZONTAL, List.of(
+                    new LayoutNode.Group(DockGroupId.of("p:n" + i)), node), List.of(0.5d));
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        LayoutXml.writeNode(node, out);
+
+        assertEquals(node, LayoutXml.readNode(input(out.toByteArray())));
+    }
+
+    @Test
+    public void standaloneNodeRejectsExcessiveDepthCountAndSize() {
+        StringBuilder deep = new StringBuilder("<layout-node version=\"1\">");
+        for (int i = 0; i < 256; i++) {
+            deep.append("<split orientation=\"HORIZONTAL\" dividers=\"0.5\"><group ref=\"p:g").append(i).append("\"/>");
+        }
+        deep.append("<group ref=\"p:leaf\"/>");
+        for (int i = 0; i < 256; i++) {
+            deep.append("</split>");
+        }
+        deep.append("</layout-node>");
+        IllegalArgumentException depthFailure = assertThrows(IllegalArgumentException.class,
+                () -> LayoutXml.readNode(input(deep.toString().getBytes(StandardCharsets.UTF_8))));
+        assertTrue(depthFailure.getMessage(), depthFailure.getMessage().contains("maximum node depth"));
+
+        StringBuilder wide = new StringBuilder("<layout-node version=\"1\"><split orientation=\"HORIZONTAL\" dividers=\"");
+        for (int i = 0; i < 10001; i++) {
+            if (i > 0) {
+                wide.append(',');
+            }
+            wide.append(String.format(java.util.Locale.ROOT, "%.6f", (i + 1d) / 10002d));
+        }
+        wide.append("\">");
+        for (int i = 0; i < 10002; i++) {
+            wide.append("<group ref=\"p:g").append(i).append("\"/>");
+        }
+        wide.append("</split></layout-node>");
+        IllegalArgumentException countFailure = assertThrows(IllegalArgumentException.class,
+                () -> LayoutXml.readNode(input(wide.toString().getBytes(StandardCharsets.UTF_8))));
+        assertTrue(countFailure.getMessage(), countFailure.getMessage().contains("maximum node count"));
+
+        byte[] oversized = new byte[1_000_001];
+        byte[] prefix = "<layout-node version=\"1\"><group ref=\"p:g\"/><!--".getBytes(StandardCharsets.UTF_8);
+        System.arraycopy(prefix, 0, oversized, 0, prefix.length);
+        for (int i = prefix.length; i < oversized.length; i++) {
+            oversized[i] = (byte) ' ';
+        }
+        IOException sizeFailure = assertThrows(IOException.class, () -> LayoutXml.readNode(input(oversized)));
+        assertTrue(sizeFailure.getMessage(), sizeFailure.getMessage().contains("maximum size"));
+    }
+
+    private static void assertNodeFailure(String xml, String path) {
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> LayoutXml.readNode(input(xml.getBytes(StandardCharsets.UTF_8))));
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith(path + ":"));
+    }
+
     private static final class TrackingInputStream extends ByteArrayInputStream {
 
         private boolean closed;

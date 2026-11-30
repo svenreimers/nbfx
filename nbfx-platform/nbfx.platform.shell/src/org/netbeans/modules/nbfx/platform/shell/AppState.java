@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.netbeans.api.nbfx.editor.SavedDocument;
 import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.layout.LayoutNode;
+import org.netbeans.api.nbfx.layout.LayoutXml;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
@@ -31,6 +33,10 @@ import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
 
 import org.netbeans.api.nbfx.editor.EditorSettings;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -88,6 +94,9 @@ public final class AppState {
     private static final String CUSTOM_WINDOW_GENERATION_KEY = "custom.window.generation";
     private static final int CUSTOM_WINDOW_PAYLOAD_CHUNK = 4000;
     private static final int CUSTOM_WINDOW_MAX_PAYLOAD_CHUNKS = 10000;
+    private static final int CUSTOM_WINDOW_MAX_LAYOUT_BYTES = 1_000_000;
+    private static final int CUSTOM_WINDOW_MAX_LAYOUT_CHUNKS
+            = (CUSTOM_WINDOW_MAX_LAYOUT_BYTES * 4 / 3) / CUSTOM_WINDOW_PAYLOAD_CHUNK + 2;
     private static final String LAYOUT_NODE = "layout";
 
     /**
@@ -246,14 +255,22 @@ public final class AppState {
     /** A main-window geometry snapshot: position ({@code NaN} when unknown), size and maximized flag. */
     public record WindowBounds(double x, double y, double width, double height, boolean maximized) {}
 
-    /** A live custom window's persisted visibility, safe options, geometry and opaque content state. */
+    /** A live custom window's persisted visibility, safe options, geometry, layout and opaque content. */
     public record CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds,
             String profileId, String title, WindowDecoration decoration, WindowClosePolicy closePolicy,
-            Boolean resizable, Map<String, String> contentState) {
+            Boolean resizable, Map<String, String> contentState, LayoutNode layout) {
 
         /** Compatibility constructor for descriptors written before automatic content restoration. */
         public CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds) {
-            this(id, visible, bounds, rememberBounds, null, null, null, null, null, Map.of());
+            this(id, visible, bounds, rememberBounds, null, null, null, null, null, Map.of(), null);
+        }
+
+        /** Compatibility constructor for descriptors written before layout persistence. */
+        public CustomWindowState(WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds,
+                String profileId, String title, WindowDecoration decoration, WindowClosePolicy closePolicy,
+                Boolean resizable, Map<String, String> contentState) {
+            this(id, visible, bounds, rememberBounds, profileId, title, decoration, closePolicy,
+                    resizable, contentState, null);
         }
 
         public CustomWindowState {
@@ -368,6 +385,7 @@ public final class AppState {
             Set<String> liveKeys = new LinkedHashSet<>();
             Set<String> liveIdKeys = new LinkedHashSet<>();
             Set<String> livePayloadPrefixes = new LinkedHashSet<>();
+            Set<String> liveLayoutPrefixes = new LinkedHashSet<>();
             for (Map.Entry<WindowId, CustomWindowState> entry : states.entrySet()) {
                 CustomWindowState state = entry.getValue();
                 String payload = encodePayload(state.contentState());
@@ -382,21 +400,43 @@ public final class AppState {
                     chunks = (payload.length() + CUSTOM_WINDOW_PAYLOAD_CHUNK - 1)
                             / CUSTOM_WINDOW_PAYLOAD_CHUNK;
                 }
+                String layout = encodeLayout(state.layout(), state.id());
+                if (state.layout() != null && !isPersistableLayout(layout)) {
+                    CustomWindowState previous = customWindowState(state.id());
+                    LOG.warning("Custom-window layout is too large to persist: " + state.id());
+                    state = withSafeLayout(state, previous);
+                    entry.setValue(state);
+                    layout = encodeLayout(state.layout(), state.id());
+                    if (state.layout() != null && !isPersistableLayout(layout)) {
+                        LOG.warning("Dropping unusable custom-window layout: " + state.id());
+                        state = withDroppedLayout(state);
+                        entry.setValue(state);
+                        layout = "";
+                    }
+                }
+                int layoutChunks = layoutChunkCount(layout);
                 String base = customSessionBase(state.id());
                 String key = base + ".session";
                 String idKey = base + ".id";
                 int generation = nextCustomWindowGeneration();
                 String payloadPrefix = payloadPrefix(base, generation);
+                String layoutPrefix = layoutPrefix(base, generation);
                 for (int i = 0; i < chunks; i++) {
                     prefs.put(payloadPrefix + i, payload.substring(
                             i * CUSTOM_WINDOW_PAYLOAD_CHUNK,
                             Math.min(payload.length(), (i + 1) * CUSTOM_WINDOW_PAYLOAD_CHUNK)));
                 }
+                for (int i = 0; i < layoutChunks; i++) {
+                    prefs.put(layoutPrefix + i, layout.substring(
+                            i * CUSTOM_WINDOW_PAYLOAD_CHUNK,
+                            Math.min(layout.length(), (i + 1) * CUSTOM_WINDOW_PAYLOAD_CHUNK)));
+                }
                 prefs.put(idKey, state.id().value());
-                prefs.put(key, serializeCustomWindowState(state, generation, chunks));
+                prefs.put(key, serializeCustomWindowState(state, generation, chunks, layoutChunks));
                 liveKeys.add(key);
                 liveIdKeys.add(idKey);
                 livePayloadPrefixes.add(payloadPrefix);
+                liveLayoutPrefixes.add(layoutPrefix);
             }
             for (String key : existingKeys) {
                 if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".session")
@@ -405,7 +445,11 @@ public final class AppState {
                 } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.endsWith(".id")
                         && !liveIdKeys.contains(key)) {
                     prefs.remove(key);
-                } else if (key.contains(".payload.") && livePayloadPrefixes.stream().noneMatch(key::startsWith)) {
+                } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.contains(".payload.")
+                        && livePayloadPrefixes.stream().noneMatch(key::startsWith)) {
+                    prefs.remove(key);
+                } else if (key.startsWith(CUSTOM_WINDOW_BOUNDS_PREFIX) && key.contains(".layout.")
+                        && liveLayoutPrefixes.stream().noneMatch(key::startsWith)) {
                     prefs.remove(key);
                 }
             }
@@ -429,7 +473,7 @@ public final class AppState {
             List<String> keys = Arrays.asList(prefs.keys());
             for (String key : keys) {
                 if (bases.stream().anyMatch(base -> key.equals(base + ".session") || key.equals(base + ".id")
-                        || key.startsWith(base + ".payload."))) {
+                        || key.startsWith(base + ".payload.") || key.startsWith(base + ".layout."))) {
                     prefs.remove(key);
                 }
             }
@@ -441,7 +485,7 @@ public final class AppState {
 
     private CustomWindowState parseCustomWindowState(WindowId id, String key, String raw) {
         String[] fields = raw.split("\t", -1);
-        if (fields.length != 6 && fields.length != 12) {
+        if (fields.length != 6 && fields.length != 12 && fields.length != 13) {
             return null;
         }
         double width = parseDouble(fields, 3);
@@ -467,17 +511,32 @@ public final class AppState {
                 rememberBounds, profileId, decodeNullableToken(fields[7]), decoration,
                 closePolicy, "true".equals(fields[10]) ? Boolean.TRUE
                         : "false".equals(fields[10]) ? Boolean.FALSE : null,
-                decodePayload(key, fields[11]));
+                decodePayload(key, fields[11]),
+                fields.length == 13 ? decodeLayout(key, fields[11], fields[12]) : null);
     }
 
     static CustomWindowState withSafePayload(CustomWindowState current, CustomWindowState previous) {
         Map<String, String> payload = previous == null ? Map.of() : previous.contentState();
         return new CustomWindowState(current.id(), current.visible(), current.bounds(),
                 current.rememberBounds(), current.profileId(), current.title(), current.decoration(),
-                current.closePolicy(), current.resizable(), payload);
+                current.closePolicy(), current.resizable(), payload, current.layout());
     }
 
-    private static String serializeCustomWindowState(CustomWindowState state, int generation, int payloadChunks) {
+    static CustomWindowState withSafeLayout(CustomWindowState current, CustomWindowState previous) {
+        LayoutNode layout = previous == null ? null : previous.layout();
+        return new CustomWindowState(current.id(), current.visible(), current.bounds(),
+                current.rememberBounds(), current.profileId(), current.title(), current.decoration(),
+                current.closePolicy(), current.resizable(), current.contentState(), layout);
+    }
+
+    private static CustomWindowState withDroppedLayout(CustomWindowState current) {
+        return new CustomWindowState(current.id(), current.visible(), current.bounds(),
+                current.rememberBounds(), current.profileId(), current.title(), current.decoration(),
+                current.closePolicy(), current.resizable(), current.contentState(), null);
+    }
+
+    private static String serializeCustomWindowState(CustomWindowState state, int generation,
+            int payloadChunks, int layoutChunks) {
         WindowBounds bounds = state.bounds();
         return String.join("\t", Boolean.toString(state.visible()), Double.toString(bounds.x()),
                 Double.toString(bounds.y()), Double.toString(bounds.width()), Double.toString(bounds.height()),
@@ -485,7 +544,7 @@ public final class AppState {
                 encodeNullableToken(state.title()), state.decoration() == null ? "" : state.decoration().name(),
                 state.closePolicy() == null ? "" : state.closePolicy().name(),
                 state.resizable() == null ? "" : state.resizable().toString(),
-                generation + ":" + payloadChunks);
+                generation + ":" + payloadChunks, Integer.toString(layoutChunks));
     }
 
     private static String encodeToken(String value) {
@@ -529,7 +588,7 @@ public final class AppState {
         final int generation;
         final int chunks;
         try {
-            generation = reference.length == 2 ? Integer.parseInt(reference[0], 16) : 0;
+            generation = reference.length == 2 ? Integer.parseInt(reference[0]) : 0;
             chunks = Integer.parseInt(reference[reference.length - 1]);
         } catch (NumberFormatException ex) {
             return Map.of();
@@ -549,7 +608,7 @@ public final class AppState {
                 encoded.append(chunk);
             }
             String text = new String(Base64.getUrlDecoder().decode(encoded.toString()),
-                    java.nio.charset.StandardCharsets.UTF_8);
+                    StandardCharsets.UTF_8);
             Map<String, String> payload = new LinkedHashMap<>();
             for (String line : text.split("\n")) {
                 String[] parts = line.split("\t", -1);
@@ -571,8 +630,79 @@ public final class AppState {
         }
     }
 
+    private LayoutNode decodeLayout(String key, String payloadReference, String layoutChunksValue) {
+        String[] reference = payloadReference.split(":", -1);
+        final int generation;
+        final int chunks;
+        try {
+            generation = reference.length >= 2 ? Integer.parseInt(reference[0]) : 0;
+            chunks = Integer.parseInt(layoutChunksValue);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+        if (chunks <= 0 || chunks > CUSTOM_WINDOW_MAX_LAYOUT_CHUNKS) {
+            return null;
+        }
+        String base = key.substring(0, key.length() - ".session".length());
+        String prefix = layoutPrefix(base, generation);
+        StringBuilder encoded = new StringBuilder();
+        try {
+            for (int i = 0; i < chunks; i++) {
+                String chunk = getStrict(prefix + i, null);
+                if (chunk == null) {
+                    return null;
+                }
+                encoded.append(chunk);
+            }
+            if (!isPersistableLayout(encoded.toString())) {
+                LOG.log(Level.WARNING, "Ignoring oversized custom-window layout for {0}", key);
+                return null;
+            }
+            byte[] xml = Base64.getUrlDecoder().decode(encoded.toString());
+            if (xml.length > CUSTOM_WINDOW_MAX_LAYOUT_BYTES) {
+                LOG.log(Level.WARNING, "Ignoring oversized custom-window layout for {0}", key);
+                return null;
+            }
+            return LayoutXml.readNode(new ByteArrayInputStream(xml));
+        } catch (IOException | IllegalArgumentException ex) {
+            LOG.log(Level.WARNING, "Ignoring malformed custom-window layout for " + key, ex);
+            return null;
+        }
+    }
+
+    private static String encodeLayout(LayoutNode layout, WindowId id) {
+        if (layout == null) {
+            return "";
+        }
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            LayoutXml.writeNode(layout, out);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(out.toByteArray());
+        } catch (IOException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Cannot persist custom-window layout for " + id, ex);
+            return "";
+        }
+    }
+
+    private static int layoutChunkCount(String encodedLayout) {
+        if (encodedLayout == null || encodedLayout.isEmpty()) {
+            return 0;
+        }
+        return (encodedLayout.length() + CUSTOM_WINDOW_PAYLOAD_CHUNK - 1) / CUSTOM_WINDOW_PAYLOAD_CHUNK;
+    }
+
+    private static boolean isPersistableLayout(String encodedLayout) {
+        return encodedLayout != null && !encodedLayout.isEmpty()
+                && encodedLayout.length() <= CUSTOM_WINDOW_MAX_LAYOUT_BYTES / 3 * 4 + 4
+                && layoutChunkCount(encodedLayout) <= CUSTOM_WINDOW_MAX_LAYOUT_CHUNKS;
+    }
+
     private static String payloadPrefix(String baseKey, int generation) {
         return baseKey + ".payload." + String.format(Locale.ROOT, "%08x", generation) + ".";
+    }
+
+    private static String layoutPrefix(String baseKey, int generation) {
+        return baseKey + ".layout." + String.format(Locale.ROOT, "%08x", generation) + ".";
     }
 
     private static String customSessionKey(WindowId id) {

@@ -67,6 +67,21 @@
             <class package="org.netbeans.api.nbfx.layout" name="LayoutSpec"/>
             <class package="org.netbeans.api.nbfx.layout" name="EmptyAreaPolicy"/>
         </change>
+        <change id="cjap.layout.node-snapshot">
+            <api name="netbeansfx_layout"/>
+            <summary>Standalone registry-independent layout-node XML snapshots.</summary>
+            <version major="1" minor="1"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>LayoutXml.readNode</code> and <code>LayoutXml.writeNode</code> for secure,
+                deterministic, versioned <code>LayoutNode</code> snapshots. Group and area ids are
+                preserved without registry resolution; split geometry, unique references, depth and
+                node-count bounds are validated. Complete <code>LayoutSpec</code> handling is unchanged.
+            </description>
+            <class package="org.netbeans.api.nbfx.layout" name="LayoutXml"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Layout API</title></head>

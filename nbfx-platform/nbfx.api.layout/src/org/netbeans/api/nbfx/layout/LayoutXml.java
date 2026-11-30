@@ -18,6 +18,7 @@
  */
 package org.netbeans.api.nbfx.layout;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,7 +55,9 @@ import org.xml.sax.SAXException;
 
 /**
  * Reads and writes the standard XML authoring form of a {@link LayoutSpec}. The XML is a declarative
- * form of the same immutable model, not a separate layout language.
+ * form of the same immutable model, not a separate layout language. Standalone {@link LayoutNode}
+ * snapshots can be read and written without registry resolution through {@link #readNode} and
+ * {@link #writeNode}.
  * <p>
  * DTDs, external entities and external XML resources are disabled. A document that is not well-formed
  * causes an {@link IOException}; a document that violates the layout grammar or model causes an
@@ -65,6 +68,10 @@ import org.xml.sax.SAXException;
 public final class LayoutXml {
 
     private static final int CURRENT_VERSION = 1;
+    private static final int NODE_VERSION = 1;
+    private static final int MAX_NODE_DEPTH = 256;
+    private static final int MAX_NODE_COUNT = 10000;
+    private static final int MAX_NODE_BYTES = 1_000_000;
     private static final int MAX_INCLUDE_DEPTH = 64;
     private static final String ROOT_PATH = "/layout";
     private static final IncludeResolver NO_INCLUDES = (path, includingPath) -> {
@@ -157,6 +164,163 @@ public final class LayoutXml {
         } catch (Exception ex) {
             throw new IOException("Cannot write layout XML", ex);
         }
+    }
+
+    /**
+     * Reads a standalone layout-node snapshot without resolving group or area declarations. Unknown
+     * namespaced ids are preserved for the caller. The caller owns the stream.
+     *
+     * @param input the XML input
+     * @return the immutable layout node
+     * @throws IOException if the XML cannot be read or is not well-formed
+     * @throws IllegalArgumentException if the node grammar, version or invariants are invalid; a
+     *         {@link LayoutNode.Slot} root is not a valid snapshot
+     * @since 1.1
+     */
+    public static LayoutNode readNode(InputStream input) throws IOException {
+        Objects.requireNonNull(input, "input");
+        Element root = parseNode(new BoundedInputStream(new NonClosingInputStream(input), MAX_NODE_BYTES),
+                "/layout-node");
+        if (root == null || !"layout-node".equals(root.getTagName())) {
+            throw error("/layout-node", "expected <layout-node>");
+        }
+        checkAttributes(root, "/layout-node", "version");
+        checkChildren(root, "/layout-node", "group", "slot", "split");
+        int version = parseInt(required(root, "version", "/layout-node"), "/layout-node/@version");
+        if (version != NODE_VERSION) {
+            throw error("/layout-node/@version", "unsupported node version: " + version);
+        }
+        List<Element> nodes = childElements(root);
+        if (nodes.size() != 1) {
+            throw error("/layout-node", "expected exactly one layout node");
+        }
+        Element element = nodes.getFirst();
+        String path = "/layout-node/" + element.getTagName() + "[1]";
+        if ("slot".equals(element.getTagName())) {
+            throw error(path, "layout root must be a split or group");
+        }
+        return readStandaloneNode(element, path, new TreeContext(), new int[]{0}, 1);
+    }
+
+    /**
+     * Writes a standalone layout-node snapshot as deterministic UTF-8 XML without requiring group or
+     * area declarations. The caller owns the stream.
+     *
+     * @param node the layout node
+     * @param output the XML output
+     * @throws IOException if the XML cannot be written or exceeds the snapshot size limit
+     * @throws IllegalArgumentException if the node violates snapshot invariants; a
+     *         {@link LayoutNode.Slot} root is not a valid snapshot
+     * @since 1.1
+     */
+    public static void writeNode(LayoutNode node, OutputStream output) throws IOException {
+        Objects.requireNonNull(node, "node");
+        Objects.requireNonNull(output, "output");
+        if (node instanceof LayoutNode.Slot) {
+            throw error("/layout-node", "layout root must be a split or group");
+        }
+        validateStandaloneNode(node, "/layout-node", new TreeContext(), new int[]{0}, 1);
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try {
+            Document document = factory().newDocumentBuilder().newDocument();
+            Element root = document.createElement("layout-node");
+            root.setAttribute("version", Integer.toString(NODE_VERSION));
+            document.appendChild(root);
+            writeNode(document, root, node);
+            Transformer transformer = transformerFactory().newTransformer();
+            transformer.setOutputProperty(OutputKeys.INDENT, "yes");
+            transformer.setOutputProperty(OutputKeys.ENCODING, StandardCharsets.UTF_8.name());
+            transformer.transform(new DOMSource(document), new StreamResult(buffer));
+        } catch (Exception ex) {
+            throw new IOException("Cannot write layout-node XML", ex);
+        }
+        if (buffer.size() > MAX_NODE_BYTES) {
+            throw new IOException("Layout-node XML exceeds maximum size of " + MAX_NODE_BYTES + " bytes");
+        }
+        buffer.writeTo(output);
+    }
+
+    private static LayoutNode readStandaloneNode(Element element, String path, TreeContext tree,
+            int[] count, int depth) {
+        if (depth > MAX_NODE_DEPTH) {
+            throw error(path, "maximum node depth of " + MAX_NODE_DEPTH + " exceeded");
+        }
+        if (++count[0] > MAX_NODE_COUNT) {
+            throw error(path, "maximum node count of " + MAX_NODE_COUNT + " exceeded");
+        }
+        return switch (element.getTagName()) {
+            case "group" -> {
+                checkLeaf(element, path);
+                checkAttributes(element, path, "ref");
+                DockGroupId id = parse(path, () -> DockGroupId.of(required(element, "ref", path)));
+                if (!tree.groups.add(id)) {
+                    throw error(path, "duplicate group reference " + id);
+                }
+                yield new LayoutNode.Group(id);
+            }
+            case "slot" -> {
+                checkLeaf(element, path);
+                checkAttributes(element, path, "id", "area", "side");
+                SlotId id = parse(path, () -> SlotId.of(required(element, "id", path)));
+                PaneRole area = parse(path, () -> PaneRole.of(required(element, "area", path)));
+                if (!tree.slots.add(id)) {
+                    throw error(path, "duplicate slot id " + id);
+                }
+                yield new LayoutNode.Slot(id, area,
+                        enumValue(DockSide.class, attr(element, "side", "CENTER"), path));
+            }
+            case "split" -> {
+                checkAttributes(element, path, "orientation", "dividers");
+                checkChildren(element, path, "group", "slot", "split");
+                List<LayoutNode> children = new ArrayList<>();
+                Map<String, Integer> occurrences = new HashMap<>();
+                for (Element child : childElements(element)) {
+                    children.add(readStandaloneNode(child, occurrencePath(path, child, occurrences),
+                            tree, count, depth + 1));
+                }
+                List<Double> dividers = readDividers(required(element, "dividers", path),
+                        path + "/@dividers");
+                yield parse(path, () -> new LayoutNode.Split(enumValue(SplitOrientation.class,
+                        attr(element, "orientation", "HORIZONTAL"), path), children, dividers));
+            }
+            default -> throw error(path, "unexpected layout node <" + element.getTagName() + ">");
+        };
+    }
+
+    private static void validateStandaloneNode(LayoutNode node, String path, TreeContext tree,
+            int[] count, int depth) {
+        if (depth > MAX_NODE_DEPTH) {
+            throw error(path, "maximum node depth of " + MAX_NODE_DEPTH + " exceeded");
+        }
+        if (++count[0] > MAX_NODE_COUNT) {
+            throw error(path, "maximum node count of " + MAX_NODE_COUNT + " exceeded");
+        }
+        if (node instanceof LayoutNode.Group group) {
+            if (!tree.groups.add(group.groupId())) {
+                throw error(path, "duplicate group reference " + group.groupId());
+            }
+        } else if (node instanceof LayoutNode.Slot slot) {
+            if (!tree.slots.add(slot.id())) {
+                throw error(path, "duplicate slot id " + slot.id());
+            }
+        } else if (node instanceof LayoutNode.Split split) {
+            Map<String, Integer> occurrences = new HashMap<>();
+            for (LayoutNode child : split.children()) {
+                String childPath = path + "/" + childName(child) + "["
+                        + occurrences.merge(childName(child), 1, Integer::sum) + "]";
+                validateStandaloneNode(child, childPath, tree, count, depth + 1);
+            }
+        }
+    }
+
+    private static String childName(LayoutNode node) {
+        if (node instanceof LayoutNode.Group) {
+            return "group";
+        }
+        if (node instanceof LayoutNode.Slot) {
+            return "slot";
+        }
+        return "split";
     }
 
     private static LayoutSpec readLayout(Element root, Context context) throws IOException {
@@ -559,14 +723,26 @@ public final class LayoutXml {
     }
 
     private static Element parse(InputStream input, String path) throws IOException {
+        return parse(input, path, false);
+    }
+
+    private static Element parseNode(InputStream input, String path) throws IOException {
+        return parse(input, path, true);
+    }
+
+    private static Element parse(InputStream input, String path, boolean nodeSnapshot) throws IOException {
         try {
-            return factory().newDocumentBuilder().parse(input).getDocumentElement();
+            return factory(nodeSnapshot).newDocumentBuilder().parse(input).getDocumentElement();
         } catch (SAXException | ParserConfigurationException ex) {
             throw new IOException("Invalid layout XML at " + path, ex);
         }
     }
 
     private static DocumentBuilderFactory factory() throws IOException {
+        return factory(false);
+    }
+
+    private static DocumentBuilderFactory factory(boolean nodeSnapshot) throws IOException {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -575,6 +751,11 @@ public final class LayoutXml {
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            if (nodeSnapshot) {
+                // FEATURE_SECURE_PROCESSING caps element depth at 100; node snapshots validate
+                // their own bounded depth during the tree walk, so allow that walk to run.
+                factory.setAttribute("jdk.xml.maxElementDepth", Integer.toString(MAX_NODE_DEPTH + 2));
+            }
             factory.setXIncludeAware(false);
             factory.setExpandEntityReferences(false);
             factory.setNamespaceAware(false);
@@ -776,6 +957,42 @@ public final class LayoutXml {
         @Override
         public void close() {
             // The caller owns the main layout stream.
+        }
+    }
+
+    private static final class BoundedInputStream extends FilterInputStream {
+
+        private final int maxBytes;
+        private int read;
+
+        private BoundedInputStream(InputStream input, int maxBytes) {
+            super(input);
+            this.maxBytes = maxBytes;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int value = super.read();
+            if (value >= 0) {
+                record(1);
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int count = super.read(b, off, len);
+            if (count > 0) {
+                record(count);
+            }
+            return count;
+        }
+
+        private void record(int count) throws IOException {
+            read += count;
+            if (read > maxBytes) {
+                throw new IOException("Layout-node XML exceeds maximum size of " + maxBytes + " bytes");
+            }
         }
     }
 
