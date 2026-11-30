@@ -393,6 +393,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   pruning closed windows without treating legacy bounds as liveness.
 - C3-3j restores custom content through a single product provider per stable id, persisting opaque
   content payloads and safe options while skipping missing/ambiguous providers.
+- C3-3k persists custom `WindowContentState.layout` as a standalone sidecar and passes it to the
+  provider; malformed layout falls back safely without interpreting it in the shell.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - `FocusController` separates window activation, logical selection and keyboard focus.
 

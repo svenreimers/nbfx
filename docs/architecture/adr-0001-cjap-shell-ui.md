@@ -451,8 +451,12 @@ api.plugins (T1)        → api.layer, api.resources
   Unresolved ids retain their descriptors across capture, payloads and bounds use fixed-length hashed
   keys, persisted monotonic generations switch chunk sets only after complete writes, failed content
   saves preserve the last good payload, strict snapshot read failure prevents pruning, and
-  post-provider failures close content/stages. The versioned all-window schema and custom layout/state
-  semantics remain unchanged.
+  post-provider failures close content/stages.
+- C3-3k adds registry-independent `LayoutXml.readNode`/`writeNode` for `LayoutNode` snapshots and
+  persists custom `WindowContentState.layout` as a generation-matched sidecar. Capture stores the
+  layout returned by `saveState()`; restore passes it unchanged to `CustomWindowProvider`. Malformed
+  or oversized layout is dropped while preserving the rest of the descriptor. The shell does not
+  interpret or apply custom layout; the versioned all-window schema remains unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

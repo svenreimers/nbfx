@@ -986,11 +986,18 @@ hashed keys with persisted monotonic generations below preference limits. Bounds
 identity with legacy-read fallback. A failed save preserves the last good payload, strict descriptor read
 failure prevents capture from pruning stored windows, and oversized payloads keep current metadata.
 Invalid custom `REDOCK` metadata falls back to the provider's close policy, and blank titles round-trip
-exactly. Restore asks the
-single supporting `CustomWindowProvider` for fresh content/current options, merges persisted values,
-and creates the stage without activation. Missing, ambiguous or failed restores preserve their
-descriptors; already-live product ids win. Custom layout semantics and the versioned all-window schema
-remain follow-up work.
+exactly. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
+merges persisted values, and creates the stage without activation. Missing, ambiguous or failed restores
+preserve their descriptors; already-live product ids win.
+
+C3-3k persists `WindowContentState.layout` as a generation-matched sidecar using the standalone
+`LayoutXml` node codec. The codec is registry-independent: it preserves namespaced ids, validates split
+geometry, bounds input/output bytes, depth and node count, and rejects a slot root, but it does not
+resolve groups or areas. Malformed or oversized layout is ignored while the rest of the descriptor
+remains restorable; a failed encode keeps the last good layout, and an unusable remembered layout is
+dropped instead of written unreachable. Payload and layout are best-effort and may be independently
+stale or absent when handed to the provider. The shell passes the layout through unchanged and does
+not interpret it. The versioned all-window schema remains follow-up work.
 
 ## 9. Shell frame and declarative chrome
 

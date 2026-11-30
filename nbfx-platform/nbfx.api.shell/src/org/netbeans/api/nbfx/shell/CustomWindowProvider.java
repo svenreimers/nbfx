@@ -32,8 +32,11 @@ public interface CustomWindowProvider {
 
     /**
      * Creates fresh content and current default options for a persisted window. The content root must
-     * be unattached; {@code state} contains the opaque payload last returned by
-     * {@link WindowContent#saveState()}. The shell owns the returned content's host lifecycle.
+     * be unattached; {@code state} contains the best-effort opaque payload and layout snapshot last
+     * observed from {@link WindowContent#saveState()}. Either value may be {@code null} or stale, and
+     * they may come from different saves, so implementations must tolerate that. The shell passes the
+     * layout through unchanged and does not interpret it. The shell owns the returned content's host
+     * lifecycle.
      */
     CustomWindowRestoration restore(WindowId id, WindowContentState state);
 }
