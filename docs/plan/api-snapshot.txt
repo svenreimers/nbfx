@@ -159,6 +159,8 @@ org.netbeans.api.nbfx.resources.ResourceRef
 org.netbeans.api.nbfx.shell.AreaState
 org.netbeans.api.nbfx.shell.ChromeProfilePolicy
 org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider
+org.netbeans.api.nbfx.shell.CustomWindowProvider
+org.netbeans.api.nbfx.shell.CustomWindowRestoration
 org.netbeans.api.nbfx.shell.DetachedBarsContext
 org.netbeans.api.nbfx.shell.DetachedBarsProvider
 org.netbeans.api.nbfx.shell.DockDecision

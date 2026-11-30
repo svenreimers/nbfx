@@ -57,22 +57,32 @@ final class CustomWindow implements DockWindow {
             throw new IllegalArgumentException("Custom window content root is already attached");
         }
         this.stage = new Stage();
-        Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
-        Scene scene = new Scene(sceneRoot, options.width(), options.height());
-        scene.getStylesheets().add(NbfxTabPane.stylesheet());
-        NbfxTheme.apply(scene);
-        stage.setScene(scene);
-        Objects.requireNonNull(configure, "configure").accept(stage);
-        stage.setWidth(options.width());
-        stage.setHeight(options.height());
-        stage.setOnCloseRequest(event -> {
-            if (options.closePolicy() == WindowClosePolicy.HIDE) {
-                event.consume();
-                hide();
-            } else {
-                dispose();
+        try {
+            Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
+            Scene scene = new Scene(sceneRoot, options.width(), options.height());
+            scene.getStylesheets().add(NbfxTabPane.stylesheet());
+            NbfxTheme.apply(scene);
+            stage.setScene(scene);
+            Objects.requireNonNull(configure, "configure").accept(stage);
+            stage.setWidth(options.width());
+            stage.setHeight(options.height());
+            stage.setOnCloseRequest(event -> {
+                if (options.closePolicy() == WindowClosePolicy.HIDE) {
+                    event.consume();
+                    hide();
+                } else {
+                    dispose();
+                }
+            });
+        } catch (RuntimeException | Error ex) {
+            stage.setOnCloseRequest(null);
+            try {
+                stage.close();
+            } catch (RuntimeException closeFailure) {
+                ex.addSuppressed(closeFailure);
             }
-        });
+            throw ex;
+        }
     }
 
     DefaultWindowManager owner() {
