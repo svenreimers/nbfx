@@ -582,6 +582,33 @@ public class FxWindowSystemTest {
     }
 
     @Test
+    public void postRestoreBaselineMakesLaterAbsenceAuthoritative() {
+        ViewStateStore store = newStore("post-restore-baseline");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        WindowState floating = new WindowState(List.of(), 5, 6, 500, 400, false, Map.of());
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, floating))));
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        DefaultWindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        sink.sessionSnapshot = new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, floating)));
+        windowSystem.captureSessionBaseline();
+
+        sink.sessionSnapshot = SessionState.of(main);
+        windowSystem.save();
+
+        assertTrue(store.loadSession().orElseThrow().windows().stream()
+                .noneMatch(window -> window.id().equals(floatingId)));
+    }
+
+    @Test
     public void emptyFirstReportDoesNotWipeStoredSession() {
         ViewStateStore store = newStore("empty-report");
         WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());

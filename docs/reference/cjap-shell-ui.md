@@ -1796,9 +1796,9 @@ profile/decoration/close-policy/resizability/visibility options from their sessi
 sidecar keeps the tabs, redock anchor and content. The window system writes the reported session and
 preserves loaded non-MAIN entries it does not receive.
 
-Until a post-restore session baseline exists, a window restored and then closed before the first save
-of the run may remain in the session copy. It does not affect the sidecar restore and is reconciled
-when that baseline is added.
+After restoring the layout the shell captures a post-restore session baseline. A window restored and
+then closed before the first regular save is therefore treated as closed instead of being preserved as
+not-yet-reported.
 
 ### 19.2 WindowState and SessionState
 

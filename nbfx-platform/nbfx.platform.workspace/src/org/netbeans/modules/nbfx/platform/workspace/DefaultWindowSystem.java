@@ -267,6 +267,18 @@ public final class DefaultWindowSystem implements WindowSystem {
     }
 
     /**
+     * Marks the windows currently reported by the sink as the post-restore baseline. After this, a
+     * reported window's later absence is authoritative (it was closed) instead of a not-yet-reported
+     * window that must be preserved.
+     */
+    public synchronized void captureSessionBaseline() {
+        SessionState captured = sink().snapshotSession();
+        lastReportedWindowIds = ids(captured.windows());
+        preservedWindows = captured.windows().stream()
+                .filter(window -> window.kind() != WindowKind.MAIN).toList();
+    }
+
+    /**
      * Drops the persisted state and re-applies the layer-derived defaults. The nbfx analogue of
      * deleting {@code Windows2Local} / the NetBeans {@code Reset Windows} action. Requires
      * {@link #load()}.

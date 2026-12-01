@@ -477,9 +477,8 @@ api.plugins (T1)        → api.layer, api.resources
   duplicate or non-canonical ids are filtered and a missing MAIN entry is synthesized, so product id
   collisions cannot abort save/quit. The session is layout/geometry-level; payloads, visibility and
   custom content stay in the sidecars, and restoring detached/custom entries from the session remains
-  the next read-side slice. Until that read-side baseline exists, a window restored and then closed
-  before the first save of the run may remain in the session copy; it does not affect the sidecar
-  restore.
+  the next read-side slice. At that point a window restored and then closed before the first save
+  could remain in the session copy; the C3-4g baseline supersedes that limitation.
 - C3-4d extends `SessionWindowState` with the safe per-window options: visibility, title, decoration,
   close policy, resizability and remembered bounds. The shell fills them from the live floating and
   custom windows; schema 2 persists them with product-default fallbacks for older entries. Icons,
@@ -494,6 +493,9 @@ api.plugins (T1)        → api.layer, api.resources
   before creation, and keeps the sidecar tabs, redock anchor and content. A missing entry keeps the
   sidecar values; a pre-options entry keeps the sidecar visibility/options while finite session
   geometry still applies.
+- C3-4g captures a post-restore session baseline through the shell, so a restored window that the user
+  closes before the first regular save is treated as closed instead of remaining in the session as a
+  not-yet-reported entry.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
