@@ -48,6 +48,18 @@ public interface WindowSink {
      */
     WindowState snapshot();
 
+    /**
+     * The current all-window session snapshot, captured for persistence. The default wraps
+     * {@link #snapshot()} as the canonical MAIN entry; a shell that owns detached or custom windows
+     * overrides this to report every live window.
+     *
+     * @return the current session snapshot
+     * @since 1.21
+     */
+    default SessionState snapshotSession() {
+        return SessionState.of(snapshot());
+    }
+
     /** Makes the main window visible. */
     void show();
 

@@ -441,6 +441,23 @@
             <class package="org.netbeans.api.nbfx.shell" name="SessionState"/>
             <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
         </change>
+        <change id="cjap.shell.window-sink-session-snapshot">
+            <api name="netbeansfx_shell"/>
+            <summary>Session snapshot seam on WindowSink.</summary>
+            <version major="1" minor="21"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>WindowSink.snapshotSession()</code>. The default wraps the existing main
+                <code>WindowState</code> snapshot as the canonical MAIN entry, so existing shells stay
+                compatible; a shell owning detached/custom windows overrides it to report every live
+                window. The window system persists the session, keeps not-yet-reported loaded
+                non-MAIN windows, and treats a reported window's later absence as closed. It does not
+                drop loaded non-MAIN entries merely because the shell does not report them yet.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowSink"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
