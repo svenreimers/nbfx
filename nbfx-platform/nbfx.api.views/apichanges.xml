@@ -146,6 +146,21 @@
             </description>
             <class package="org.netbeans.api.nbfx.views" name="ViewContent"/>
         </change>
+        <change id="cjap.view.active-lookup-component">
+            <api name="netbeansfx_views"/>
+            <summary>Active component for arbitrary content lookups.</summary>
+            <version major="1" minor="11"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveComponent.LookupComponent</code> so custom-window content that is
+                not a view or editor tab can publish its lookup as the global action context. View
+                and editor components are unchanged. As with any new permitted subtype of a sealed
+                interface, clients with an exhaustive switch should add a default branch.
+            </description>
+            <class package="org.netbeans.api.nbfx.view" name="ActiveComponent"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

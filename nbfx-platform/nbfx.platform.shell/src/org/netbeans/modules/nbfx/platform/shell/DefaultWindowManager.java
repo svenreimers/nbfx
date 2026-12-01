@@ -72,6 +72,8 @@ import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
+import org.netbeans.api.nbfx.view.ActiveComponent;
+import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.views.ViewContent;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
@@ -166,6 +168,26 @@ final class DefaultWindowManager implements WindowManager {
         });
         stage.addEventHandler(WindowEvent.WINDOW_HIDDEN,
                 _ -> focusController.windowUnavailable(id));
+    }
+
+    private static void wireCustomActiveComponent(CustomWindow window) {
+        ActiveComponentContext context = Lookup.getDefault().lookup(ActiveComponentContext.class);
+        if (context == null) {
+            return;
+        }
+        ActiveComponent[] published = new ActiveComponent[1];
+        window.stage().focusedProperty().subscribe(focused -> {
+            if (Boolean.TRUE.equals(focused)) {
+                published[0] = new ActiveComponent.LookupComponent(window.content().lookup());
+                context.setActiveComponent(published[0]);
+            }
+        });
+        window.stage().addEventHandler(WindowEvent.WINDOW_HIDDEN, _ -> {
+            // Do not pull the context back from another focused window that has already published.
+            if (published[0] != null && context.activeComponent().getValue() == published[0]) {
+                ActiveComponents.publish(context, NbfxTabPane.componentPane());
+            }
+        });
     }
 
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
@@ -1009,6 +1031,7 @@ final class DefaultWindowManager implements WindowManager {
         CustomWindow window = new CustomWindow(this, id, effective, content, configure);
         custom.put(id, window);
         wireFocus(window.stage(), id);
+        wireCustomActiveComponent(window);
         unresolvedCustomWindows.remove(id);
         if (visible) {
             window.show();
@@ -1389,6 +1412,7 @@ final class DefaultWindowManager implements WindowManager {
                 throw new IllegalStateException("Custom window already exists: " + state.id());
             }
             wireFocus(window.stage(), state.id());
+            wireCustomActiveComponent(window);
             if (state.visible()) {
                 window.stage().show();
             }

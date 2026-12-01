@@ -32,7 +32,11 @@ public interface WindowContent extends AutoCloseable {
     /** The root node shown in the window. */
     Node root();
 
-    /** The current content/action lookup. */
+    /**
+     * The current content/action lookup. The shell reads it when the content becomes active; a live
+     * lookup follows later selection changes, while an empty lookup keeps the previous
+     * selection-bearing context.
+     */
     Lookup lookup();
 
     /** Saves opaque content state for later restoration. */

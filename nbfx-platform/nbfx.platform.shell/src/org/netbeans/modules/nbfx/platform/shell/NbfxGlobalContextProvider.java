@@ -31,7 +31,8 @@ import org.openide.util.lookup.ServiceProvider;
  * ({@link org.openide.util.Utilities#actionsGlobalContext()}).
  *
  * <p>This is the platform-level counterpart of the Swing {@code GlobalActionContextImpl}: the
- * context is a stable proxy whose delegate is the active editor's or view's lookup. It lives in the
+ * context is a stable proxy whose delegate is the active editor's, view's or custom content's
+ * lookup. It lives in the
  * platform shell so a product that runs the platform-only cluster (no IDE tier) still gets
  * context-sensitive commands. A view that exposes nothing of its own keeps the last
  * selection-bearing component, so a follower view does not blank the selection.</p>
@@ -71,6 +72,11 @@ public final class NbfxGlobalContextProvider implements ContextGlobalProvider {
                 && hasSelection(view.getLookup())) {
             lastSelection.set(view.getLookup());
             return view.getLookup();
+        }
+        if (component instanceof ActiveComponent.LookupComponent custom
+                && hasSelection(custom.getLookup())) {
+            lastSelection.set(custom.getLookup());
+            return custom.getLookup();
         }
         Lookup kept = lastSelection.get();
         return hasSelection(kept) ? kept : Lookup.EMPTY;

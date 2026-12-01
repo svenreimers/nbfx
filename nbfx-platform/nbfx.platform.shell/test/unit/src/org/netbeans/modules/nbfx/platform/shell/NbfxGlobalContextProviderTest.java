@@ -77,6 +77,32 @@ public class NbfxGlobalContextProviderTest {
         assertNotNull("global context does not carry the active view", global.lookup(ViewProvider.class));
     }
 
+    @Test
+    public void followsArbitraryContentLookup() throws IOException {
+        FileObject file = newFile("Custom.java");
+        Lookup global = new org.netbeans.modules.nbfx.platform.shell.NbfxGlobalContextProvider()
+                .createGlobalContext();
+
+        components.setActiveComponent(new ActiveComponent.LookupComponent(Lookups.singleton(file)));
+
+        assertSame("custom content lookup did not become the global context", file,
+                global.lookup(FileObject.class));
+    }
+
+    @Test
+    public void emptyLookupComponentKeepsLastSelection() throws IOException {
+        FileObject file = newFile("Keep.java");
+        FakeEditorDocument document = new FakeEditorDocument(file);
+        Lookup global = new org.netbeans.modules.nbfx.platform.shell.NbfxGlobalContextProvider()
+                .createGlobalContext();
+        components.setActiveComponent(new ActiveComponent.EditorComponent(document));
+
+        components.setActiveComponent(new ActiveComponent.LookupComponent(Lookup.EMPTY));
+
+        assertSame("empty custom lookup blanked the last selection", document,
+                global.lookup(EditorDocument.class));
+    }
+
     /**
      * The regression: once a navigator has been active, selecting an editor must make the context
      * carry that editor's document, not stay on the navigator.

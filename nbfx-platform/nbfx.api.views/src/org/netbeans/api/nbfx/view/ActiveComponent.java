@@ -23,12 +23,14 @@ import java.util.Objects;
 import org.openide.util.Lookup;
 
 /**
- * The component that is currently the active one in the focused pane: a tool view or an editor.
+ * The component that is currently the active one in the focused pane or window: a tool view, an
+ * editor or arbitrary product content.
  * <p>
  * This is the nbfx replacement for the activated Swing {@code TopComponent}: the global action
  * context follows it. It models the editor as a component too (the earlier view-only signal left the
  * context on the previously active view when an editor was selected), so selecting an editor makes
- * the context carry that editor's document.
+ * the context carry that editor's document. {@link LookupComponent} covers custom windows whose
+ * content is not a view or editor tab.
  *
  * @since 1.0
  */
@@ -65,6 +67,25 @@ public sealed interface ActiveComponent extends Lookup.Provider {
         @Override
         public Lookup getLookup() {
             return document.getLookup();
+        }
+    }
+
+    /**
+     * Arbitrary product content is the active component; its lookup is the context. Used for custom
+     * windows whose content is not one of the shell's view or editor tabs.
+     *
+     * @param lookup the active content's lookup
+     * @since 1.11
+     */
+    record LookupComponent(Lookup lookup) implements ActiveComponent {
+
+        public LookupComponent {
+            Objects.requireNonNull(lookup, "lookup");
+        }
+
+        @Override
+        public Lookup getLookup() {
+            return lookup;
         }
     }
 }

@@ -502,6 +502,9 @@ api.plugins (T1)        → api.layer, api.resources
   (precise focus-within-window ordering for split groups remains future work). `ShellApplication` wires MAIN; `DefaultWindowManager` wires floating and custom stages.
   Session saves read the active window from the controller instead of sampling focus at save time.
   Keyboard focus and the global `ActiveComponentContext` behavior remain unchanged.
+- C3-5b adds `ActiveComponent.LookupComponent` and publishes it when a custom window gains focus, so
+  product-owned custom content drives the global action context like an editor or view. The global
+  context keeps the last selection-bearing component when the custom lookup is empty.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
