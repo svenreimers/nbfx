@@ -1783,10 +1783,18 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 `ContentStateStore` does not own content order or window placement.
 
 The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 persists a
-`SessionState` under one `session/windows/<hashed id>` entry per window. The window system writes the
-session reported by `WindowSink.snapshotSession()` (MAIN by default) and preserves loaded non-MAIN
-entries it does not yet receive; detached and custom windows still use their existing shell sidecars
-as the restore source and move fully into the session in a follow-up slice.
+`SessionState` under one `session/windows/<hashed id>` entry per window. The shell reports every live
+`DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The focused window is
+active; without focus the last active window is used, then MAIN. Reserved, duplicate or non-canonical
+ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
+The session is layout/geometry-level: payloads, visibility and custom content remain in the shell
+sidecars. The window system writes the reported session and preserves loaded non-MAIN entries it does
+not receive. Detached and custom windows still use their sidecars as the restore source; moving that
+restore onto the session remains a follow-up slice.
+
+Until that read-side baseline exists, a window restored and then closed before the first save of the
+run may remain in the session copy. It has no effect on the current sidecar restore and is reconciled
+when the session becomes the restore source.
 
 ### 19.2 WindowState and SessionState
 

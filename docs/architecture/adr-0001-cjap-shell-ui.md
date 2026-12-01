@@ -471,6 +471,15 @@ api.plugins (T1)        → api.layer, api.resources
   treats a previously reported window's absence as closed, treats an empty first report as a no-op,
   and retains a loaded non-MAIN active id for the default MAIN shape. Detached and custom restoration
   still uses the shell sidecars.
+- C3-4c extends the shell's write side: `ShellApplication.snapshotSession()` reports every live
+  `DockWindow` from `WindowManager.windows()` as MAIN, FLOATING or CUSTOM with its own `WindowState`.
+  The focused window is active, falling back to the last active window and then MAIN. Reserved,
+  duplicate or non-canonical ids are filtered and a missing MAIN entry is synthesized, so product id
+  collisions cannot abort save/quit. The session is layout/geometry-level; payloads, visibility and
+  custom content stay in the sidecars, and restoring detached/custom entries from the session remains
+  the next read-side slice. Until that read-side baseline exists, a window restored and then closed
+  before the first save of the run may remain in the session copy; it does not affect the sidecar
+  restore.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
