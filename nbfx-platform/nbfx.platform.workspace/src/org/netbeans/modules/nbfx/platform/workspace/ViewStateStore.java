@@ -36,6 +36,8 @@ import java.util.prefs.Preferences;
 import org.netbeans.api.nbfx.shell.AreaState;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowState;
@@ -55,7 +57,8 @@ import org.openide.util.NbPreferences;
  *
  * <p>The state is kept under the {@code org/netbeans/modules/nbfx/window} preferences node. Schema 2
  * stores a {@link SessionState} under the {@code session/windows/<hashed id>} child nodes, with each
- * window's own areas, view order, active view, geometry, profile and payloads. The pre-session
+ * window's own areas, view order, active view, geometry, profile, payloads and safe options
+ * (visibility, title, decoration, close policy, resizability, remembered bounds). The pre-session
  * single-window layout is still written as a main-window backup and is migrated once on read, so
  * older builds can still read the file and one-time migration keeps the backup.
  *
@@ -101,6 +104,12 @@ public final class ViewStateStore {
     private static final String KEY_SESSION_COMPLETE = "session.complete"; // NOI18N
     private static final String KEY_ID = "id"; // NOI18N
     private static final String KEY_KIND = "kind"; // NOI18N
+    private static final String KEY_VISIBLE = "visible"; // NOI18N
+    private static final String KEY_TITLE = "title"; // NOI18N
+    private static final String KEY_DECORATION = "decoration"; // NOI18N
+    private static final String KEY_CLOSE_POLICY = "closePolicy"; // NOI18N
+    private static final String KEY_RESIZABLE = "resizable"; // NOI18N
+    private static final String KEY_REMEMBER_BOUNDS = "rememberBounds"; // NOI18N
 
     /** The order list delimiter inside the single {@link #KEY_ORDER} preference value. */
     private static final String ORDER_SEPARATOR = ","; // NOI18N
@@ -234,9 +243,19 @@ public final class ViewStateStore {
                 .toList();
         for (SessionWindowState window : ordered) {
             Preferences windowNode = windowsNode.node(nodeName(window.id()));
-            windowNode.put(KEY_ID, window.id().value());
-            windowNode.put(KEY_KIND, window.kind().name());
-            writeWindowState(windowNode, window.state());
+            try {
+                windowNode.put(KEY_ID, window.id().value());
+                windowNode.put(KEY_KIND, window.kind().name());
+                writeSessionWindow(windowNode, window);
+            } catch (RuntimeException ex) {
+                LOG.warning("Skipping unwritable persisted window " + window.id() + ": "
+                        + ex.getMessage());
+                try {
+                    windowNode.removeNode();
+                } catch (BackingStoreException ignored) {
+                    // Best effort: the next complete write replaces the session.
+                }
+            }
         }
         if (session.main().isPresent()) {
             writeWindowState(prefs, session.main().orElseThrow().state());
@@ -337,7 +356,7 @@ public final class ViewStateStore {
                 continue;
             }
             try {
-                windows.add(new SessionWindowState(id, kind, readWindowState(node)));
+                windows.add(readSessionWindow(id, kind, node));
             } catch (RuntimeException ex) {
                 LOG.warning("Skipping unreadable persisted window " + id + ": " + ex.getMessage());
             }
@@ -448,6 +467,73 @@ public final class ViewStateStore {
             return null;
         }
         return profileId;
+    }
+
+    private SessionWindowState readSessionWindow(WindowId id, WindowKind kind, Preferences node) {
+        return new SessionWindowState(id, kind, readWindowState(node),
+                readVisible(node), node.get(KEY_TITLE, null),
+                parseEnum(WindowDecoration.class, node.get(KEY_DECORATION, null)),
+                parseEnum(WindowClosePolicy.class, node.get(KEY_CLOSE_POLICY, null)),
+                readTriState(node, KEY_RESIZABLE), readTriState(node, KEY_REMEMBER_BOUNDS));
+    }
+
+    private void writeSessionWindow(Preferences node, SessionWindowState window) {
+        writeWindowState(node, window.state());
+        node.putBoolean(KEY_VISIBLE, window.visible());
+        putNullable(node, KEY_TITLE, sanitizeTitle(window.title()));
+        putNullable(node, KEY_DECORATION,
+                window.decoration() == null ? null : window.decoration().name());
+        putNullable(node, KEY_CLOSE_POLICY,
+                window.closePolicy() == null ? null : window.closePolicy().name());
+        putTriState(node, KEY_RESIZABLE, window.resizable());
+        putTriState(node, KEY_REMEMBER_BOUNDS, window.rememberBounds());
+    }
+
+    private static String sanitizeTitle(String title) {
+        if (title == null) {
+            return null;
+        }
+        String clean = title.replace("\u0000", "");
+        return clean.length() > 1024 ? clean.substring(0, 1024) : clean;
+    }
+
+    private static void putNullable(Preferences node, String key, String value) {
+        if (value == null) {
+            node.remove(key);
+        } else {
+            node.put(key, value);
+        }
+    }
+
+    private static void putTriState(Preferences node, String key, Boolean value) {
+        if (value == null) {
+            node.remove(key);
+        } else {
+            node.putBoolean(key, value);
+        }
+    }
+
+    private static boolean readVisible(Preferences node) {
+        Boolean visible = readTriState(node, KEY_VISIBLE);
+        return visible == null || visible;
+    }
+
+    private static Boolean readTriState(Preferences node, String key) {
+        String value = node.get(key, null);
+        return "true".equals(value) ? Boolean.TRUE
+                : "false".equals(value) ? Boolean.FALSE : null;
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, value);
+        } catch (IllegalArgumentException ex) {
+            LOG.warning("Ignoring invalid persisted " + type.getSimpleName() + ": " + value);
+            return null;
+        }
     }
 
     private void writeWindowState(Preferences node, WindowState state) {

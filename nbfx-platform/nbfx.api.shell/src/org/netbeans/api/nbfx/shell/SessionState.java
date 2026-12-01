@@ -27,8 +27,8 @@ import java.util.Set;
 
 /**
  * A snapshot of every window in the session plus the active window. This is the all-window
- * persistence model: each entry keeps its own {@link WindowState}, and the session adds the stable
- * window identity, kind and which window was active.
+ * persistence model: each entry keeps its own {@link WindowState} and safe window options, and the
+ * session adds the stable window identity, kind and which window was active.
  * <p>
  * Window ids are unique; a non-empty session contains exactly one {@link WindowKind#MAIN} entry,
  * which must use {@link SessionWindowState#MAIN_ID}; and a non-{@code null} active id must name one

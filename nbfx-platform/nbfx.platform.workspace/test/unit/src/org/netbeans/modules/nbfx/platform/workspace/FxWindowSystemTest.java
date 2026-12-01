@@ -21,6 +21,8 @@ package org.netbeans.modules.nbfx.platform.workspace;
 import org.netbeans.api.nbfx.shell.AreaState;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowSink;
@@ -323,6 +325,118 @@ public class FxWindowSystemTest {
         assertEquals(session, loaded);
         assertEquals("nbfx:window.main", loaded.main().orElseThrow().id().value());
         assertEquals(floatingId, loaded.activeWindowId());
+    }
+
+    @Test
+    public void sessionRoundTripsSafeWindowOptions() {
+        ViewStateStore store = newStore("session-options");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        WindowState floating = new WindowState(List.of(), 5, 6, 500, 400, false, Map.of());
+        SessionWindowState detached = new SessionWindowState(floatingId, WindowKind.FLOATING,
+                floating, false, "Detached", WindowDecoration.NATIVE, WindowClosePolicy.HIDE,
+                false, true);
+        SessionState session = new SessionState(floatingId, List.of(
+                SessionWindowState.main(main), detached));
+
+        store.saveSession(session);
+
+        assertEquals(session, store.loadSession().orElseThrow());
+    }
+
+    @Test
+    public void schema2EntryWithoutOptionKeysUsesDefaults() {
+        ViewStateStore store = newStore("session-options-absent");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, main))));
+        clearOptionKeys("session-options-absent");
+
+        SessionWindowState loaded = store.loadSession().orElseThrow().windows().stream()
+                .filter(window -> window.id().equals(floatingId)).findFirst().orElseThrow();
+
+        assertTrue(loaded.visible());
+        assertNull(loaded.title());
+        assertNull(loaded.decoration());
+        assertNull(loaded.closePolicy());
+        assertNull(loaded.resizable());
+        assertNull(loaded.rememberBounds());
+    }
+
+    @Test
+    public void malformedWindowOptionsFallBackToDefaults() {
+        ViewStateStore store = newStore("session-options-malformed");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, main, false, "T",
+                        WindowDecoration.NATIVE, WindowClosePolicy.HIDE, true, true))));
+        java.util.prefs.Preferences window = windowNode("session-options-malformed");
+        window.put("decoration", "junk");
+        window.put("resizable", "maybe");
+
+        SessionWindowState loaded = store.loadSession().orElseThrow().windows().stream()
+                .filter(windowState -> windowState.id().equals(floatingId)).findFirst().orElseThrow();
+
+        assertNull(loaded.decoration());
+        assertNull(loaded.resizable());
+        assertFalse(loaded.visible());
+        assertEquals("T", loaded.title());
+    }
+
+    @Test
+    public void oversizedTitleDoesNotAbortSession() {
+        ViewStateStore store = newStore("session-title-long");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        String longTitle = "t".repeat(9000);
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, main, true, longTitle,
+                        null, null, null, null))));
+
+        SessionState loaded = store.loadSession().orElseThrow();
+        assertEquals(2, loaded.windows().size());
+        assertEquals(1024, loaded.windows().stream()
+                .filter(window -> window.id().equals(floatingId)).findFirst().orElseThrow()
+                .title().length());
+    }
+
+    private static void clearOptionKeys(String test) {
+        java.util.prefs.Preferences windows = MemoryPreferences.root().node("test").node(test)
+                .node("session").node("windows");
+        try {
+            for (String child : windows.childrenNames()) {
+                java.util.prefs.Preferences node = windows.node(child);
+                node.remove("visible");
+                node.remove("title");
+                node.remove("decoration");
+                node.remove("closePolicy");
+                node.remove("resizable");
+                node.remove("rememberBounds");
+            }
+        } catch (java.util.prefs.BackingStoreException ex) {
+            throw new AssertionError(ex);
+        }
+    }
+
+    private static java.util.prefs.Preferences windowNode(String test) {
+        java.util.prefs.Preferences windows = MemoryPreferences.root().node("test").node(test)
+                .node("session").node("windows");
+        try {
+            for (String child : windows.childrenNames()) {
+                java.util.prefs.Preferences node = windows.node(child);
+                if ("product:window.floating".equals(node.get("id", null))) {
+                    return node;
+                }
+            }
+        } catch (java.util.prefs.BackingStoreException ex) {
+            throw new AssertionError(ex);
+        }
+        throw new AssertionError("floating window node not found");
     }
 
     @Test
