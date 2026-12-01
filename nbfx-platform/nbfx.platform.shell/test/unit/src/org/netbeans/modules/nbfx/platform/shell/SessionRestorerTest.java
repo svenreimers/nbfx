@@ -58,13 +58,17 @@ import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileHint;
 import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowOptions;
+import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.views.ViewContent;
@@ -1673,6 +1677,69 @@ public class SessionRestorerTest {
                         yield null;
                     }
                 });
+    }
+
+    @Test
+    public void sessionOverridesDetachedPaneGeometryAndOptions() {
+        DockGroupId group = DockGroupId.of("product:detached-session");
+        WindowId windowId = WindowId.of(group.namespace() + ":window." + group.name());
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 1, 2, 300, 200, List.of(), -1,
+                null, null, new PaneLayout.FloatingOptions("old", WindowDecoration.NATIVE,
+                        WindowClosePolicy.CLOSE_CONTENT, true, true, null), group);
+        Layout layout = new Layout(List.of(pane), -1);
+        WindowState windowState = new WindowState(List.of(), 10, 20, 640, 480, false, Map.of(),
+                "presentation");
+        SessionState session = new SessionState(windowId, List.of(
+                SessionWindowState.main(new WindowState(List.of(), Double.NaN, Double.NaN,
+                        0, 0, false, Map.of())),
+                new SessionWindowState(windowId, WindowKind.FLOATING, windowState, false, "T",
+                        WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, false, true)));
+
+        PaneLayout merged = SessionRestorer.applySession(layout, session).panes().get(0);
+
+        assertEquals(10d, merged.x(), 0.0d);
+        assertEquals(20d, merged.y(), 0.0d);
+        assertEquals(640d, merged.width(), 0.0d);
+        assertEquals(480d, merged.height(), 0.0d);
+        assertEquals("presentation", merged.floatingOptions().profileId());
+        assertEquals(WindowDecoration.UNDECORATED, merged.floatingOptions().decoration());
+        assertEquals(WindowClosePolicy.HIDE, merged.floatingOptions().closePolicy());
+        assertEquals(Boolean.FALSE, merged.floatingOptions().resizable());
+        assertFalse(merged.floatingOptions().visible());
+    }
+
+    @Test
+    public void legacyFloatingPaneWithPreOptionsEntryUsesSafeDefaults() {
+        DockGroupId group = DockGroupId.of("product:legacy-detached");
+        WindowId windowId = WindowId.of(group.namespace() + ":window." + group.name());
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 1, 2, 300, 200, List.of(), -1,
+                null, null, null, group);
+        Layout layout = new Layout(List.of(pane), -1);
+        SessionState session = new SessionState(windowId, List.of(
+                SessionWindowState.main(new WindowState(List.of(), Double.NaN, Double.NaN,
+                        0, 0, false, Map.of())),
+                new SessionWindowState(windowId, WindowKind.FLOATING,
+                        new WindowState(List.of(), 10, 20, 640, 480, false, Map.of()))));
+
+        PaneLayout merged = SessionRestorer.applySession(layout, session).panes().get(0);
+
+        assertEquals(10d, merged.x(), 0.0d);
+        assertTrue(merged.floatingOptions().resizable());
+        assertTrue(merged.floatingOptions().visible());
+        assertEquals(WindowClosePolicy.CLOSE_CONTENT, merged.floatingOptions().closePolicy());
+    }
+
+    @Test
+    public void unmatchedFloatingEntryKeepsLayout() {
+        DockGroupId group = DockGroupId.of("product:unmatched-detached");
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 1, 2, 300, 200, List.of(), -1,
+                null, null, new PaneLayout.FloatingOptions(null, null,
+                        WindowClosePolicy.HIDE, true, false, null), group);
+        Layout layout = new Layout(List.of(pane), -1);
+        SessionState session = SessionState.of(new WindowState(List.of(), Double.NaN, Double.NaN,
+                0, 0, false, Map.of()));
+
+        assertSame(layout, SessionRestorer.applySession(layout, session));
     }
 
     private static PaneLayout detachedLayout(String viewId) {

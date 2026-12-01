@@ -270,8 +270,9 @@ restore from the session is the next step. C3-4d adds the safe per-window option
 decoration, close policy, resizability, remembered bounds) to `SessionWindowState` and schema 2.
 C3-4e starts the read side: custom-window restore takes visibility/geometry/safe options from the
 session entry when present, with the sidecar still supplying content and layout and acting as the
-fallback. Detached floating windows still restore from their sidecars. Until the read side is complete,
-a restored window closed before the first save may remain in the session copy without affecting the
+fallback. C3-4f extends this to detached floating panes, which take geometry/options from the session
+while the sidecar keeps tabs, redock anchors and content. Until a post-restore baseline exists, a
+restored window closed before the first save may remain in the session copy without affecting the
 sidecar restore.
 
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is

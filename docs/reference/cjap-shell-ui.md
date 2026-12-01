@@ -1791,13 +1791,14 @@ The session is layout/geometry/options-level: content payloads and custom conten
 sidecars. On restore, a custom window's session entry overrides its safe options, visibility and
 geometry while the sidecar supplies the content payload and layout; a missing entry falls back to the
 sidecar descriptor. An entry written before the options existed keeps the sidecar visibility, and
-`REDOCK` is not applied to custom windows. Detached floating windows still restore fully from their
-sidecars; moving them onto the session remains a follow-up slice. The window system writes the
-reported session and preserves loaded non-MAIN entries it does not receive.
+`REDOCK` is not applied to custom windows. Detached floating panes likewise take geometry and the safe
+profile/decoration/close-policy/resizability/visibility options from their session entry while the
+sidecar keeps the tabs, redock anchor and content. The window system writes the reported session and
+preserves loaded non-MAIN entries it does not receive.
 
 Until a post-restore session baseline exists, a window restored and then closed before the first save
-of the run may remain in the session copy. It does not affect the sidecar restore for floating windows
-and is reconciled when the read side is complete.
+of the run may remain in the session copy. It does not affect the sidecar restore and is reconciled
+when that baseline is added.
 
 ### 19.2 WindowState and SessionState
 

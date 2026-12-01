@@ -23,8 +23,13 @@ package org.netbeans.modules.nbfx.platform.shell;
 import java.util.logging.Level;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowOptions;
+import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea.Anchor;
 import org.netbeans.modules.nbfx.platform.workspace.DockTree;
@@ -404,8 +409,8 @@ public final class SessionRestorer {
     }
 
     /**
-     * Restores the persisted session, letting a versioned CUSTOM entry override the safe window
-     * options while the sidecars keep content and layout. Floating restore is unchanged.
+     * Restores the persisted session, letting versioned CUSTOM and FLOATING entries override safe
+     * options and geometry while the sidecars keep tabs, content and redock anchors.
      *
      * @param done    called once the layout is applied and focus resolved
      * @param session the versioned session, or {@code null}
@@ -432,7 +437,7 @@ public final class SessionRestorer {
         openEditors(cm, layout);
         Platform.runLater(() -> {
             Map<Tab, TabEntry> editors = new IdentityHashMap<>();
-            TabPane focusPane = applyLayout(layout, cm, editors);
+            TabPane focusPane = applyLayout(applySession(layout, session), cm, editors);
             restoreViews(editors);
             // Open any newly introduced defaults before restoring focus: ViewManager.show()
             // focuses the new tab, and the persisted active pane must win afterwards.
@@ -453,6 +458,83 @@ public final class SessionRestorer {
         if (done != null) {
             done.accept(focused);
         }
+    }
+
+    /**
+     * Applies versioned session entries to detached panes before they are created. The sidecar keeps
+     * tabs, redock anchors and content; the session entry overrides geometry and safe options.
+     */
+    static Layout applySession(Layout layout, SessionState session) {
+        if (session == null || layout.panes().isEmpty()) {
+            return layout;
+        }
+        List<PaneLayout> panes = new ArrayList<>();
+        boolean changed = false;
+        for (PaneLayout pane : layout.panes()) {
+            PaneLayout updated = applySession(pane, session);
+            changed |= updated != pane;
+            panes.add(updated);
+        }
+        return changed ? new Layout(panes, layout.focusedIndex(), layout.dock(),
+                layout.maximizedIndex()) : layout;
+    }
+
+    private static PaneLayout applySession(PaneLayout pane, SessionState session) {
+        if (pane.role() != PaneRole.DETACHED || pane.groupId() == null) {
+            return pane;
+        }
+        SessionWindowState entry = floatingEntry(session, pane.groupId());
+        if (entry == null) {
+            return pane;
+        }
+        WindowState windowState = entry.state();
+        double x = pane.x();
+        double y = pane.y();
+        double width = pane.width();
+        double height = pane.height();
+        if (Double.isFinite(windowState.x()) && Double.isFinite(windowState.y())
+                && Double.isFinite(windowState.width()) && Double.isFinite(windowState.height())
+                && windowState.width() > 0 && windowState.height() > 0) {
+            x = windowState.x();
+            y = windowState.y();
+            width = windowState.width();
+            height = windowState.height();
+        }
+        PaneLayout.FloatingOptions stored = pane.floatingOptions();
+        boolean optionsPresent = entry.title() != null || entry.decoration() != null
+                || entry.closePolicy() != null || entry.resizable() != null
+                || entry.rememberBounds() != null;
+        String profileId = windowState.profileId() != null ? windowState.profileId()
+                : stored == null ? null : stored.profileId();
+        WindowDecoration decoration = entry.decoration() != null ? entry.decoration()
+                : stored == null ? null : stored.decoration();
+        WindowClosePolicy closePolicy = entry.closePolicy() != null ? entry.closePolicy()
+                : stored == null ? WindowClosePolicy.CLOSE_CONTENT : stored.closePolicy();
+        boolean resizable = entry.resizable() != null ? entry.resizable()
+                : stored == null || stored.resizable();
+        boolean visible = optionsPresent ? entry.visible() : stored == null || stored.visible();
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(profileId, decoration,
+                closePolicy, resizable, visible, stored == null ? null : stored.redockAnchor());
+        return new PaneLayout(pane.role(), x, y, width, height, pane.tabs(), pane.activeIndex(),
+                pane.minimized(), pane.kind(), options, pane.groupId());
+    }
+
+    private static SessionWindowState floatingEntry(SessionState session, DockGroupId group) {
+        WindowId expected = WindowId.of(group.namespace() + ":window." + group.name());
+        SessionWindowState areaMatch = null;
+        for (SessionWindowState entry : session.windows()) {
+            if (entry.kind() != WindowKind.FLOATING) {
+                continue;
+            }
+            if (entry.id().equals(expected)) {
+                return entry;
+            }
+            if (areaMatch == null && entry.state().areas().stream()
+                    .anyMatch(area -> area.areaId().equals(group.value()))) {
+                areaMatch = entry;
+            }
+        }
+        return areaMatch;
     }
 
     /**
