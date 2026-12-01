@@ -485,6 +485,10 @@ api.plugins (T1)        → api.layer, api.resources
   custom windows; schema 2 persists them with product-default fallbacks for older entries. Icons,
   owners and modality stay product-owned. Content payloads and custom content remain sidecar-owned
   until the read-side migration.
+- C3-4e starts the read side for custom windows: `SessionRestorer` passes the versioned session to
+  `DefaultWindowManager.restoreCustomWindows`, which lets a CUSTOM entry override visibility, geometry,
+  profile, title, decoration, close policy, resizability and remembered bounds. The sidecar keeps the
+  content payload and layout, and a missing entry falls back to the sidecar descriptor unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
