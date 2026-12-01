@@ -96,6 +96,7 @@ final class DefaultWindowManager implements WindowManager {
     private final Supplier<Lookup> chromeLookup;
     private final Map<NbfxTabPane, FloatingWindow> floating = new LinkedHashMap<>();
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
+    private FocusController focusController = new FocusController();
     private final Set<WindowId> unresolvedCustomWindows = new LinkedHashSet<>();
     private boolean customWindowSnapshotUnavailable;
     private final Deque<DockEdit> undoStack = new ArrayDeque<>();
@@ -148,6 +149,23 @@ final class DefaultWindowManager implements WindowManager {
             Supplier<WindowState> mainState, AppState appState,
             Predicate<List<EditorDocument>> closeConfirmation) {
         this(contentManager, policies, mainState, appState, Lookup::getDefault, closeConfirmation);
+    }
+
+    /** Shares the shell's focus policy; the manager wires detached stages into it. */
+    void setFocusController(FocusController controller) {
+        if (controller != null) {
+            focusController = controller;
+        }
+    }
+
+    private void wireFocus(Stage stage, WindowId id) {
+        stage.focusedProperty().subscribe(focused -> {
+            if (Boolean.TRUE.equals(focused)) {
+                focusController.windowFocused(id);
+            }
+        });
+        stage.addEventHandler(WindowEvent.WINDOW_HIDDEN,
+                _ -> focusController.windowUnavailable(id));
     }
 
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
@@ -990,6 +1008,7 @@ final class DefaultWindowManager implements WindowManager {
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
         CustomWindow window = new CustomWindow(this, id, effective, content, configure);
         custom.put(id, window);
+        wireFocus(window.stage(), id);
         unresolvedCustomWindows.remove(id);
         if (visible) {
             window.show();
@@ -1369,6 +1388,7 @@ final class DefaultWindowManager implements WindowManager {
             if (custom.putIfAbsent(state.id(), window) != null) {
                 throw new IllegalStateException("Custom window already exists: " + state.id());
             }
+            wireFocus(window.stage(), state.id());
             if (state.visible()) {
                 window.stage().show();
             }
@@ -1579,6 +1599,7 @@ final class DefaultWindowManager implements WindowManager {
         FloatingWindow window = new FloatingWindow(
                 this, pane, stage, anchor, anchorShape, anchorLeaves, options);
         floating.put(pane, window);
+        wireFocus(stage, window.id());
         stage.addEventFilter(WindowEvent.WINDOW_HIDDEN, _ -> {
             if (NbfxTabPane.isClosingWindow(stage)) {
                 window.markClosed();

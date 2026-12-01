@@ -410,7 +410,8 @@ Acceptance: keyboard and pointer split/move/float tests.
 - C3-3k persists custom `WindowContentState.layout` as a standalone sidecar and passes it to the
   provider; malformed layout falls back safely without interpreting it in the shell.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
-- `FocusController` separates window activation, logical selection and keyboard focus.
+- C3-5a introduces `FocusController` for active window/group tracking (stage focus with MAIN
+  fallback); keyboard focus and the global `ActiveComponentContext` remain the existing paths.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 
