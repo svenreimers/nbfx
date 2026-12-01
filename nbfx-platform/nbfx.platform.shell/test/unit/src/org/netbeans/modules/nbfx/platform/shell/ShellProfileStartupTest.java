@@ -37,6 +37,7 @@ import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.product.ProductStyle;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
+import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellContext;
 import org.netbeans.api.nbfx.shell.ShellFrame;
@@ -98,6 +99,11 @@ public class ShellProfileStartupTest {
                 assertEquals("presentation", received.get().id());
                 assertEquals(StageStyle.UNDECORATED, stage.getStyle());
                 assertEquals("presentation", application.snapshot().profileId());
+                SessionState session = application.snapshotSession();
+                assertEquals(1, session.windows().size());
+                assertEquals(WindowKind.MAIN, session.windows().get(0).kind());
+                assertEquals("nbfx:window.main", session.windows().get(0).id().value());
+                assertEquals("presentation", session.main().orElseThrow().state().profileId());
                 return null;
             } finally {
                 try {

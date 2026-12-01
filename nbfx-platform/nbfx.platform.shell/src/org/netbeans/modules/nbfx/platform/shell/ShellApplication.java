@@ -44,10 +44,12 @@ import org.netbeans.api.nbfx.shell.WindowPaneHost;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -87,6 +89,10 @@ import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowSink;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.shell.WindowSystem;
@@ -125,6 +131,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private WindowSystem windowSystem;
     /** Whether the window system reached the SHOWN phase, so {@link WindowSystem#save()} is legal. */
     private boolean windowSystemShown;
+    /** The last window that had focus, used when no window is focused during a snapshot. */
+    private WindowId lastActiveWindowId = SessionWindowState.MAIN_ID;
     /** Last non-maximized geometry, so a maximized window still persists a restore-size. */
     private double restoreX = Double.NaN, restoreY = Double.NaN;
     private double restoreWidth = AppState.DEFAULT_WIDTH, restoreHeight = AppState.DEFAULT_HEIGHT;
@@ -1030,6 +1038,60 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         double width = maximized ? restoreWidth : stage.getWidth();
         double height = maximized ? restoreHeight : stage.getHeight();
         return new WindowState(List.of(), x, y, width, height, maximized, Map.of(), profileId);
+    }
+
+    @Override
+    public SessionState snapshotSession() {
+        List<DockWindow> live = windowManager.windows();
+        WindowId focused = live.stream()
+                .filter(window -> window.window() != null && window.window().isFocused())
+                .map(DockWindow::id)
+                .findFirst()
+                .orElse(null);
+        if (focused != null) {
+            lastActiveWindowId = focused;
+        }
+        return sessionState(live, snapshot(), lastActiveWindowId);
+    }
+
+    /**
+     * Builds a valid session from live windows, filtering duplicate, reserved or non-canonical ids
+     * instead of failing the save. A missing MAIN entry is synthesized from {@code mainSnapshot}.
+     */
+    static SessionState sessionState(List<DockWindow> live, WindowState mainSnapshot,
+            WindowId preferredActive) {
+        List<SessionWindowState> windows = new ArrayList<>();
+        Set<WindowId> ids = new HashSet<>();
+        boolean main = false;
+        for (DockWindow window : live) {
+            WindowId id = window.id();
+            WindowKind kind = window.kind();
+            if (id == null || kind == null) {
+                continue;
+            }
+            if (kind == WindowKind.MAIN) {
+                if (main || !SessionWindowState.MAIN_ID.equals(id)) {
+                    LOG.warning("Ignoring non-canonical main window in session snapshot: " + id);
+                    continue;
+                }
+                main = true;
+            } else if (SessionWindowState.MAIN_ID.equals(id)) {
+                LOG.warning("Ignoring reserved window id in session snapshot: " + id);
+                continue;
+            }
+            if (!ids.add(id)) {
+                LOG.warning("Ignoring duplicate window id in session snapshot: " + id);
+                continue;
+            }
+            windows.add(new SessionWindowState(id, kind, window.state()));
+        }
+        if (!main) {
+            windows.add(0, SessionWindowState.main(mainSnapshot));
+            ids.add(SessionWindowState.MAIN_ID);
+        }
+        WindowId active = preferredActive != null && ids.contains(preferredActive)
+                ? preferredActive : SessionWindowState.MAIN_ID;
+        return new SessionState(active, windows);
     }
 
     @Override
