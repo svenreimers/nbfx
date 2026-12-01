@@ -924,6 +924,13 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         sessionRestorer.captureSession(List.of(), List.of());
     }
 
+    private void captureSessionBaseline() {
+        if (windowSystem instanceof org.netbeans.modules.nbfx.platform.workspace.DefaultWindowSystem
+                defaultSystem) {
+            defaultSystem.captureSessionBaseline();
+        }
+    }
+
     protected void restoreSession() {
         SessionState session = null;
         try {
@@ -931,7 +938,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         } catch (RuntimeException ex) {
             LOG.log(Level.WARNING, "Cannot read the versioned window session", ex);
         }
-        sessionRestorer.restoreSession(null, session);
+        sessionRestorer.restoreSession(document -> captureSessionBaseline(), session);
         if (dockRuntime != null) {
             dockRuntime.completeStartupLayout();
         } else {
