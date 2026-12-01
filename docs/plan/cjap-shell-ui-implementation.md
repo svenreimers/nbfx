@@ -262,7 +262,9 @@ Acceptance: property/fuzz tests; normalization is idempotent.
 
 C3-4a starts this slice: `SessionState`/`SessionWindowState` model all windows, `ViewStateStore`
 writes schema 2, and the legacy single-window snapshot migrates once as the MAIN entry with its
-backup retained. Detached/custom window entries move into the session next.
+backup retained. C3-4b adds `WindowSink.snapshotSession()` and makes the window system persist the
+reported session without dropping not-yet-reported loaded non-MAIN entries. Detached/custom window
+capture and the read-side session snapshot move into the session next.
 
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.

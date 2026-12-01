@@ -19,6 +19,10 @@
 package org.netbeans.modules.nbfx.platform.workspace;
 
 import org.netbeans.api.nbfx.shell.AreaState;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowSink;
 import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.api.nbfx.shell.WindowSystem;
@@ -30,11 +34,13 @@ import org.netbeans.api.nbfx.views.ViewSpec;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.ServiceProvider;
@@ -111,6 +117,17 @@ public final class DefaultWindowSystem implements WindowSystem {
 
     private List<ViewSpec> discovered;
     private Phase phase = Phase.IDLE;
+    /**
+     * Non-MAIN session entries read from the store. Until the shell reports every live window through
+     * {@link WindowSink#snapshotSession()}, a save must not collapse them back to MAIN-only.
+     */
+    private List<SessionWindowState> preservedWindows = List.of();
+    /** Window ids the sink reported on the previous save, so a later absence means "closed". */
+    private Set<WindowId> lastReportedWindowIds = Set.of();
+    /** A loaded non-MAIN active id, retained while the sink reports only the MAIN default shape. */
+    private WindowId preservedActiveWindowId;
+    /** Whether a persisted session was loaded, so an empty first report can be ignored. */
+    private boolean loadedSessionPresent;
 
     /**
      * The window system as a service: the view registry for the registrations, the default
@@ -197,7 +214,14 @@ public final class DefaultWindowSystem implements WindowSystem {
         Map<String, String> viewDefaults = defaultViewPayloads();
         WindowState defaults = new WindowState(areaDefaults, Double.NaN, Double.NaN,
                 Double.NaN, Double.NaN, false, viewDefaults);
-        WindowState merged = store.load().map(persisted -> merge(persisted, defaults)).orElse(defaults);
+        Optional<SessionState> persistedSession = store.loadSession();
+        WindowState merged = persistedSession.flatMap(SessionState::main)
+                .map(main -> merge(main.state(), defaults)).orElse(defaults);
+        preservedWindows = persistedSession.map(session -> session.windows().stream()
+                .filter(window -> window.kind() != WindowKind.MAIN).toList()).orElse(List.of());
+        preservedActiveWindowId = persistedSession.map(SessionState::activeWindowId).orElse(null);
+        loadedSessionPresent = persistedSession.isPresent();
+        lastReportedWindowIds = Set.of();
         notifyBeforeLoad();
         apply(merged);
         phase = Phase.LOADED;
@@ -231,7 +255,14 @@ public final class DefaultWindowSystem implements WindowSystem {
             throw new IllegalStateException("save() requires phase LOADED or SHOWN but is " + phase);
         }
         notifyBeforeSave();
-        store.save(sink().snapshot());
+        SessionState captured = sink().snapshotSession();
+        SessionState merged = preservingUnreportedWindows(captured);
+        if (merged != null) {
+            store.saveSession(merged);
+            preservedWindows = merged.windows().stream()
+                    .filter(window -> window.kind() != WindowKind.MAIN).toList();
+        }
+        lastReportedWindowIds = ids(captured.windows());
         notifyAfterSave();
     }
 
@@ -247,7 +278,60 @@ public final class DefaultWindowSystem implements WindowSystem {
                     "resetLayout() requires phase LOADED or SHOWN but is " + phase);
         }
         store.clear();
+        preservedWindows = List.of();
+        lastReportedWindowIds = Set.of();
+        preservedActiveWindowId = null;
+        loadedSessionPresent = false;
         apply(defaultAreasAndPayloads());
+    }
+
+    /**
+     * Merges loaded non-MAIN windows the sink does not report yet. Once a window has been reported,
+     * a later absence is authoritative (the user closed it); an empty report before any window was
+     * reported is treated as a no-op instead of wiping the stored session.
+     */
+    private SessionState preservingUnreportedWindows(SessionState captured) {
+        if (captured.windows().isEmpty()) {
+            if (loadedSessionPresent && lastReportedWindowIds.isEmpty()) {
+                return null;
+            }
+            return captured;
+        }
+        boolean defaultMainShape = isDefaultMainShape(captured);
+        if (preservedWindows.isEmpty()) {
+            return withRetainedActive(captured, captured.windows(), defaultMainShape);
+        }
+        Set<WindowId> reported = ids(captured.windows());
+        List<SessionWindowState> merged = new ArrayList<>(captured.windows());
+        for (SessionWindowState window : preservedWindows) {
+            if (!reported.contains(window.id()) && !lastReportedWindowIds.contains(window.id())) {
+                merged.add(window);
+            }
+        }
+        return withRetainedActive(captured, merged, defaultMainShape);
+    }
+
+    private static boolean isDefaultMainShape(SessionState session) {
+        return session.windows().size() == 1 && session.main().isPresent()
+                && SessionWindowState.MAIN_ID.equals(session.activeWindowId());
+    }
+
+    private SessionState withRetainedActive(SessionState captured, List<SessionWindowState> windows,
+            boolean defaultMainShape) {
+        WindowId active = captured.activeWindowId();
+        if (defaultMainShape && preservedActiveWindowId != null
+                && windows.stream().anyMatch(window -> window.id().equals(preservedActiveWindowId))) {
+            active = preservedActiveWindowId;
+        }
+        return new SessionState(active, windows);
+    }
+
+    private static Set<WindowId> ids(List<SessionWindowState> windows) {
+        Set<WindowId> ids = new HashSet<>();
+        for (SessionWindowState window : windows) {
+            ids.add(window.id());
+        }
+        return ids;
     }
 
     /**

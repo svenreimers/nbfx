@@ -56,6 +56,7 @@ public class FxWindowSystemTest {
     private static final class RecordingSink implements WindowSink {
         final List<WindowState> applied = new CopyOnWriteArrayList<>();
         WindowState snapshotState = WindowState.empty();
+        SessionState sessionSnapshot;
         boolean shown;
         boolean hidden;
 
@@ -67,6 +68,11 @@ public class FxWindowSystemTest {
         @Override
         public WindowState snapshot() {
             return snapshotState;
+        }
+
+        @Override
+        public SessionState snapshotSession() {
+            return sessionSnapshot != null ? sessionSnapshot : WindowSink.super.snapshotSession();
         }
 
         @Override
@@ -380,6 +386,185 @@ public class FxWindowSystemTest {
         SessionState loaded = store.loadSession().orElseThrow();
 
         assertEquals(SessionWindowState.MAIN_ID, loaded.activeWindowId());
+    }
+
+    @Test
+    public void windowSinkDefaultSessionSnapshotWrapsMain() {
+        RecordingSink sink = new RecordingSink();
+        WindowState main = new WindowState(
+                List.of(AreaState.docked("explorer", List.of("alpha"), "alpha")),
+                Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        sink.snapshotState = main;
+
+        assertEquals(SessionState.of(main), sink.snapshotSession());
+    }
+
+    @Test
+    public void savePreservesUnreportedDetachedSessionWindows() {
+        ViewStateStore store = newStore("preserve-detached");
+        WindowState main = new WindowState(
+                List.of(AreaState.docked("explorer", List.of("alpha"), "alpha")),
+                1, 2, 800, 600, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        WindowState floating = new WindowState(
+                List.of(new AreaState("editor", List.of("beta"), "beta",
+                        30, 40, 500, 300, true)),
+                30, 40, 500, 300, false, Map.of());
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, floating))));
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        WindowState updatedMain = new WindowState(
+                List.of(AreaState.docked("explorer", List.of("alpha"), "alpha")),
+                9, 10, 900, 700, false, Map.of());
+        sink.snapshotState = updatedMain;
+
+        windowSystem.save();
+        windowSystem.save();
+
+        SessionState saved = store.loadSession().orElseThrow();
+        assertEquals(2, saved.windows().size());
+        assertEquals(9d, saved.main().orElseThrow().state().x(), 0.0d);
+        SessionWindowState savedFloating = saved.windows().stream()
+                .filter(window -> window.id().equals(floatingId)).findFirst().orElseThrow();
+        assertEquals(floating, savedFloating.state());
+        assertEquals(floatingId, saved.activeWindowId());
+    }
+
+    @Test
+    public void reportedWindowCloseIsNotResurrected() {
+        ViewStateStore store = newStore("reported-close");
+        WindowState main = new WindowState(
+                List.of(AreaState.docked("explorer", List.of("alpha"), "alpha")),
+                1, 2, 800, 600, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        WindowState floating = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false,
+                Map.of());
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, floating))));
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        sink.sessionSnapshot = new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, floating)));
+        windowSystem.save();
+
+        sink.sessionSnapshot = SessionState.of(main);
+        windowSystem.save();
+
+        SessionState saved = store.loadSession().orElseThrow();
+        assertEquals(1, saved.windows().size());
+        assertTrue(saved.windows().stream().noneMatch(window -> window.id().equals(floatingId)));
+    }
+
+    @Test
+    public void emptyFirstReportDoesNotWipeStoredSession() {
+        ViewStateStore store = newStore("empty-report");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, main))));
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        sink.sessionSnapshot = SessionState.empty();
+
+        windowSystem.save();
+
+        assertEquals(2, store.loadSession().orElseThrow().windows().size());
+    }
+
+    @Test
+    public void emptyFirstReportDoesNotWipeMainOnlySession() {
+        ViewStateStore store = newStore("empty-report-main");
+        WindowState main = new WindowState(
+                List.of(AreaState.docked("explorer", List.of("alpha"), "alpha")),
+                11, 12, 800, 600, false, Map.of());
+        store.save(main);
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        sink.sessionSnapshot = SessionState.empty();
+
+        windowSystem.save();
+
+        assertEquals(11d, store.load().orElseThrow().x(), 0.0d);
+    }
+
+    @Test
+    public void emptyAfterReportIsAuthoritative() {
+        ViewStateStore store = newStore("empty-after-report");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        store.save(main);
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        sink.sessionSnapshot = SessionState.of(main);
+        windowSystem.save();
+        sink.sessionSnapshot = SessionState.empty();
+
+        windowSystem.save();
+
+        assertTrue(store.loadSession().orElseThrow().windows().isEmpty());
+    }
+
+    @Test
+    public void resetThenSaveWritesMainOnly() {
+        ViewStateStore store = newStore("reset-then-save");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+        WindowId floatingId = WindowId.of("product:window.floating");
+        store.saveSession(new SessionState(floatingId, List.of(
+                SessionWindowState.main(main),
+                new SessionWindowState(floatingId, WindowKind.FLOATING, main))));
+
+        RecordingSink sink = new RecordingSink();
+        Supplier<List<ViewSpec>> regs = () -> List.of(
+                reg("alpha", 10, true, true, ViewArea.EXPLORER));
+        WindowSystem windowSystem = new DefaultWindowSystem(regs, store, sink);
+        initAndLoad(windowSystem);
+        windowSystem.resetLayout();
+        sink.snapshotState = main;
+
+        windowSystem.save();
+
+        SessionState saved = store.loadSession().orElseThrow();
+        assertEquals(1, saved.windows().size());
+        assertEquals(WindowKind.MAIN, saved.windows().get(0).kind());
+    }
+
+    @Test
+    public void unsupportedSchemaSaveIsRefused() {
+        java.util.prefs.Preferences prefs = MemoryPreferences.root().node("test")
+                .node("future-save");
+        prefs.put("schema", "99");
+        prefs.node("session").node("windows").node("future").put("id", "future:window");
+        WindowState main = new WindowState(List.of(), Double.NaN, Double.NaN, 0, 0, false, Map.of());
+
+        new ViewStateStore(prefs).saveSession(SessionState.of(main));
+
+        assertEquals("99", prefs.get("schema", null));
+        assertEquals("future:window", prefs.node("session").node("windows")
+                .node("future").get("id", null));
     }
 
     @Test

@@ -465,6 +465,12 @@ api.plugins (T1)        → api.layer, api.resources
   as backup, preserves unknown future schemas without rewriting, and falls back deterministically on
   corruption, duplicates or a missing active id. The window system populates MAIN now; detached and
   custom entries move into the session in a follow-up slice.
+- C3-4b adds `WindowSink.snapshotSession()` as the write-side session seam. The default wraps the
+  existing main snapshot as the canonical MAIN entry, so current shells stay compatible. The window
+  system persists the reported session, retains loaded non-MAIN entries the shell does not report yet,
+  treats a previously reported window's absence as closed, treats an empty first report as a no-op,
+  and retains a loaded non-MAIN active id for the default MAIN shape. Detached and custom restoration
+  still uses the shell sidecars.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

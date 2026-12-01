@@ -209,6 +209,12 @@ public final class ViewStateStore {
      */
     public void saveSession(SessionState session) {
         Objects.requireNonNull(session, "session");
+        String currentSchema = prefs.get(KEY_SCHEMA, null);
+        if (currentSchema != null && !SCHEMA_LEGACY.equals(currentSchema)
+                && !SCHEMA_SESSION.equals(currentSchema)) {
+            LOG.warning("Refusing to overwrite unsupported window-state schema '" + currentSchema + "'");
+            return;
+        }
         if (!session.windows().isEmpty() && session.main().isEmpty()) {
             throw new IllegalArgumentException("A session with windows must contain the main window");
         }
