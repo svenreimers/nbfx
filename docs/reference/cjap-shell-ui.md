@@ -1743,6 +1743,13 @@ Registration:
 2. logical selection (active group/content);
 3. keyboard focus.
 
+The current slice implements window and group tracking: real stage focus selects the active window,
+stage hide/close falls back to MAIN and clears the group, and the component pane updated by selection,
+click or window activation selects the active group. Precise focus-within-window ordering for split
+groups remains future work. Group tracking is seeded at startup and its listener is removed when the
+shell stops. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
+continues to publish the selected editor/view for the global action context.
+
 Context precedence is:
 
 1. interactive transient UI (palette, menu, overlay);
@@ -1784,8 +1791,8 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 
 The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 persists a
 `SessionState` under one `session/windows/<hashed id>` entry per window. The shell reports every live
-`DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The focused window is
-active; without focus the last active window is used, then MAIN. Reserved, duplicate or non-canonical
+`DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The active window is
+tracked by `FocusController` from real stage focus, with MAIN as the fallback. Reserved, duplicate or non-canonical
 ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
 The session is layout/geometry/options-level: content payloads and custom content remain in the shell
 sidecars. On restore, a custom window's session entry overrides its safe options, visibility and

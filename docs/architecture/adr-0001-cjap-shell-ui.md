@@ -473,7 +473,8 @@ api.plugins (T1)        → api.layer, api.resources
   still uses the shell sidecars.
 - C3-4c extends the shell's write side: `ShellApplication.snapshotSession()` reports every live
   `DockWindow` from `WindowManager.windows()` as MAIN, FLOATING or CUSTOM with its own `WindowState`.
-  The focused window is active, falling back to the last active window and then MAIN. Reserved,
+  The focused window is active, falling back to the last active window and then MAIN (superseded by
+  C3-5a's stage-focus tracking). Reserved,
   duplicate or non-canonical ids are filtered and a missing MAIN entry is synthesized, so product id
   collisions cannot abort save/quit. The session is layout/geometry-level; payloads, visibility and
   custom content stay in the sidecars, and restoring detached/custom entries from the session remains
@@ -496,6 +497,11 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-4g captures a post-restore session baseline through the shell, so a restored window that the user
   closes before the first regular save is treated as closed instead of remaining in the session as a
   not-yet-reported entry.
+- C3-5a adds the shell `FocusController`: real stage focus selects the active window, MAIN is the
+  fallback when the active window hides or closes, and the component pane selects the active group
+  (precise focus-within-window ordering for split groups remains future work). `ShellApplication` wires MAIN; `DefaultWindowManager` wires floating and custom stages.
+  Session saves read the active window from the controller instead of sampling focus at save time.
+  Keyboard focus and the global `ActiveComponentContext` behavior remain unchanged.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

@@ -132,8 +132,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private WindowSystem windowSystem;
     /** Whether the window system reached the SHOWN phase, so {@link WindowSystem#save()} is legal. */
     private boolean windowSystemShown;
-    /** The last window that had focus, used when no window is focused during a snapshot. */
-    private WindowId lastActiveWindowId = SessionWindowState.MAIN_ID;
     /** Last non-maximized geometry, so a maximized window still persists a restore-size. */
     private double restoreX = Double.NaN, restoreY = Double.NaN;
     private double restoreWidth = AppState.DEFAULT_WIDTH, restoreHeight = AppState.DEFAULT_HEIGHT;
@@ -172,6 +170,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private boolean shutdownStarted;
     private boolean shutdownCompleted;
     private Consumer<TabPane> activeComponentListener;
+    private Consumer<TabPane> activeGroupListener;
     private Subscription activeComponentFocusSubscription;
     /** Providers resolved for this shell, in priority order. */
     private List<WindowPaneProvider> paneProviderList = List.of();
@@ -183,6 +182,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private final WindowManager windowManager = new DefaultWindowManager(contentManager,
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
             this::snapshot, appState, this::shellLookup, CloseConfirmation::confirmClose);
+    private final FocusController focusController = new FocusController();
     /** Binds view tab open/close to this shell's content manager. */
     private NbfxTabPane.ViewLifecycle viewLifecycle;
     /** Binds editor tab open/close to this shell's content manager. */
@@ -346,6 +346,14 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         });
 
         trackWindowBounds();
+        if (windowManager instanceof DefaultWindowManager manager) {
+            manager.setFocusController(focusController);
+        }
+        stage.focusedProperty().subscribe(focused -> {
+            if (Boolean.TRUE.equals(focused)) {
+                focusController.windowFocused(SessionWindowState.MAIN_ID);
+            }
+        });
         appState.initViewSettings(Lookup.getDefault().lookup(EditorSettings.class));
         appState.installShutdownHook();
 
@@ -380,6 +388,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             windowSystem.save();
         }
         appState.save();
+        if (activeGroupListener != null) {
+            NbfxTabPane.removeActivePaneListener(activeGroupListener);
+            activeGroupListener = null;
+        }
         if (activeComponentListener != null) {
             NbfxTabPane.removeActivePaneListener(activeComponentListener);
             activeComponentListener = null;
@@ -961,6 +973,9 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * the active component even when the selected tab does not change.
      */
     private void installActiveComponentBridge(Scene scene) {
+        activeGroupListener = this::trackActiveGroup;
+        NbfxTabPane.addActivePaneListener(activeGroupListener);
+        trackActiveGroup(NbfxTabPane.componentPane());
         ActiveComponentContext components =
                 Lookup.getDefault().lookup(ActiveComponentContext.class);
         if (components == null) {
@@ -976,6 +991,11 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         });
         publishActiveComponent(components, NbfxTabPane.componentPane());
+    }
+
+    private void trackActiveGroup(TabPane pane) {
+        TabPane target = pane != null ? pane : NbfxTabPane.componentPane();
+        focusController.paneFocused(target instanceof NbfxTabPane nbfx ? nbfx.groupId() : null);
     }
 
     private static boolean isWithin(Node node, Node ancestor) {
@@ -1056,16 +1076,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
     @Override
     public SessionState snapshotSession() {
-        List<DockWindow> live = windowManager.windows();
-        WindowId focused = live.stream()
-                .filter(window -> window.window() != null && window.window().isFocused())
-                .map(DockWindow::id)
-                .findFirst()
-                .orElse(null);
-        if (focused != null) {
-            lastActiveWindowId = focused;
-        }
-        return sessionState(live, snapshot(), lastActiveWindowId);
+        return sessionState(windowManager.windows(), snapshot(), focusController.activeWindowId());
     }
 
     /**
