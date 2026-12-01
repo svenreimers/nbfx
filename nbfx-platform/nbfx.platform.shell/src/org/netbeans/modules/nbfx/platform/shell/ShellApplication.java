@@ -925,7 +925,13 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     }
 
     protected void restoreSession() {
-        sessionRestorer.restoreSession(null);
+        SessionState session = null;
+        try {
+            session = stateStore.loadSession().orElse(null);
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Cannot read the versioned window session", ex);
+        }
+        sessionRestorer.restoreSession(null, session);
         if (dockRuntime != null) {
             dockRuntime.completeStartupLayout();
         } else {

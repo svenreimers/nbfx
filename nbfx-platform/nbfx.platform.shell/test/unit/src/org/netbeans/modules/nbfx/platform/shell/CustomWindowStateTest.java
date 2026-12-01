@@ -32,9 +32,13 @@ import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.layout.PaneRole;
 import org.netbeans.api.nbfx.layout.SlotId;
 import org.netbeans.api.nbfx.layout.SplitOrientation;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.WindowState;
 import org.netbeans.modules.nbfx.platform.shell.AppState.CustomWindowState;
 import org.netbeans.modules.nbfx.platform.shell.AppState.WindowBounds;
 
@@ -42,6 +46,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -317,6 +322,97 @@ public class CustomWindowStateTest {
                     new LayoutNode.Group(DockGroupId.of("p:g" + i)), node), List.of(0.5d));
         }
         return node;
+    }
+
+    @Test
+    public void sessionEntryOverridesCustomWindowOptions() {
+        WindowId id = WindowId.of("product:window.custom");
+        LayoutNode layout = new LayoutNode.Group(DockGroupId.of("product:g"));
+        AppState.CustomWindowState stored = new AppState.CustomWindowState(id, false,
+                new AppState.WindowBounds(1, 2, 300, 200, false), false, "old", "Old",
+                WindowDecoration.NATIVE, WindowClosePolicy.CLOSE_CONTENT, true,
+                Map.of("k", "v"), layout);
+        WindowState windowState = new WindowState(List.of(), 10, 20, 640, 480, false,
+                Map.of(), "presentation");
+        SessionState session = new SessionState(id, List.of(
+                SessionWindowState.main(new WindowState(List.of(), Double.NaN, Double.NaN,
+                        0, 0, false, Map.of())),
+                new SessionWindowState(id, WindowKind.CUSTOM, windowState, true, "New",
+                        WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, false, true)));
+
+        AppState.CustomWindowState merged = DefaultWindowManager.applySession(stored, session);
+
+        assertTrue(merged.visible());
+        assertEquals(10d, merged.bounds().x(), 0.0d);
+        assertEquals(640d, merged.bounds().width(), 0.0d);
+        assertEquals("presentation", merged.profileId());
+        assertEquals("New", merged.title());
+        assertEquals(WindowDecoration.UNDECORATED, merged.decoration());
+        assertEquals(WindowClosePolicy.HIDE, merged.closePolicy());
+        assertEquals(Boolean.FALSE, merged.resizable());
+        assertTrue(merged.rememberBounds());
+        assertEquals(Map.of("k", "v"), merged.contentState());
+        assertEquals(layout, merged.layout());
+    }
+
+    @Test
+    public void preOptionsSessionEntryKeepsSidecarVisibility() {
+        WindowId id = WindowId.of("product:window.pre-options");
+        AppState.CustomWindowState stored = new AppState.CustomWindowState(id, false,
+                new AppState.WindowBounds(1, 2, 300, 200, false), true);
+        SessionState session = session(id, new SessionWindowState(id, WindowKind.CUSTOM,
+                new WindowState(List.of(), 5, 6, 400, 300, false, Map.of())));
+
+        AppState.CustomWindowState merged = DefaultWindowManager.applySession(stored, session);
+
+        assertFalse(merged.visible());
+        assertEquals(5d, merged.bounds().x(), 0.0d);
+    }
+
+    @Test
+    public void infiniteSessionGeometryKeepsSidecarBounds() {
+        WindowId id = WindowId.of("product:window.infinite");
+        AppState.CustomWindowState stored = new AppState.CustomWindowState(id, true,
+                new AppState.WindowBounds(1, 2, 300, 200, false), true);
+        SessionState session = session(id, new SessionWindowState(id, WindowKind.CUSTOM,
+                new WindowState(List.of(), 5, 6, Double.POSITIVE_INFINITY, 300, false, Map.of()),
+                true, "T", null, null, true, true));
+
+        AppState.CustomWindowState merged = DefaultWindowManager.applySession(stored, session);
+
+        assertEquals(1d, merged.bounds().x(), 0.0d);
+        assertEquals(300d, merged.bounds().width(), 0.0d);
+    }
+
+    @Test
+    public void redockSessionClosePolicyKeepsSidecarPolicy() {
+        WindowId id = WindowId.of("product:window.redock-session");
+        AppState.CustomWindowState stored = new AppState.CustomWindowState(id, true,
+                new AppState.WindowBounds(1, 2, 300, 200, false), true,
+                null, null, null, WindowClosePolicy.HIDE, null, Map.of());
+        SessionState session = session(id, new SessionWindowState(id, WindowKind.CUSTOM,
+                new WindowState(List.of(), 5, 6, 400, 300, false, Map.of()),
+                true, "T", null, WindowClosePolicy.REDOCK, true, true));
+
+        AppState.CustomWindowState merged = DefaultWindowManager.applySession(stored, session);
+
+        assertEquals(WindowClosePolicy.HIDE, merged.closePolicy());
+    }
+
+    private static SessionState session(WindowId id, SessionWindowState entry) {
+        return new SessionState(id, List.of(
+                SessionWindowState.main(new WindowState(List.of(), Double.NaN, Double.NaN,
+                        0, 0, false, Map.of())), entry));
+    }
+
+    @Test
+    public void missingSessionEntryKeepsCustomWindowState() {
+        WindowId id = WindowId.of("product:window.custom-missing");
+        AppState.CustomWindowState stored = new AppState.CustomWindowState(id, false,
+                new AppState.WindowBounds(1, 2, 300, 200, false), true);
+
+        assertSame(stored, DefaultWindowManager.applySession(stored, SessionState.empty()));
+        assertSame(stored, DefaultWindowManager.applySession(stored, null));
     }
 
     @Test

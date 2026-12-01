@@ -268,8 +268,11 @@ reported session without dropping not-yet-reported loaded non-MAIN entries. C3-4
 defensive id filtering, so the session carries MAIN, FLOATING and CUSTOM entries; the read-side
 restore from the session is the next step. C3-4d adds the safe per-window options (visibility, title,
 decoration, close policy, resizability, remembered bounds) to `SessionWindowState` and schema 2.
-Until the read side lands, a restored window closed before the first save may remain in the session
-copy without affecting the sidecar restore.
+C3-4e starts the read side: custom-window restore takes visibility/geometry/safe options from the
+session entry when present, with the sidecar still supplying content and layout and acting as the
+fallback. Detached floating windows still restore from their sidecars. Until the read side is complete,
+a restored window closed before the first save may remain in the session copy without affecting the
+sidecar restore.
 
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.

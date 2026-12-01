@@ -59,6 +59,8 @@ import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.DockRequest;
 import org.netbeans.api.nbfx.shell.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.SessionState;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
@@ -1215,6 +1217,14 @@ final class DefaultWindowManager implements WindowManager {
 
     /** Restores persisted custom windows through the single provider supporting each stable id. */
     void restoreCustomWindows(AppState appState) {
+        restoreCustomWindows(appState, null);
+    }
+
+    /**
+     * Restores persisted custom windows, letting a versioned session entry override the safe
+     * options, visibility and geometry while the sidecar keeps the content payload and layout.
+     */
+    void restoreCustomWindows(AppState appState, SessionState session) {
         List<AppState.CustomWindowState> states;
         try {
             states = appState.customWindowStates();
@@ -1226,7 +1236,14 @@ final class DefaultWindowManager implements WindowManager {
         customWindowSnapshotUnavailable = false;
         unresolvedCustomWindows.clear();
         states.forEach(state -> unresolvedCustomWindows.add(state.id()));
-        for (AppState.CustomWindowState state : states) {
+        for (AppState.CustomWindowState stored : states) {
+            AppState.CustomWindowState state;
+            try {
+                state = applySession(stored, session);
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Ignoring invalid session entry for " + stored.id(), ex);
+                state = stored;
+            }
             if (custom.containsKey(state.id())) {
                 unresolvedCustomWindows.remove(state.id());
                 continue;
@@ -1247,7 +1264,7 @@ final class DefaultWindowManager implements WindowManager {
             }
             if (providers.size() != 1) {
                 unresolvedCustomWindows.add(state.id());
-                LOG.warning(() -> "Skipping custom window " + state.id() + ": "
+                LOG.warning("Skipping custom window " + state.id() + ": "
                         + (providers.isEmpty() ? "no provider" : "ambiguous providers"));
                 continue;
             }
@@ -1272,6 +1289,51 @@ final class DefaultWindowManager implements WindowManager {
         }
     }
 
+    static AppState.CustomWindowState applySession(AppState.CustomWindowState state,
+            SessionState session) {
+        if (session == null) {
+            return state;
+        }
+        SessionWindowState entry = null;
+        for (SessionWindowState window : session.windows()) {
+            if (window.kind() == WindowKind.CUSTOM && window.id().equals(state.id())) {
+                entry = window;
+                break;
+            }
+        }
+        if (entry == null) {
+            return state;
+        }
+        WindowState windowState = entry.state();
+        AppState.WindowBounds bounds = state.bounds();
+        if (Double.isFinite(windowState.x()) && Double.isFinite(windowState.y())
+                && Double.isFinite(windowState.width()) && Double.isFinite(windowState.height())
+                && windowState.width() > 0 && windowState.height() > 0) {
+            bounds = new AppState.WindowBounds(windowState.x(), windowState.y(),
+                    windowState.width(), windowState.height(), false);
+        }
+        // Entries written before C3-4d have no option keys and default visible=true; keep the
+        // sidecar visibility until an entry actually carries options.
+        boolean optionsPresent = entry.title() != null || entry.decoration() != null
+                || entry.closePolicy() != null || entry.resizable() != null
+                || entry.rememberBounds() != null;
+        boolean visible = optionsPresent ? entry.visible() : state.visible();
+        String profileId = windowState.profileId() != null
+                ? windowState.profileId() : state.profileId();
+        String title = entry.title() != null ? entry.title() : state.title();
+        WindowDecoration decoration = entry.decoration() != null
+                ? entry.decoration() : state.decoration();
+        WindowClosePolicy closePolicy = entry.closePolicy() != null
+                && entry.closePolicy() != WindowClosePolicy.REDOCK
+                ? entry.closePolicy() : state.closePolicy();
+        Boolean resizable = entry.resizable() != null ? entry.resizable() : state.resizable();
+        boolean rememberBounds = entry.rememberBounds() != null
+                ? entry.rememberBounds() : state.rememberBounds();
+        return new AppState.CustomWindowState(state.id(), visible, bounds, rememberBounds,
+                profileId, title, decoration, closePolicy, resizable, state.contentState(),
+                state.layout());
+    }
+
     private void restoreCustomWindow(AppState.CustomWindowState state, CustomWindowRestoration restoration) {
         WindowOptions current = restoration.options();
         WindowContent content = restoration.content();
@@ -1286,7 +1348,7 @@ final class DefaultWindowManager implements WindowManager {
             double height = current.height();
             double x = defaultFloatingX(current);
             double y = defaultFloatingY(current);
-            if (state.rememberBounds() && current.rememberBounds()) {
+            if (state.rememberBounds()) {
                 double[] clamped = AppState.clampBounds(state.bounds().x(), state.bounds().y(),
                         state.bounds().width(), state.bounds().height());
                 x = clamped[0];
@@ -1298,7 +1360,7 @@ final class DefaultWindowManager implements WindowManager {
                     state.title() == null ? current.title() : state.title(), current.icon(),
                     current.owner(), current.modal(), width, height,
                     state.resizable() == null ? current.resizable() : state.resizable(),
-                    current.rememberBounds(),
+                    state.rememberBounds(),
                     state.decoration() == null ? current.decoration() : state.decoration(),
                     state.closePolicy() == null ? current.closePolicy() : state.closePolicy());
             WindowOptions effective = effectiveWindowOptions(restored, content.lookup());

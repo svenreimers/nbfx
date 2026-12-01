@@ -1788,14 +1788,16 @@ The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 
 active; without focus the last active window is used, then MAIN. Reserved, duplicate or non-canonical
 ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
 The session is layout/geometry/options-level: content payloads and custom content remain in the shell
-sidecars, which stay the restore source until the read-side migration decides precedence over the
-session `visible` flag and options. The window system writes the reported session and preserves loaded non-MAIN entries it does
-not receive. Detached and custom windows still use their sidecars as the restore source; moving that
-restore onto the session remains a follow-up slice.
+sidecars. On restore, a custom window's session entry overrides its safe options, visibility and
+geometry while the sidecar supplies the content payload and layout; a missing entry falls back to the
+sidecar descriptor. An entry written before the options existed keeps the sidecar visibility, and
+`REDOCK` is not applied to custom windows. Detached floating windows still restore fully from their
+sidecars; moving them onto the session remains a follow-up slice. The window system writes the
+reported session and preserves loaded non-MAIN entries it does not receive.
 
-Until that read-side baseline exists, a window restored and then closed before the first save of the
-run may remain in the session copy. It has no effect on the current sidecar restore and is reconciled
-when the session becomes the restore source.
+Until a post-restore session baseline exists, a window restored and then closed before the first save
+of the run may remain in the session copy. It does not affect the sidecar restore for floating windows
+and is reconciled when the read side is complete.
 
 ### 19.2 WindowState and SessionState
 

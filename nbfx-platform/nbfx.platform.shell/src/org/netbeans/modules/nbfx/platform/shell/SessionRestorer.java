@@ -22,6 +22,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.logging.Level;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
@@ -359,9 +360,9 @@ public final class SessionRestorer {
 
     // --- Restore ------------------------------------------------------------
 
-    private void restoreCustomWindows() {
+    private void restoreCustomWindows(SessionState session) {
         if (Docking.windowManager() instanceof DefaultWindowManager manager) {
-            manager.restoreCustomWindows(appState);
+            manager.restoreCustomWindows(appState, session);
         }
     }
 
@@ -399,11 +400,22 @@ public final class SessionRestorer {
      *             may be {@code null} itself
      */
     public void restoreSession(Consumer<EditorDocument> done) {
+        restoreSession(done, null);
+    }
+
+    /**
+     * Restores the persisted session, letting a versioned CUSTOM entry override the safe window
+     * options while the sidecars keep content and layout. Floating restore is unchanged.
+     *
+     * @param done    called once the layout is applied and focus resolved
+     * @param session the versioned session, or {@code null}
+     */
+    public void restoreSession(Consumer<EditorDocument> done, SessionState session) {
         Layout layout = appState.getSessionLayout();
         reserveDetachedGroupIds(layout);
         if (layout.isEmpty()) {
             openStartupViews();
-            restoreCustomWindows();
+            restoreCustomWindows(session);
             runSafely(done, null);
             return;
         }
@@ -413,7 +425,7 @@ public final class SessionRestorer {
             // The platform-only shell has no ContentManager but still has panes; open the declared
             // start-up views so its default layout is not empty.
             openStartupViews();
-            restoreCustomWindows();
+            restoreCustomWindows(session);
             runSafely(done, null);
             return;
         }
@@ -425,7 +437,7 @@ public final class SessionRestorer {
             // Open any newly introduced defaults before restoring focus: ViewManager.show()
             // focuses the new tab, and the persisted active pane must win afterwards.
             openStartupViews();
-            restoreCustomWindows();
+            restoreCustomWindows(session);
             // A persisted hidden window cannot take focus. Resolve the actual fallback and report
             // its document only after that pane has been focused.
             focusActivePane(focusPane, done);
