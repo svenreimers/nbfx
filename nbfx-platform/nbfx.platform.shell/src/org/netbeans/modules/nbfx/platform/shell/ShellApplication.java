@@ -40,6 +40,7 @@ import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
+import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
 
 import java.util.ArrayList;
@@ -1083,7 +1084,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 LOG.warning("Ignoring duplicate window id in session snapshot: " + id);
                 continue;
             }
-            windows.add(new SessionWindowState(id, kind, window.state()));
+            windows.add(sessionEntry(window));
         }
         if (!main) {
             windows.add(0, SessionWindowState.main(mainSnapshot));
@@ -1092,6 +1093,32 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         WindowId active = preferredActive != null && ids.contains(preferredActive)
                 ? preferredActive : SessionWindowState.MAIN_ID;
         return new SessionState(active, windows);
+    }
+
+    private static SessionWindowState sessionEntry(DockWindow window) {
+        boolean visible = window.window() == null || window.window().isShowing();
+        return sessionEntry(window, optionsOf(window), visible);
+    }
+
+    static SessionWindowState sessionEntry(DockWindow window, WindowOptions options,
+            boolean visible) {
+        if (options == null) {
+            return new SessionWindowState(window.id(), window.kind(), window.state(), visible,
+                    null, null, null, null, null);
+        }
+        return new SessionWindowState(window.id(), window.kind(), window.state(), visible,
+                options.title(), options.decoration(), options.closePolicy(),
+                options.resizable(), options.rememberBounds());
+    }
+
+    private static WindowOptions optionsOf(DockWindow window) {
+        if (window instanceof FloatingWindow floating) {
+            return floating.options();
+        }
+        if (window instanceof CustomWindow custom) {
+            return custom.options();
+        }
+        return null;
     }
 
     @Override

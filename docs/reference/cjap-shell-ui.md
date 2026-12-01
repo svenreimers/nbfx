@@ -1787,8 +1787,9 @@ The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 
 `DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The focused window is
 active; without focus the last active window is used, then MAIN. Reserved, duplicate or non-canonical
 ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
-The session is layout/geometry-level: payloads, visibility and custom content remain in the shell
-sidecars. The window system writes the reported session and preserves loaded non-MAIN entries it does
+The session is layout/geometry/options-level: content payloads and custom content remain in the shell
+sidecars, which stay the restore source until the read-side migration decides precedence over the
+session `visible` flag and options. The window system writes the reported session and preserves loaded non-MAIN entries it does
 not receive. Detached and custom windows still use their sidecars as the restore source; moving that
 restore onto the session remains a follow-up slice.
 
@@ -1802,11 +1803,15 @@ when the session becomes the restore source.
 
 - areas/groups/tree/dividers;
 - content ids/order/active content;
-- geometry/profile/decoration;
+- geometry and profile;
 - references to content-state payloads.
 
 `SessionState` contains all `WindowState`s plus the active window id. A non-empty session must contain
-exactly one MAIN entry with the canonical `nbfx:window.main` id.
+exactly one MAIN entry with the canonical `nbfx:window.main` id. Each `SessionWindowState` also carries
+the safe per-window options that belong to the window rather than its content: visibility, title,
+decoration, close policy, resizability and remembered bounds. The title is the persisted creation
+option, not a live tab-derived title. Icons, owners and modality remain product-owned and are not
+persisted.
 
 `DockWindow.state()` returns `WindowState`. `WindowSink.snapshotSession()` reports the live
 all-window session for persistence; its default wraps `snapshot()` as the canonical MAIN entry, and a
@@ -1840,8 +1845,8 @@ Window entries are read in stable identity order; duplicate or unreadable entrie
 missing active id falls back to MAIN and then the first window, and a non-empty session without a
 single unique MAIN invalidates the session rather than resurrecting a partial one.
 
-`SessionState`/`SessionWindowState` live in `api.shell` and contain only ids, kinds, strings and
-numbers; no JavaFX type is persisted.
+`SessionState`/`SessionWindowState` live in `api.shell` and contain only ids, kinds, strings, numbers,
+booleans and enums; no JavaFX type is persisted.
 
 ## 20. Extensions and ownership
 

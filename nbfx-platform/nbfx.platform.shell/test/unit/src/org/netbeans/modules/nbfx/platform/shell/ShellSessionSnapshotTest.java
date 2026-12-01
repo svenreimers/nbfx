@@ -26,12 +26,16 @@ import org.netbeans.api.nbfx.layout.LayoutNode;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
 import org.netbeans.api.nbfx.shell.WindowContent;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.WindowOptions;
 import org.netbeans.api.nbfx.shell.WindowState;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -51,6 +55,7 @@ public class ShellSessionSnapshotTest {
         assertEquals(3, session.windows().size());
         assertEquals(floatingId, session.activeWindowId());
         assertSame(mainState, session.main().orElseThrow().state());
+        assertTrue(session.windows().stream().allMatch(SessionWindowState::visible));
     }
 
     @Test
@@ -80,6 +85,24 @@ public class ShellSessionSnapshotTest {
         assertEquals(SessionWindowState.MAIN_ID, session.windows().get(0).id());
         assertEquals(WindowKind.MAIN, session.windows().get(0).kind());
         assertTrue(session.windows().stream().anyMatch(window -> window.id().equals(floatingId)));
+    }
+
+    @Test
+    public void capturesSafeWindowOptions() {
+        WindowOptions options = new WindowOptions(WindowKind.FLOATING, null, "Detached", null,
+                null, false, 500, 400, false, true, WindowDecoration.NATIVE,
+                WindowClosePolicy.HIDE);
+
+        SessionWindowState entry = ShellApplication.sessionEntry(
+                window(WindowId.of("product:window.floating"), WindowKind.FLOATING, state(2)),
+                options, false);
+
+        assertFalse(entry.visible());
+        assertEquals("Detached", entry.title());
+        assertEquals(WindowDecoration.NATIVE, entry.decoration());
+        assertEquals(WindowClosePolicy.HIDE, entry.closePolicy());
+        assertFalse(entry.resizable());
+        assertTrue(entry.rememberBounds());
     }
 
     @Test

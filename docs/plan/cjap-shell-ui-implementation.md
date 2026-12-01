@@ -266,8 +266,10 @@ backup retained. C3-4b adds `WindowSink.snapshotSession()` and makes the window 
 reported session without dropping not-yet-reported loaded non-MAIN entries. C3-4c makes
 `ShellApplication.snapshotSession()` report every live DockWindow with focused/last-active fallback and
 defensive id filtering, so the session carries MAIN, FLOATING and CUSTOM entries; the read-side
-restore from the session is the next step. Until then, a restored window closed before the first save
-may remain in the session copy without affecting the sidecar restore.
+restore from the session is the next step. C3-4d adds the safe per-window options (visibility, title,
+decoration, close policy, resizability, remembered bounds) to `SessionWindowState` and schema 2.
+Until the read side lands, a restored window closed before the first save may remain in the session
+copy without affecting the sidecar restore.
 
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.

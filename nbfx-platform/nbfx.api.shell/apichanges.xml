@@ -458,6 +458,21 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="WindowSink"/>
         </change>
+        <change id="cjap.shell.session-window-options">
+            <api name="netbeansfx_shell"/>
+            <summary>Persisted safe window options in the session snapshot.</summary>
+            <version major="1" minor="22"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends <code>SessionWindowState</code> with visibility, title, decoration, close
+                policy, resizability and remembered bounds. The three-argument constructor remains
+                source- and binary-compatible and keeps product defaults; record equality now includes
+                the options. Icons, owners and modality stay product-owned and are not persisted.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
