@@ -489,6 +489,11 @@ api.plugins (T1)        → api.layer, api.resources
   `DefaultWindowManager.restoreCustomWindows`, which lets a CUSTOM entry override visibility, geometry,
   profile, title, decoration, close policy, resizability and remembered bounds. The sidecar keeps the
   content payload and layout, and a missing entry falls back to the sidecar descriptor unchanged.
+- C3-4f extends the read side to detached floating panes: `SessionRestorer` maps a FLOATING entry to
+  its `DockGroupId`, overrides pane geometry and profile/decoration/close-policy/resizability/visibility
+  before creation, and keeps the sidecar tabs, redock anchor and content. A missing entry keeps the
+  sidecar values; a pre-options entry keeps the sidecar visibility/options while finite session
+  geometry still applies.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
