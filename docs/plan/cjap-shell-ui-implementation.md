@@ -412,6 +412,8 @@ Acceptance: keyboard and pointer split/move/float tests.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
 - C3-5a introduces `FocusController` for active window/group tracking (stage focus with MAIN
   fallback); keyboard focus and the global `ActiveComponentContext` remain the existing paths.
+- C3-5b publishes custom-window content lookups as `ActiveComponent.LookupComponent`, so the global
+  action context follows arbitrary product content as well as editor/view tabs.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 

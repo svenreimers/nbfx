@@ -1748,7 +1748,9 @@ stage hide/close falls back to MAIN and clears the group, and the component pane
 click or window activation selects the active group. Precise focus-within-window ordering for split
 groups remains future work. Group tracking is seeded at startup and its listener is removed when the
 shell stops. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
-continues to publish the selected editor/view for the global action context.
+publishes the selected editor/view for the global action context. A focused custom window publishes
+its content lookup as `ActiveComponent.LookupComponent`, so global actions also follow arbitrary
+product content; an empty custom lookup keeps the last selection-bearing context.
 
 Context precedence is:
 

@@ -21,8 +21,8 @@ package org.netbeans.api.nbfx.view;
 import javafx.beans.value.ObservableValue;
 
 /**
- * The component that is currently active: the selected tab of the focused pane, a tool view or an
- * editor.
+ * The component that is currently active: the selected tab of the focused pane, a tool view, an
+ * editor or arbitrary custom-window content.
  * <p>
  * The application shell, which owns the panes and the focus tracking, publishes the active component
  * here; the global action context ({@code ActionContext}) follows it. It is resolved through the

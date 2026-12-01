@@ -75,7 +75,6 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.editor.ContentManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.api.nbfx.editor.EditorSettings;
-import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.view.ApplicationMenu;
 import org.netbeans.api.nbfx.view.ViewProvider;
@@ -981,16 +980,16 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         if (components == null) {
             return;
         }
-        activeComponentListener = pane -> publishActiveComponent(components, pane);
+        activeComponentListener = pane -> ActiveComponents.publish(components, pane);
         NbfxTabPane.addActivePaneListener(activeComponentListener);
         activeComponentFocusSubscription = scene.focusOwnerProperty().subscribe(owner -> {
             // Only a focus owner inside the dock area changes the active component. A toolbar or
             // menu must not republish, and must not reach into a pane of another (detached) window.
             if (owner != null && slidingArea != null && isWithin(owner, slidingArea)) {
-                publishActiveComponent(components, NbfxTabPane.focusedPane());
+                ActiveComponents.publish(components, NbfxTabPane.focusedPane());
             }
         });
-        publishActiveComponent(components, NbfxTabPane.componentPane());
+        ActiveComponents.publish(components, NbfxTabPane.componentPane());
     }
 
     private void trackActiveGroup(TabPane pane) {
@@ -1005,21 +1004,6 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             }
         }
         return false;
-    }
-
-    private static void publishActiveComponent(ActiveComponentContext components, TabPane pane) {
-        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
-        EditorDocument document = NbfxTabPane.focusedDocumentOf(tab);
-        ViewProvider view = NbfxTabPane.viewOf(tab);
-        if (document != null) {
-            components.setActiveComponent(new ActiveComponent.EditorComponent(document));
-            EditorContexts.setActiveDocument(document);
-        } else if (view != null) {
-            components.setActiveComponent(new ActiveComponent.ViewComponent(view));
-        } else {
-            components.setActiveComponent(null);
-            EditorContexts.setActiveDocument(null);
-        }
     }
 
     protected Tab viewTabFor(String viewId) {
