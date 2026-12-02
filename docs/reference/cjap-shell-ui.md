@@ -1770,6 +1770,13 @@ maximized and restored and is disabled for detached panes; `ActionIds.MINIMIZE_P
 (Shortcut+Shift+Minus) minimizes the focused view group to its sliding side and is disabled for
 MAIN, editor, detached and other non-view panes.
 
+Both operations, the pane header button and the context menu consult the pane's
+`ViewAreaCapability` set. A declared pane (`NbFx/WindowPanes` `capabilities` attribute) supplies the
+set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes maximize, docked view
+panes minimize/maximize/detach/close, detached panes only move/close, and slide panes only close. A
+denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation; detach/close
+routing remains a follow-up.
+
 #### Empty and recovery states
 
 `HostState` distinguishes `EMPTY`, `LOADING`, `MISSING` and `ERROR`. Empty groups/areas/windows expose
