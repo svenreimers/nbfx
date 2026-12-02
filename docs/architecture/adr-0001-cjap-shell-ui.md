@@ -505,6 +505,9 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5b adds `ActiveComponent.LookupComponent` and publishes it when a custom window gains focus, so
   product-owned custom content drives the global action context like an editor or view. The global
   context keeps the last selection-bearing component when the custom lookup is empty.
+- C3-5c adds keyboard/command equivalents for the existing pane operations: `ActionIds.MAXIMIZE_PANE`
+  toggles the focused pane and `ActionIds.MINIMIZE_PANE` minimizes the focused group to its sliding
+  side. Both reuse `SlidingArea` and no-op when the focused pane is not eligible.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

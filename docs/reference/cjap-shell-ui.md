@@ -1762,6 +1762,14 @@ Context precedence is:
 
 Menus use a context snapshot. Float/redock/close/overlay dismissal restores focus deterministically.
 
+#### Minimize, maximize and slide
+
+The existing context-menu/pointer operations also have Window-menu commands and shortcuts:
+`ActionIds.MAXIMIZE_PANE` (Shortcut+Shift+M) toggles the focused pane in the main area between
+maximized and restored and is disabled for detached panes; `ActionIds.MINIMIZE_PANE`
+(Shortcut+Shift+Minus) minimizes the focused view group to its sliding side and is disabled for
+MAIN, editor, detached and other non-view panes.
+
 #### Empty and recovery states
 
 `HostState` distinguishes `EMPTY`, `LOADING`, `MISSING` and `ERROR`. Empty groups/areas/windows expose

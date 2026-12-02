@@ -27,6 +27,8 @@ import static org.netbeans.api.nbfx.actions.ActionIds.FIND;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_NEXT;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_PREVIOUS;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_SELECTION;
+import static org.netbeans.api.nbfx.actions.ActionIds.MAXIMIZE_PANE;
+import static org.netbeans.api.nbfx.actions.ActionIds.MINIMIZE_PANE;
 import static org.netbeans.api.nbfx.actions.ActionIds.PASTE;
 import static org.netbeans.api.nbfx.actions.ActionIds.REDO;
 import static org.netbeans.api.nbfx.actions.ActionIds.REPLACE;
@@ -59,6 +61,8 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = SAVE, path = "Menus/File", position = 60, separatorBefore = true)
 @ActionReference(id = SAVE_ALL, path = "Menus/File", position = 70)
 @ActionReference(id = SELECT_EDITOR, path = "Menus/Window", position = 5)
+@ActionReference(id = MAXIMIZE_PANE, path = "Menus/Window", position = 62)
+@ActionReference(id = MINIMIZE_PANE, path = "Menus/Window", position = 64)
 @ActionReference(id = RESET_WINDOWS, path = "Menus/Window", position = 70)
 @ActionReference(id = CLOSE_DOCUMENT, path = "Menus/Window", position = 80, separatorBefore = true)
 @ActionReference(id = CLOSE_ALL_DOCUMENTS, path = "Menus/Window", position = 90)

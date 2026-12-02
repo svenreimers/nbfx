@@ -414,6 +414,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   fallback); keyboard focus and the global `ActiveComponentContext` remain the existing paths.
 - C3-5b publishes custom-window content lookups as `ActiveComponent.LookupComponent`, so the global
   action context follows arbitrary product content as well as editor/view tabs.
+- C3-5c adds `MAXIMIZE_PANE`/`MINIMIZE_PANE` commands and shortcuts that reuse the existing
+  sliding-area maximize/minimize behavior.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 

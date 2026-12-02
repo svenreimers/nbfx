@@ -26,6 +26,7 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -47,5 +48,22 @@ public class ShellCommandsProviderTest {
         assertFalse("Close All remains the global command",
                 provider.createScoped(ActionIds.CLOSE_ALL_DOCUMENTS, scope).isPresent());
         assertTrue(provider.createScoped(ActionIds.CLOSE_DOCUMENT, null).isEmpty());
+    }
+
+    @Test
+    public void maximizeAndMinimizePaneCommandsHaveShortcuts() {
+        ShellCommandsProvider provider = new ShellCommandsProvider();
+
+        Command maximize = provider.createCommands().stream()
+                .filter(command -> ActionIds.MAXIMIZE_PANE.equals(command.getId()))
+                .findFirst().orElseThrow();
+        Command minimize = provider.createCommands().stream()
+                .filter(command -> ActionIds.MINIMIZE_PANE.equals(command.getId()))
+                .findFirst().orElseThrow();
+
+        assertNotNull(maximize.getAccelerator());
+        assertNotNull(minimize.getAccelerator());
+        assertTrue("no focused pane yet", maximize.isDisabled());
+        assertTrue("no focused pane yet", minimize.isDisabled());
     }
 }
