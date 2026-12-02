@@ -1772,10 +1772,13 @@ MAIN, editor, detached and other non-view panes.
 
 Both operations, the pane header button and the context menu consult the pane's
 `ViewAreaCapability` set. A declared pane (`NbFx/WindowPanes` `capabilities` attribute) supplies the
-set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes maximize, docked view
-panes minimize/maximize/detach/close, detached panes only move/close, and slide panes only close. A
-denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation; detach/close
-routing remains a follow-up.
+set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes maximize, detach and
+close, docked view panes minimize/maximize/detach/close, detached panes only move/close, and slide
+panes only close. A denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation.
+A denied `DETACHABLE` disables float/detach in the tab and Configure Window menus and blocks
+drag-out detach; the MAIN pane still cannot float as a whole group, only its tabs. A denied
+`CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
+document commands remain content actions.
 
 `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
 sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is

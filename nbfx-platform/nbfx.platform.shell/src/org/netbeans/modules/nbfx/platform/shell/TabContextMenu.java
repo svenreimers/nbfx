@@ -95,7 +95,7 @@ public final class TabContextMenu {
 
         MenuItem close = item("close", e -> close(tab));
         close.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
-        MenuItem closeGroup = item("closeGroup", e -> closeGroup(tab.getTabPane()));
+        MenuItem closeGroup = item("closeGroup", e -> closeGroupIfAllowed(tab.getTabPane()));
 
         MenuItem maximize = item("maximize", e -> maximize(tab));
         MenuItem minimize = item("minimize", e -> minimize(tab));
@@ -119,6 +119,7 @@ public final class TabContextMenu {
             refreshCommon(tab, floatTab, floatGroup, dock, dockGroup, move, moveGroup, shiftLeft, shiftRight);
             refreshMinimize(tab.getTabPane(), minimize, minimizeGroup);
             refreshMaximize(tab, maximize);
+            closeGroup.setDisable(!canClose(tab.getTabPane()));
         });
         tab.setContextMenu(menu);
     }
@@ -129,7 +130,7 @@ public final class TabContextMenu {
 
         MenuItem close = item("close", e -> close(tab));
         close.setAccelerator(new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN));
-        MenuItem closeAll = item("closeAll", e -> closeGroup(tab.getTabPane()));
+        MenuItem closeAll = item("closeAll", e -> closeGroupIfAllowed(tab.getTabPane()));
         closeAll.setAccelerator(new KeyCodeCombination(KeyCode.W,
                 KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN));
         MenuItem closeOther = item("closeOther", e -> closeOthers(tab));
@@ -174,6 +175,7 @@ public final class TabContextMenu {
             TabPane pane = tab.getTabPane();
             refreshMinimize(pane, minimize, minimizeGroup);
             refreshMaximize(tab, maximize);
+            closeAll.setDisable(!canClose(pane));
             int count = pane == null ? 0 : pane.getTabs().size();
             boolean inArea = inArea(pane);
             closeOther.setDisable(count <= 1);
@@ -232,8 +234,8 @@ public final class TabContextMenu {
             int count = pane == null ? 0 : pane.getTabs().size();
             boolean grouped = isGrouped(tab);
             refreshMaximize(tab, maximize);
-            floatTab.setDisable(tab == null || detached || grouped);
-            floatGroup.setDisable(tab == null || detached || grouped);
+            floatTab.setDisable(tab == null || detached || grouped || !canDetach(pane));
+            floatGroup.setDisable(tab == null || detached || grouped || !canDetachGroup(pane));
             refreshMinimize(pane, minimize, minimizeGroup);
             dock.setDisable(!(detached || grouped) || homeOf(tab) == null);
             dockGroup.setDisable(!(detached || grouped));
@@ -274,8 +276,8 @@ public final class TabContextMenu {
         boolean grouped = isGrouped(tab);
         boolean inArea = inArea(pane);
         int index = pane == null ? -1 : pane.getTabs().indexOf(tab);
-        floatTab.setDisable(detached || grouped);
-        floatGroup.setDisable(detached || grouped);
+        floatTab.setDisable(detached || grouped || !canDetach(pane));
+        floatGroup.setDisable(detached || grouped || !canDetachGroup(pane));
         dock.setDisable(!(detached || grouped) || homeOf(tab) == null);
         dockGroup.setDisable(!(detached || grouped));
         move.setDisable(Docking.area() == null || (!inArea && !detached));
@@ -372,9 +374,29 @@ public final class TabContextMenu {
         }
     }
 
+    private static void closeGroupIfAllowed(TabPane pane) {
+        if (canClose(pane)) {
+            closeGroup(pane);
+        }
+    }
+
     /** Closes every tab of {@code pane}, confirming the unsaved editors once; an emptied pane goes away by itself. */
     static boolean closeGroup(TabPane pane) {
         return pane != null && closeTabs(pane, List.copyOf(pane.getTabs()));
+    }
+
+    private static boolean canDetach(TabPane pane) {
+        return pane != null && PaneCapabilities.supports(pane,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.DETACHABLE);
+    }
+
+    private static boolean canDetachGroup(TabPane pane) {
+        return canDetach(pane) && NbfxTabPane.roleOf(pane) != PaneRole.MAIN;
+    }
+
+    private static boolean canClose(TabPane pane) {
+        return pane != null && PaneCapabilities.supports(pane,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.CLOSABLE);
     }
 
     /** Closes every tab of {@code tab}'s pane but {@code tab} itself. */
@@ -438,6 +460,9 @@ public final class TabContextMenu {
     // --- Float / Dock ----------------------------------------------------------------------------
 
     private static void floatTab(Tab tab) {
+        if (tab == null || !canDetach(tab.getTabPane())) {
+            return;
+        }
         Point2D at = screenLocationOf(tab);
         if (at != null) {
             NbfxTabPane.detachTabToWindowAt(tab, at.getX(), at.getY());
@@ -445,7 +470,7 @@ public final class TabContextMenu {
     }
 
     static void floatGroup(TabPane pane) {
-        if (pane == null || pane.getTabs().isEmpty()) {
+        if (pane == null || pane.getTabs().isEmpty() || !canDetachGroup(pane)) {
             return;
         }
         Bounds b = pane.localToScreen(pane.getBoundsInLocal());
