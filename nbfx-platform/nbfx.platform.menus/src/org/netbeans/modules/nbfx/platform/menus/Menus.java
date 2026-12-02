@@ -33,6 +33,7 @@ import static org.netbeans.api.nbfx.actions.ActionIds.PASTE;
 import static org.netbeans.api.nbfx.actions.ActionIds.REDO;
 import static org.netbeans.api.nbfx.actions.ActionIds.REPLACE;
 import static org.netbeans.api.nbfx.actions.ActionIds.RESET_WINDOWS;
+import static org.netbeans.api.nbfx.actions.ActionIds.RESTORE_MINIMIZED;
 import static org.netbeans.api.nbfx.actions.ActionIds.SAVE;
 import static org.netbeans.api.nbfx.actions.ActionIds.SAVE_ALL;
 import static org.netbeans.api.nbfx.actions.ActionIds.SELECT_EDITOR;
@@ -63,6 +64,7 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = SELECT_EDITOR, path = "Menus/Window", position = 5)
 @ActionReference(id = MAXIMIZE_PANE, path = "Menus/Window", position = 62)
 @ActionReference(id = MINIMIZE_PANE, path = "Menus/Window", position = 64)
+@ActionReference(id = RESTORE_MINIMIZED, path = "Menus/Window", position = 66)
 @ActionReference(id = RESET_WINDOWS, path = "Menus/Window", position = 70)
 @ActionReference(id = CLOSE_DOCUMENT, path = "Menus/Window", position = 80, separatorBefore = true)
 @ActionReference(id = CLOSE_ALL_DOCUMENTS, path = "Menus/Window", position = 90)

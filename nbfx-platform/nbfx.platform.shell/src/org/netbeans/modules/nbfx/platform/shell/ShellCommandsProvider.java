@@ -83,7 +83,11 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 new RunnableCommand(ActionIds.MINIMIZE_PANE, message("CTL_MinimizePaneCommand"),
                         new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::minimizePane,
-                        noMinimizable));
+                        noMinimizable),
+                new RunnableCommand(ActionIds.RESTORE_MINIMIZED, message("CTL_RestoreMinimizedCommand"),
+                        new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
+                        Bindings.not(SlidingArea.minimizedAvailable())));
     }
 
     @Override
@@ -124,6 +128,13 @@ public final class ShellCommandsProvider implements CommandsProvider {
         TabPane pane = NbfxTabPane.focusedPane();
         if (slides != null && pane != null) {
             slides.minimize(pane);
+        }
+    }
+
+    private static void restoreMinimized() {
+        SlidingArea slides = Docking.slides();
+        if (slides != null) {
+            slides.restoreAllMinimized();
         }
     }
 

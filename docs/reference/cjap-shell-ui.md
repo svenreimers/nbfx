@@ -1777,6 +1777,12 @@ panes minimize/maximize/detach/close, detached panes only move/close, and slide 
 denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation; detach/close
 routing remains a follow-up.
 
+`ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
+sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
+user-minimized (panes set aside by maximizing do not count) and restores a maximized pane first.
+Group side/size/anchor state is already persisted with the pane layout, so restore-all places groups
+correctly after a restart.
+
 #### Empty and recovery states
 
 `HostState` distinguishes `EMPTY`, `LOADING`, `MISSING` and `ERROR`. Empty groups/areas/windows expose

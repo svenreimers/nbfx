@@ -20,11 +20,15 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.Optional;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.input.KeyCombination;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -65,5 +69,18 @@ public class ShellCommandsProviderTest {
         assertNotNull(minimize.getAccelerator());
         assertTrue("no focused pane yet", maximize.isDisabled());
         assertTrue("no focused pane yet", minimize.isDisabled());
+    }
+
+    @Test
+    public void restoreMinimizedCommandHasShortcutAndStartsDisabled() {
+        ShellCommandsProvider provider = new ShellCommandsProvider();
+
+        Command restore = provider.createCommands().stream()
+                .filter(command -> ActionIds.RESTORE_MINIMIZED.equals(command.getId()))
+                .findFirst().orElseThrow();
+
+        assertEquals(new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
+                KeyCombination.SHIFT_DOWN), restore.getAccelerator());
+        assertTrue("nothing is minimized yet", restore.isDisabled());
     }
 }
