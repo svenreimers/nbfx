@@ -650,7 +650,8 @@ public final class SlidingArea extends StackPane {
     private void returnFocus() {
         TabPane target = previousFocus;
         previousFocus = null;
-        if (target == null || !NbfxTabPane.tabPanes().contains(target)) {
+        if (target == null || !NbfxTabPane.tabPanes().contains(target)
+                || target.getTabs().isEmpty()) {
             target = area.mainPane();
         }
         NbfxTabPane.focusSelectedTab(target);
@@ -954,6 +955,7 @@ public final class SlidingArea extends StackPane {
 
         /** The slid-in tab left the panel on its own: the panel hides and its group is told. */
         private void tabLeft() {
+            boolean hadFocus = isFocusWithin();
             TabPane group = from;
             Side was = side;
             setVisible(false);
@@ -963,6 +965,9 @@ public final class SlidingArea extends StackPane {
                 bars.get(was).refresh(group);
             }
             SlidingArea.this.requestLayout();
+            if (hadFocus) {
+                SlidingArea.this.returnFocus();
+            }
             LOG.fine("The slid-in tab left the panel");
         }
 
