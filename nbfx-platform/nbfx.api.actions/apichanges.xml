@@ -88,6 +88,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
         </change>
+        <change id="cjap.actions.restore-minimized">
+            <api name="netbeansfx_actions"/>
+            <summary>Restore-minimized command id.</summary>
+            <version major="2" minor="3"/>
+            <date day="2" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.RESTORE_MINIMIZED</code> for the platform shell's Window-menu
+                and keyboard restore of groups minimized to the sliding sides.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Actions API</title></head>

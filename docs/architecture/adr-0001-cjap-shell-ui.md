@@ -512,6 +512,10 @@ api.plugins (T1)        → api.layer, api.resources
   pane's capability set, with neutral role/kind defaults when none is declared. Commands, context
   menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
   Detach/close capability routing remains a follow-up.
+- C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U): it restores user-minimized groups
+  last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
+  restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a
+  restart.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

@@ -32,6 +32,9 @@ import java.util.Set;
 import java.util.logging.Logger;
 import javafx.animation.FadeTransition;
 import javafx.animation.PauseTransition;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.ListChangeListener;
 import javafx.css.PseudoClass;
 import javafx.geometry.Bounds;
@@ -97,6 +100,7 @@ public final class SlidingArea extends StackPane {
     private static final double RESIZER_THICKNESS = 5;
 
     private static final PseudoClass DOCK_FOCUSED = PseudoClass.getPseudoClass("dock-focused");
+    private static final BooleanProperty MINIMIZED_AVAILABLE = new SimpleBooleanProperty();
 
     private final DockArea<TabPane> area;
     private final BorderPane frame = new BorderPane();
@@ -135,7 +139,9 @@ public final class SlidingArea extends StackPane {
                 change.getRemoved().forEach(this::paneRestored);
                 change.getAddedSubList().forEach(this::paneMinimized);
             }
+            MINIMIZED_AVAILABLE.set(hasUserMinimized());
         });
+        MINIMIZED_AVAILABLE.set(hasUserMinimized());
         // The area ends the maximized state itself ahead of any change to its shape (a pane split
         // off, moved, docked along a side): the view panes minimized for it come back then too.
         area.maximizedPaneProperty().subscribe((was, now) -> {
@@ -239,6 +245,39 @@ public final class SlidingArea extends StackPane {
             sizes.put(pane, size);
         }
         area.minimize(pane, anchor);
+    }
+
+    /** Whether a user-minimized (not maximize-suppressed) group is available to restore. */
+    private boolean hasUserMinimized() {
+        return area.minimizedPanes().stream().anyMatch(pane -> !minimizedForMaximize.contains(pane));
+    }
+
+    /** Whether any group is currently minimized to a sliding side by the user. */
+    static ReadOnlyBooleanProperty minimizedAvailable() {
+        return MINIMIZED_AVAILABLE;
+    }
+
+    /** Clears the process-wide availability when the active runtime is disposed. */
+    static void clearMinimizedAvailable() {
+        MINIMIZED_AVAILABLE.set(false);
+    }
+
+    /**
+     * Restores every user-minimized group to its previous place, last-minimized first and without
+     * moving keyboard focus. A maximized pane is restored first, like Restore Window.
+     */
+    public void restoreAllMinimized() {
+        if (area.isMaximized()) {
+            restoreMaximized();
+        }
+        List<TabPane> panes = new ArrayList<>(area.minimizedPanes());
+        java.util.Collections.reverse(panes);
+        for (TabPane pane : panes) {
+            if (area.isMinimized(pane)) {
+                area.restore(pane);
+            }
+        }
+        Docking.logLayout("restoring all minimized groups");
     }
 
     /** Puts the minimized {@code pane} back in the area, with the focus on its selected tab. */
@@ -384,6 +423,7 @@ public final class SlidingArea extends StackPane {
                 minimizedForMaximize.add(other);
             }
         }
+        MINIMIZED_AVAILABLE.set(hasUserMinimized());
         area.maximize(pane);
         NbfxTabPane.refreshHeaderButtons();
         NbfxTabPane.focusSelectedTab(pane);
@@ -429,6 +469,7 @@ public final class SlidingArea extends StackPane {
             }
         }
         minimizedForMaximize.clear();
+        MINIMIZED_AVAILABLE.set(hasUserMinimized());
         NbfxTabPane.refreshHeaderButtons();
         LOG.fine("Restored the layout a maximized pane had set aside");
         Docking.logLayout("restoring the maximized pane");

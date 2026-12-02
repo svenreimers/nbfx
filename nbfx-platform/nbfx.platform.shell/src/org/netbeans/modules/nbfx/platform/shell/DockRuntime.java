@@ -314,6 +314,7 @@ public final class DockRuntime implements DockHost<TabPane> {
 
     /** Releases the runtime's references. Called when the owning shell stops. */
     public void dispose() {
+        SlidingArea.clearMinimizedAvailable();
         area = null;
         slides = null;
         composition = null;

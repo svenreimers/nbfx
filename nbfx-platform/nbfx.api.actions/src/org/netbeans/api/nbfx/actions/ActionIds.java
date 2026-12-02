@@ -59,6 +59,9 @@ public final class ActionIds {
     /** Minimizes the focused group to a sliding side (Window menu). */
     public static final String MINIMIZE_PANE = "minimizePane";
 
+    /** Restores every minimized group from the sliding sides (Window menu). */
+    public static final String RESTORE_MINIMIZED = "restoreMinimized";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 

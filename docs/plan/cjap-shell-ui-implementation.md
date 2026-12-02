@@ -418,7 +418,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   sliding-area maximize/minimize behavior.
 - C3-5d routes maximize/minimize eligibility through `ViewAreaCapability`, preferring a declared
   `WindowPane` capability set and falling back to neutral role/kind defaults. Detach/close routing
-  remains a follow-up.
+  remains a follow-up. C3-5e adds a `RESTORE_MINIMIZED` command/shortcut for the persisted sliding
+  groups.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 
