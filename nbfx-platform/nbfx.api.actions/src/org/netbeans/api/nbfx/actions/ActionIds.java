@@ -53,6 +53,12 @@ public final class ActionIds {
     /** Restores the default window layout. */
     public static final String RESET_WINDOWS = "resetWindows";
 
+    /** Maximizes the focused pane, or restores it when already maximized (Window menu). */
+    public static final String MAXIMIZE_PANE = "maximizePane";
+
+    /** Minimizes the focused group to a sliding side (Window menu). */
+    public static final String MINIMIZE_PANE = "minimizePane";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 

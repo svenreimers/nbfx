@@ -74,6 +74,20 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionLayerReader"/>
         </change>
+        <change id="cjap.actions.pane-window-commands">
+            <api name="netbeansfx_actions"/>
+            <summary>Maximize and minimize pane command ids.</summary>
+            <version major="2" minor="2"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.MAXIMIZE_PANE</code> and <code>ActionIds.MINIMIZE_PANE</code>
+                for the platform shell's keyboard and Window-menu equivalents of the existing pane
+                maximize/minimize actions.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Actions API</title></head>

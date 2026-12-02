@@ -26,12 +26,16 @@ import javafx.beans.value.ObservableValue;
 import javafx.collections.ObservableList;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.input.KeyCombination;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
 import org.netbeans.api.nbfx.editor.ContentManager;
+import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -51,6 +55,17 @@ public final class ShellCommandsProvider implements CommandsProvider {
         ObservableList<EditorDocument> documents = EditorContexts.openDocuments();
         ObservableValue<Boolean> empty = Bindings.isEmpty(documents);
         ObservableValue<Boolean> fewerThanTwo = Bindings.size(documents).lessThan(2);
+        ObservableValue<TabPane> focused = FocusState.FOCUSED_PANE;
+        ObservableValue<Boolean> noMaximizable = Bindings.createBooleanBinding(() -> {
+            TabPane pane = focused.getValue();
+            return pane == null || NbfxTabPane.roleOf(pane) == PaneRole.DETACHED;
+        }, focused);
+        ObservableValue<Boolean> noMinimizable = Bindings.createBooleanBinding(() -> {
+            TabPane pane = focused.getValue();
+            return pane == null || NbfxTabPane.roleOf(pane) == PaneRole.MAIN
+                    || NbfxTabPane.roleOf(pane) == PaneRole.DETACHED
+                    || NbfxTabPane.kindOf(pane) != PaneKind.VIEW;
+        }, focused);
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
@@ -62,7 +77,15 @@ public final class ShellCommandsProvider implements CommandsProvider {
                         new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                         DocumentCloser::closeAllDocuments, empty),
                 new RunnableCommand(ActionIds.CLOSE_OTHER_DOCUMENTS, message("CTL_CloseOtherDocumentsCommand"),
-                        null, () -> DocumentCloser.closeOtherDocuments(activeDocument()), fewerThanTwo));
+                        null, () -> DocumentCloser.closeOtherDocuments(activeDocument()), fewerThanTwo),
+                new RunnableCommand(ActionIds.MAXIMIZE_PANE, message("CTL_MaximizePaneCommand"),
+                        new KeyCodeCombination(KeyCode.M, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::maximizePane,
+                        noMaximizable),
+                new RunnableCommand(ActionIds.MINIMIZE_PANE, message("CTL_MinimizePaneCommand"),
+                        new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::minimizePane,
+                        noMinimizable));
     }
 
     @Override
@@ -87,6 +110,23 @@ public final class ShellCommandsProvider implements CommandsProvider {
                     noOtherDocument));
             default -> Optional.empty();
         };
+    }
+
+    private static void maximizePane() {
+        SlidingArea slides = Docking.slides();
+        TabPane pane = NbfxTabPane.focusedPane();
+        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
+        if (slides != null && tab != null) {
+            slides.toggleMaximize(tab);
+        }
+    }
+
+    private static void minimizePane() {
+        SlidingArea slides = Docking.slides();
+        TabPane pane = NbfxTabPane.focusedPane();
+        if (slides != null && pane != null) {
+            slides.minimize(pane);
+        }
     }
 
     private static void selectEditor() {
