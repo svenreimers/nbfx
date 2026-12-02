@@ -520,6 +520,8 @@ api.plugins (T1)        → api.layer, api.resources
   last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
   restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a
   restart.
+- C3-5g tightens slid-in focus: closing the slid-in tab of a minimized group returns focus to the
+  previous pane (or MAIN) instead of leaving it on the hidden panel.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

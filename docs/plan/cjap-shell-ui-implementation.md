@@ -419,7 +419,8 @@ Acceptance: keyboard and pointer split/move/float tests.
 - C3-5d routes maximize/minimize eligibility through `ViewAreaCapability`, preferring a declared
   `WindowPane` capability set and falling back to neutral role/kind defaults. C3-5f routes
   detach/float and whole-group close through `DETACHABLE`/`CLOSABLE`. C3-5e adds a
-  `RESTORE_MINIMIZED` command/shortcut for the persisted sliding groups.
+  `RESTORE_MINIMIZED` command/shortcut for the persisted sliding groups. C3-5g returns focus when a
+  slid-in tab closes.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 
