@@ -676,9 +676,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
         }
         if (role == PaneRole.SLIDE) {
             slides.dock(getSelectionModel().getSelectedItem());
-        } else if (kind == PaneKind.VIEW) {
+        } else if (kind == PaneKind.VIEW
+                && PaneCapabilities.supports(this,
+                        org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE)) {
             slides.minimize(this);
-        } else {
+        } else if (PaneCapabilities.supports(this,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE)) {
             slides.toggleMaximize(getSelectionModel().getSelectedItem());
         }
     }
@@ -698,15 +701,22 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
             glyph = "restore";
             tooltip = "SlidePanel.dock.tooltip";
             shown = true;
-        } else if (kind == PaneKind.VIEW) {
+        } else if (kind == PaneKind.VIEW
+                && PaneCapabilities.supports(this,
+                        org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE)) {
             glyph = "minimize";
             tooltip = "Tab.minimizeGroup.tooltip";
             shown = inArea && this != area.mainPane();
-        } else {
+        } else if (PaneCapabilities.supports(this,
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE)) {
             boolean maximized = inArea && area.isMaximized() && area.maximizedPane() == this;
             glyph = maximized ? "restore" : "maximize";
             tooltip = maximized ? "Tab.restoreWindow.tooltip" : "Tab.maximize.tooltip";
             shown = inArea && !getTabs().isEmpty();
+        } else {
+            glyph = "maximize";
+            tooltip = "Tab.maximize.tooltip";
+            shown = false;
         }
         if (placeholder != null) {
             placeholder.setVisible(getTabs().isEmpty());

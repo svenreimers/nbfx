@@ -343,7 +343,7 @@ public final class SlidingArea extends StackPane {
     /** Whether {@code pane} can be minimized: a view pane of the area other than the editor pane. */
     public boolean isMinimizable(TabPane pane) {
         return pane != null && area.contains(pane) && pane != area.mainPane()
-                && NbfxTabPane.kindOf(pane) == PaneKind.VIEW;
+                && PaneCapabilities.supports(pane, org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE);
     }
 
     /** Whether {@code pane} is set aside by a maximized pane (see {@link #maximize}). */

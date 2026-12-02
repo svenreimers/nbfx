@@ -34,8 +34,6 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
 import org.netbeans.api.nbfx.editor.ContentManager;
-import org.netbeans.api.nbfx.shell.PaneRole;
-import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -58,13 +56,13 @@ public final class ShellCommandsProvider implements CommandsProvider {
         ObservableValue<TabPane> focused = FocusState.FOCUSED_PANE;
         ObservableValue<Boolean> noMaximizable = Bindings.createBooleanBinding(() -> {
             TabPane pane = focused.getValue();
-            return pane == null || NbfxTabPane.roleOf(pane) == PaneRole.DETACHED;
+            return pane == null || !PaneCapabilities.supports(pane,
+                    org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE);
         }, focused);
         ObservableValue<Boolean> noMinimizable = Bindings.createBooleanBinding(() -> {
             TabPane pane = focused.getValue();
-            return pane == null || NbfxTabPane.roleOf(pane) == PaneRole.MAIN
-                    || NbfxTabPane.roleOf(pane) == PaneRole.DETACHED
-                    || NbfxTabPane.kindOf(pane) != PaneKind.VIEW;
+            return pane == null || !PaneCapabilities.supports(pane,
+                    org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE);
         }, focused);
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),

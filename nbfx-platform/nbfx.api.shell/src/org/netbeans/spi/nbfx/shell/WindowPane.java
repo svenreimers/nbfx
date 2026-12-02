@@ -18,6 +18,9 @@
  */
 package org.netbeans.spi.nbfx.shell;
 
+import java.util.Objects;
+import java.util.Set;
+import org.netbeans.api.nbfx.layout.ViewAreaCapability;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.views.PaneKind;
 
@@ -30,10 +33,30 @@ import org.netbeans.api.nbfx.views.PaneKind;
  * @param area          hosted view area id, or empty
  * @param keepWhenEmpty whether an empty pane stays visible
  * @param position      order among panes
- * @since 1.0
+ * @param capabilities  operations this pane supports; empty keeps the neutral role/kind defaults
+ * @since 1.0 (capabilities added in 1.23)
  */
 public record WindowPane(String id, String displayName, PaneKind kind, String area,
-        boolean keepWhenEmpty, int position) {
+        boolean keepWhenEmpty, int position, Set<ViewAreaCapability> capabilities) {
+
+    public WindowPane {
+        capabilities = Set.copyOf(Objects.requireNonNull(capabilities, "capabilities"));
+    }
+
+    /**
+     * A pane with neutral role/kind capability defaults.
+     *
+     * @param id            stable role id
+     * @param displayName   display name
+     * @param kind          editor or view pane
+     * @param area          hosted view area id, or empty
+     * @param keepWhenEmpty whether an empty pane stays visible
+     * @param position      order among panes
+     */
+    public WindowPane(String id, String displayName, PaneKind kind, String area,
+            boolean keepWhenEmpty, int position) {
+        this(id, displayName, kind, area, keepWhenEmpty, position, Set.of());
+    }
 
     /** The pane's role value. */
     public PaneRole role() {

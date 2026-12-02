@@ -323,8 +323,9 @@ public final class TabContextMenu {
         TabPane pane = tab == null ? null : tab.getTabPane();
         boolean maximized = slides != null && pane != null && slides.maximizedPane() == pane;
         maximize.setText(message(maximized ? "restoreWindow" : "maximize"));
-        maximize.setDisable(tab == null || slides == null
-                || (pane != null && NbfxTabPane.roleOf(pane) == PaneRole.DETACHED));
+        maximize.setDisable(tab == null || slides == null || (pane != null
+                && !PaneCapabilities.supports(pane,
+                        org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE)));
     }
 
     /** Enables Minimize / Minimize Group only for a pane that can be minimized to a sliding side. */

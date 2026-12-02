@@ -473,6 +473,21 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
         </change>
+        <change id="cjap.shell.window-pane-capabilities">
+            <api name="netbeansfx_shell"/>
+            <summary>Declared window-pane capabilities.</summary>
+            <version major="1" minor="23"/>
+            <date day="2" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends the <code>WindowPane</code> SPI with an optional capability set. The
+                six-argument constructor remains source-compatible and keeps neutral role/kind
+                defaults. The shell uses the declared set to enable or hide pane operations such as
+                maximize and minimize.
+            </description>
+            <class package="org.netbeans.spi.nbfx.shell" name="WindowPane"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

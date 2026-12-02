@@ -508,6 +508,10 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5c adds keyboard/command equivalents for the existing pane operations: `ActionIds.MAXIMIZE_PANE`
   toggles the focused pane and `ActionIds.MINIMIZE_PANE` minimizes the focused group to its sliding
   side. Both reuse `SlidingArea` and no-op when the focused pane is not eligible.
+- C3-5d routes those operations through `ViewAreaCapability`: a declared `WindowPane` supplies the
+  pane's capability set, with neutral role/kind defaults when none is declared. Commands, context
+  menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
+  Detach/close capability routing remains a follow-up.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
