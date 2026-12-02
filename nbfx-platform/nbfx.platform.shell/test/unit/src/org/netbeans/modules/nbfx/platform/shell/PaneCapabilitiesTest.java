@@ -40,6 +40,10 @@ public class PaneCapabilitiesTest {
                 .contains(ViewAreaCapability.MINIMIZABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.DOCKED, PaneKind.EDITOR)
                 .contains(ViewAreaCapability.MINIMIZABLE));
+        assertTrue(PaneCapabilities.defaults(PaneRole.MAIN, PaneKind.EDITOR)
+                .contains(ViewAreaCapability.DETACHABLE));
+        assertTrue(PaneCapabilities.defaults(PaneRole.MAIN, PaneKind.EDITOR)
+                .contains(ViewAreaCapability.CLOSABLE));
     }
 
     @Test
@@ -83,6 +87,10 @@ public class PaneCapabilitiesTest {
                 .contains(ViewAreaCapability.MAXIMIZABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.DETACHED, PaneKind.VIEW)
                 .contains(ViewAreaCapability.MINIMIZABLE));
+        assertFalse(PaneCapabilities.defaults(PaneRole.DETACHED, PaneKind.VIEW)
+                .contains(ViewAreaCapability.DETACHABLE));
+        assertFalse(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)
+                .contains(ViewAreaCapability.DETACHABLE));
         assertFalse(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)
                 .contains(ViewAreaCapability.MAXIMIZABLE));
         assertTrue(PaneCapabilities.defaults(PaneRole.SLIDE, PaneKind.VIEW)

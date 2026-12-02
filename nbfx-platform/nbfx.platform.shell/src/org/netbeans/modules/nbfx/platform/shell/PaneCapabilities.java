@@ -35,6 +35,7 @@ final class PaneCapabilities {
 
     private static final Set<ViewAreaCapability> EDITOR = Set.copyOf(EnumSet.of(
             ViewAreaCapability.MAXIMIZABLE, ViewAreaCapability.SPLITTABLE,
+            ViewAreaCapability.DETACHABLE, ViewAreaCapability.CLOSABLE,
             ViewAreaCapability.MOVABLE, ViewAreaCapability.REORDERABLE,
             ViewAreaCapability.ACCEPTS_DROPS));
 

@@ -511,7 +511,11 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5d routes those operations through `ViewAreaCapability`: a declared `WindowPane` supplies the
   pane's capability set, with neutral role/kind defaults when none is declared. Commands, context
   menu and the pane header share the same policy, so a denied maximize/minimize is disabled or hidden.
-  Detach/close capability routing remains a follow-up.
+- C3-5f routes detach and group close through the same capabilities: `DETACHABLE` gates float/detach
+  in the tab and Configure Window menus and drag-out detach, and `CLOSABLE` gates closing a whole
+  group from those menus. The MAIN pane can still detach individual tabs but not float as a group.
+  Individual tab close and global document commands stay content actions, and dock/redock remains
+  allowed so a detached pane can always return home.
 - C3-5e adds `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U): it restores user-minimized groups
   last-minimized first without moving keyboard focus, is enabled only while such a group exists, and
   restores a maximized pane first. Persisted side/size/anchor data places groups correctly after a

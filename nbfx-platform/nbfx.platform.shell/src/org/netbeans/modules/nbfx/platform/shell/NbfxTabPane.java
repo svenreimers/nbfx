@@ -1784,6 +1784,10 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
 
     /** Moves {@code tab} into a new detached window whose top-left corner is at screen {@code (x, y)}. */
     static void detachTabToWindowAt(Tab tab, double x, double y) {
+        if (tab == null || !PaneCapabilities.supports(tab.getTabPane(),
+                org.netbeans.api.nbfx.layout.ViewAreaCapability.DETACHABLE)) {
+            return;
+        }
         Optional<org.netbeans.api.nbfx.content.ContentId> content = contentIdForTab(tab);
         WindowManager manager = Docking.windowManager();
         if (manager instanceof DefaultWindowManager defaultManager && content.isPresent()) {
