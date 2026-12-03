@@ -1745,7 +1745,9 @@ Registration:
 
 The current slice implements window and group tracking: real stage focus selects the active window,
 stage hide/close falls back to MAIN and clears the group, and the component pane updated by selection,
-click or window activation selects the active group. Precise focus-within-window ordering for split
+click or window activation selects the active group. Products observe the result through the
+`ActiveWindowContext` service (`activeWindow()`/`activeGroup()`); the active content stays on
+`ActiveComponentContext`. Precise focus-within-window ordering for split
 groups remains future work. Group tracking is seeded at startup and its listener is removed when the
 shell stops. Closing the slid-in tab of a minimized group returns focus to the pane that held it
 before the slide, or to MAIN. When a focused docked pane disappears, the shell republishes the active

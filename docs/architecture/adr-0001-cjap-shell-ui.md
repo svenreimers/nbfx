@@ -532,6 +532,9 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5k makes undo symmetric: undoing a selected move re-selects the content back in the source group,
   mirroring redo's target selection, and leaves unselected moves untouched. Undo/redo may reveal the
   content's window, unlike the non-activating move itself.
+- C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.24) exposes the active
+  `WindowId` and `DockGroupId` as observables through a service, fed by the shell `FocusController`.
+  Products get window-scoped context without depending on shell internals.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
