@@ -488,6 +488,20 @@
             </description>
             <class package="org.netbeans.spi.nbfx.shell" name="WindowPane"/>
         </change>
+        <change id="cjap.shell.active-window-context">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable active window and group context.</summary>
+            <version major="1" minor="24"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext</code>, published as a service, exposing the active
+                <code>WindowId</code> and <code>DockGroupId</code> as observables for window-scoped
+                actions. The active content remains on <code>ActiveComponentContext</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

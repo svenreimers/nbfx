@@ -89,6 +89,7 @@ import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.api.nbfx.shell.DockPolicy;
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
 import org.netbeans.api.nbfx.shell.SessionState;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
@@ -181,7 +182,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private final WindowManager windowManager = new DefaultWindowManager(contentManager,
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
             this::snapshot, appState, this::shellLookup, CloseConfirmation::confirmClose);
-    private final FocusController focusController = new FocusController();
+    private FocusController focusController = new FocusController();
     /** Binds view tab open/close to this shell's content manager. */
     private NbfxTabPane.ViewLifecycle viewLifecycle;
     /** Binds editor tab open/close to this shell's content manager. */
@@ -345,6 +346,12 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         });
 
         trackWindowBounds();
+        ActiveWindowContext activeWindowContext =
+                Lookup.getDefault().lookup(ActiveWindowContext.class);
+        if (activeWindowContext instanceof ActiveWindowContextService activeWindowService) {
+            focusController = new FocusController(activeWindowService);
+            focusController.publishCurrentState();
+        }
         if (windowManager instanceof DefaultWindowManager manager) {
             manager.setFocusController(focusController);
         }
@@ -387,6 +394,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             windowSystem.save();
         }
         appState.save();
+        focusController.reset();
         if (activeGroupListener != null) {
             NbfxTabPane.removeActivePaneListener(activeGroupListener);
             activeGroupListener = null;

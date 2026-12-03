@@ -39,6 +39,15 @@ final class FocusController {
             new SimpleObjectProperty<>(this, "activeWindow", SessionWindowState.MAIN_ID);
     private final ObjectProperty<DockGroupId> activeGroup =
             new SimpleObjectProperty<>(this, "activeGroup");
+    private final ActiveWindowContextService publisher;
+
+    FocusController() {
+        this(null);
+    }
+
+    FocusController(ActiveWindowContextService publisher) {
+        this.publisher = publisher;
+    }
 
     WindowId activeWindowId() {
         WindowId window = activeWindow.get();
@@ -49,26 +58,59 @@ final class FocusController {
         return activeGroup.get();
     }
 
-    /** A window gained focus; it becomes the active window. */
+    /** A window gained focus; it becomes the active window and the old group is cleared. */
     void windowFocused(WindowId window) {
-        activeWindow.set(Objects.requireNonNull(window, "window"));
+        WindowId id = Objects.requireNonNull(window, "window");
+        boolean changed = !id.equals(activeWindow.get());
+        if (changed) {
+            // Publish the cleared group before the new window so no listener sees a stale pair.
+            clearGroup();
+        }
+        activeWindow.set(id);
+        if (publisher != null) {
+            publisher.setActiveWindow(id);
+        }
     }
 
     /** A window was hidden or closed; fall back to MAIN and clear the group when it was active. */
     void windowUnavailable(WindowId window) {
         if (Objects.requireNonNull(window, "window").equals(activeWindow.get())) {
-            activeWindow.set(SessionWindowState.MAIN_ID);
             clearGroup();
+            activeWindow.set(SessionWindowState.MAIN_ID);
+            if (publisher != null) {
+                publisher.setActiveWindow(SessionWindowState.MAIN_ID);
+            }
         }
     }
 
     /** A pane's tab selection or focus changed; it becomes the active group. */
     void paneFocused(DockGroupId group) {
         activeGroup.set(group);
+        if (publisher != null) {
+            publisher.setActiveGroup(group);
+        }
     }
 
     /** No pane is active (for example the shell lost focus). */
     void clearGroup() {
         activeGroup.set(null);
+        if (publisher != null) {
+            publisher.setActiveGroup(null);
+        }
+    }
+
+    /** Publishes the current state after wiring a new publisher. */
+    void publishCurrentState() {
+        if (publisher != null) {
+            publisher.setActiveGroup(activeGroupId());
+            publisher.setActiveWindow(activeWindowId());
+        }
+    }
+
+    /** Resets to the shell defaults and publishes them, for teardown. */
+    void reset() {
+        activeWindow.set(SessionWindowState.MAIN_ID);
+        activeGroup.set(null);
+        publishCurrentState();
     }
 }

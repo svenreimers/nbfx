@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.SessionWindowState;
@@ -49,6 +50,56 @@ public class FocusControllerTest {
         controller.windowUnavailable(floating);
         assertEquals(SessionWindowState.MAIN_ID, controller.activeWindowId());
         assertNull(controller.activeGroupId());
+    }
+
+    @Test
+    public void publishesActiveWindowAndGroup() {
+        ActiveWindowContextService service = new ActiveWindowContextService();
+        FocusController controller = new FocusController(service);
+        WindowId floating = WindowId.of("product:window.published");
+        DockGroupId group = DockGroupId.of("product:group.published");
+
+        controller.windowFocused(floating);
+        controller.paneFocused(group);
+
+        assertEquals(floating, service.activeWindow().getValue());
+        assertEquals(group, service.activeGroup().getValue());
+
+        controller.windowUnavailable(floating);
+
+        assertEquals(SessionWindowState.MAIN_ID, service.activeWindow().getValue());
+        assertNull(service.activeGroup().getValue());
+    }
+
+    @Test
+    public void switchingWindowClearsThePreviousGroup() {
+        FocusController controller = new FocusController();
+        WindowId floating = WindowId.of("product:window.first");
+        WindowId other = WindowId.of("product:window.second");
+        controller.windowFocused(floating);
+        controller.paneFocused(DockGroupId.of("product:first.group"));
+
+        controller.windowFocused(other);
+
+        assertEquals(other, controller.activeWindowId());
+        assertNull(controller.activeGroupId());
+    }
+
+    @Test
+    public void windowSwitchPublishesClearedGroupBeforeNewWindow() {
+        ActiveWindowContextService service = new ActiveWindowContextService();
+        FocusController controller = new FocusController(service);
+        WindowId floating = WindowId.of("product:window.first");
+        WindowId other = WindowId.of("product:window.second");
+        controller.windowFocused(floating);
+        controller.paneFocused(DockGroupId.of("product:first.group"));
+        AtomicReference<DockGroupId> groupAtSwitch = new AtomicReference<>();
+        service.activeWindow().addListener((obs, old, now) ->
+                groupAtSwitch.set(service.activeGroup().getValue()));
+
+        controller.windowFocused(other);
+
+        assertNull(groupAtSwitch.get());
     }
 
     @Test
