@@ -102,6 +102,8 @@ public final class ShellCommandsProvider implements CommandsProvider {
                         new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
                         Bindings.not(SlidingArea.minimizedAvailable())),
+                new RunnableCommand(ActionIds.HIDE_WINDOW, message("CTL_HideWindowCommand"),
+                        null, ShellCommandsProvider::hideActiveWindow, noDetachedWindow),
                 new RunnableCommand(ActionIds.CLOSE_WINDOW, message("CTL_CloseWindowCommand"),
                         null, ShellCommandsProvider::closeActiveWindow, noDetachedWindow));
     }
@@ -155,16 +157,23 @@ public final class ShellCommandsProvider implements CommandsProvider {
     }
 
     private static void closeActiveWindow() {
+        activeDetachedWindow().ifPresent(DockWindow::close);
+    }
+
+    private static void hideActiveWindow() {
+        activeDetachedWindow().ifPresent(DockWindow::hide);
+    }
+
+    private static Optional<DockWindow> activeDetachedWindow() {
         ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
         WindowId id = context == null ? null : context.activeWindow().getValue();
         WindowManager manager = Docking.windowManager();
         if (id == null || SessionWindowState.MAIN_ID.equals(id) || manager == null) {
-            return;
+            return Optional.empty();
         }
-        manager.windows().stream()
+        return manager.windows().stream()
                 .filter(window -> id.equals(window.id()) && window.kind() != WindowKind.MAIN)
-                .findFirst()
-                .ifPresent(DockWindow::close);
+                .findFirst();
     }
 
     private static void selectEditor() {

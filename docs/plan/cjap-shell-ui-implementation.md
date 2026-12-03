@@ -425,7 +425,7 @@ Acceptance: keyboard and pointer split/move/float tests.
   C3-5j keeps selected content selected when it moves to another group; C3-5k restores the source
   selection on undo. C3-5l publishes the active window/group through `ActiveWindowContext`; C3-5m
   adds them to the global action context for window-scoped commands. C3-5n adds a policy-aware
-  Close Window command for detached/custom windows.
+  Close Window command for detached/custom windows; C3-5o adds Hide Window.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 

@@ -22,6 +22,7 @@ import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_ALL_DOCUMENTS;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_DOCUMENT;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_OTHER_DOCUMENTS;
 import static org.netbeans.api.nbfx.actions.ActionIds.CLOSE_WINDOW;
+import static org.netbeans.api.nbfx.actions.ActionIds.HIDE_WINDOW;
 import static org.netbeans.api.nbfx.actions.ActionIds.COPY;
 import static org.netbeans.api.nbfx.actions.ActionIds.CUT;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND;
@@ -70,6 +71,7 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = CLOSE_DOCUMENT, path = "Menus/Window", position = 80, separatorBefore = true)
 @ActionReference(id = CLOSE_ALL_DOCUMENTS, path = "Menus/Window", position = 90)
 @ActionReference(id = CLOSE_OTHER_DOCUMENTS, path = "Menus/Window", position = 100)
+@ActionReference(id = HIDE_WINDOW, path = "Menus/Window", position = 105)
 @ActionReference(id = CLOSE_WINDOW, path = "Menus/Window", position = 110)
 @ActionReference(id = UNDO, path = "Menus/Edit", position = 10)
 @ActionReference(id = REDO, path = "Menus/Edit", position = 20)

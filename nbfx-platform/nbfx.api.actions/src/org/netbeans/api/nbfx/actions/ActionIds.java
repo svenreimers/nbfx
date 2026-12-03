@@ -65,6 +65,9 @@ public final class ActionIds {
     /** Closes the active detached or custom window according to its close policy (Window menu). */
     public static final String CLOSE_WINDOW = "closeWindow";
 
+    /** Hides the active detached or custom window without closing its content (Window menu). */
+    public static final String HIDE_WINDOW = "hideWindow";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 
