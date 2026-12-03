@@ -21,13 +21,18 @@ package org.netbeans.modules.nbfx.platform.shell;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import org.junit.Test;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.modules.nbfx.platform.workspace.DockArea;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 /** Restore-all availability and behavior for user-minimized groups. */
@@ -55,6 +60,39 @@ public class SlidingRestoreTest {
                 assertTrue(area.minimizedPanes().isEmpty());
                 assertFalse(SlidingArea.minimizedAvailable().get());
             } finally {
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(navigator);
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void removingFocusedDockedPanePublishesFallback() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane navigator = new NbfxTabPane(PaneRole.NAVIGATOR);
+            NbfxTabPane docked = new NbfxTabPane(PaneRole.DOCKED);
+            AtomicInteger notifications = new AtomicInteger();
+            Consumer<TabPane> listener = pane -> notifications.incrementAndGet();
+            NbfxTabPane.addActivePaneListener(listener);
+            try {
+                Tab tab = new Tab("Docked");
+                NbfxTabPane.attachTab(docked, tab);
+                docked.getSelectionModel().select(tab);
+                FocusState.FOCUSED_PANE.set(docked);
+
+                docked.getTabs().remove(tab);
+                notifications.set(0);
+                NbfxTabPane.unregister(docked);
+
+                assertTrue(NbfxTabPane.componentPane() == main
+                        || NbfxTabPane.componentPane() == navigator);
+                assertNull(FocusState.FOCUSED_PANE.get());
+                assertTrue("unregister did not republish the fallback", notifications.get() > 0);
+            } finally {
+                NbfxTabPane.removeActivePaneListener(listener);
+                NbfxTabPane.unregister(docked);
                 NbfxTabPane.unregister(main);
                 NbfxTabPane.unregister(navigator);
             }

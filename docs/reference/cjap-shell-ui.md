@@ -1748,7 +1748,9 @@ stage hide/close falls back to MAIN and clears the group, and the component pane
 click or window activation selects the active group. Precise focus-within-window ordering for split
 groups remains future work. Group tracking is seeded at startup and its listener is removed when the
 shell stops. Closing the slid-in tab of a minimized group returns focus to the pane that held it
-before the slide, or to MAIN. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
+before the slide, or to MAIN. When a focused docked pane disappears, the shell republishes the active
+component and moves focus to the remaining component/last-focused pane, or MAIN; hidden detached
+teardown is excluded. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
 publishes the selected editor/view for the global action context. A focused custom window publishes
 its content lookup as `ActiveComponent.LookupComponent`, so global actions also follow arbitrary
 product content; an empty custom lookup keeps the last selection-bearing context.

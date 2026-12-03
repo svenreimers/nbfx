@@ -522,6 +522,10 @@ api.plugins (T1)        → api.layer, api.resources
   restart.
 - C3-5g tightens slid-in focus: closing the slid-in tab of a minimized group returns focus to the
   previous pane (or MAIN) instead of leaving it on the hidden panel.
+- C3-5i captures focus intent when a pane loses its last tab and uses it during unregistration: a
+  focused docked pane's removal republishes the active component/group and moves focus to the
+  component or last-focused remaining pane, then MAIN. Hidden detached teardown does not publish or
+  steal focus, preserving the hidden-window restore behavior.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
