@@ -114,6 +114,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
         </change>
+        <change id="cjap.actions.hide-window">
+            <api name="netbeansfx_actions"/>
+            <summary>Hide detached/custom window command id.</summary>
+            <version major="2" minor="5"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.HIDE_WINDOW</code> for the Window-menu action that hides the
+                active detached or custom window without closing its content.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Actions API</title></head>

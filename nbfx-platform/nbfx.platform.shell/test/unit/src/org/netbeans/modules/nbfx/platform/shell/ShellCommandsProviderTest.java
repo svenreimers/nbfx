@@ -83,13 +83,19 @@ public class ShellCommandsProviderTest {
             Command close = provider.createCommands().stream()
                     .filter(command -> ActionIds.CLOSE_WINDOW.equals(command.getId()))
                     .findFirst().orElseThrow();
+            Command hide = provider.createCommands().stream()
+                    .filter(command -> ActionIds.HIDE_WINDOW.equals(command.getId()))
+                    .findFirst().orElseThrow();
             assertTrue("MAIN cannot be closed as a window", close.isDisabled());
+            assertTrue("MAIN cannot be hidden as a window", hide.isDisabled());
 
             windows.setActiveWindow(WindowId.of("product:window.floating"));
             assertFalse(close.isDisabled());
+            assertFalse(hide.isDisabled());
 
             windows.setActiveWindow(SessionWindowState.MAIN_ID);
             assertTrue(close.isDisabled());
+            assertTrue(hide.isDisabled());
         } finally {
             MockLookup.setInstances();
         }
