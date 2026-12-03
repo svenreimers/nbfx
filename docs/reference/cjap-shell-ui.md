@@ -1765,7 +1765,8 @@ Context precedence is:
 
 Menus use a context snapshot. Float/redock/close/overlay dismissal restores focus deterministically.
 Moving the selected content to another group keeps it selected there, and its content instance and
-lookup are unchanged.
+lookup are unchanged. Undo restores the source selection and redo the target selection; unlike the
+move itself, undo/redo may reveal that content's window.
 
 #### Minimize, maximize and slide
 

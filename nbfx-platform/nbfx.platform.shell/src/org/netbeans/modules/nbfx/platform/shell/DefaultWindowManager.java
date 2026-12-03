@@ -240,7 +240,7 @@ final class DefaultWindowManager implements WindowManager {
             return;
         }
         Location after = location(content);
-        recordEdit(content, before, false,
+        recordEdit(content, before, selected,
                 () -> moveInternal(content, after.group(), after.index(), selected));
     }
 
