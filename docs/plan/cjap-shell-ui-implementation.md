@@ -423,7 +423,8 @@ Acceptance: keyboard and pointer split/move/float tests.
   slid-in tab closes; C3-5i adds a captured per-pane focus intent so removing a focused docked pane
   republishes the active component and moves focus without disturbing hidden detached teardown.
   C3-5j keeps selected content selected when it moves to another group; C3-5k restores the source
-  selection on undo. C3-5l publishes the active window/group through `ActiveWindowContext`.
+  selection on undo. C3-5l publishes the active window/group through `ActiveWindowContext`; C3-5m
+  adds them to the global action context for window-scoped commands.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 
