@@ -132,15 +132,24 @@ public class WindowManagerTest {
                 contentManager.open(second);
                 Tab firstTab = new Tab("First");
                 Tab secondTab = new Tab("Second");
+                Tab mainKeep = new Tab("Keep");
                 NbfxTabPane.setViewId(firstTab, "move.first");
                 NbfxTabPane.setViewId(secondTab, "move.second");
+                NbfxTabPane.setViewId(mainKeep, "move.keep");
+                NbfxTabPane.attachTab(main, mainKeep);
                 NbfxTabPane.attachTab(main, firstTab);
                 NbfxTabPane.attachTab(other, secondTab);
                 main.getSelectionModel().select(firstTab);
                 other.getSelectionModel().select(secondTab);
 
                 manager.move(first.id(), other.groupId(), 0);
+                assertSame(firstTab, other.getSelectionModel().getSelectedItem());
 
+                manager.undo();
+                assertSame(mainKeep, main.getTabs().getFirst());
+                assertSame(firstTab, main.getSelectionModel().getSelectedItem());
+
+                manager.redo();
                 assertSame(firstTab, other.getSelectionModel().getSelectedItem());
             } finally {
                 NbfxTabPane.unregister(main);
