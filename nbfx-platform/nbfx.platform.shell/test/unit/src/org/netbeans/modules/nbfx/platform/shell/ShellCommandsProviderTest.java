@@ -27,6 +27,9 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -69,6 +72,27 @@ public class ShellCommandsProviderTest {
         assertNotNull(minimize.getAccelerator());
         assertTrue("no focused pane yet", maximize.isDisabled());
         assertTrue("no focused pane yet", minimize.isDisabled());
+    }
+
+    @Test
+    public void closeWindowIsEnabledOnlyForDetachedActiveWindow() {
+        ActiveWindowContextService windows = new ActiveWindowContextService();
+        MockLookup.setInstances(windows);
+        try {
+            ShellCommandsProvider provider = new ShellCommandsProvider();
+            Command close = provider.createCommands().stream()
+                    .filter(command -> ActionIds.CLOSE_WINDOW.equals(command.getId()))
+                    .findFirst().orElseThrow();
+            assertTrue("MAIN cannot be closed as a window", close.isDisabled());
+
+            windows.setActiveWindow(WindowId.of("product:window.floating"));
+            assertFalse(close.isDisabled());
+
+            windows.setActiveWindow(SessionWindowState.MAIN_ID);
+            assertTrue(close.isDisabled());
+        } finally {
+            MockLookup.setInstances();
+        }
     }
 
     @Test

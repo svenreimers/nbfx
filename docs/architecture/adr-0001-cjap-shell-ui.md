@@ -538,6 +538,8 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5m puts the active `WindowId`/`DockGroupId` into the global action context alongside the
   selection-bearing content lookup, republishing on focus changes. Window-scoped commands can match
   them without looking up shell services themselves.
+- C3-5n adds `ActionIds.CLOSE_WINDOW`: enabled only for a detached/custom active window, it closes
+  that window through its configured close policy and never touches MAIN.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import javafx.beans.binding.Bindings;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ObservableList;
 import javafx.scene.input.KeyCode;
@@ -34,6 +35,12 @@ import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
 import org.netbeans.api.nbfx.editor.ContentManager;
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
+import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -64,6 +71,13 @@ public final class ShellCommandsProvider implements CommandsProvider {
             return pane == null || !PaneCapabilities.supports(pane,
                     org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE);
         }, focused);
+        ActiveWindowContext windows = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        ObservableValue<Boolean> noDetachedWindow = windows == null
+                ? new SimpleBooleanProperty(true)
+                : Bindings.createBooleanBinding(() -> {
+                    WindowId id = windows.activeWindow().getValue();
+                    return id == null || SessionWindowState.MAIN_ID.equals(id);
+                }, windows.activeWindow());
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
@@ -87,7 +101,9 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 new RunnableCommand(ActionIds.RESTORE_MINIMIZED, message("CTL_RestoreMinimizedCommand"),
                         new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
-                        Bindings.not(SlidingArea.minimizedAvailable())));
+                        Bindings.not(SlidingArea.minimizedAvailable())),
+                new RunnableCommand(ActionIds.CLOSE_WINDOW, message("CTL_CloseWindowCommand"),
+                        null, ShellCommandsProvider::closeActiveWindow, noDetachedWindow));
     }
 
     @Override
@@ -136,6 +152,19 @@ public final class ShellCommandsProvider implements CommandsProvider {
         if (slides != null) {
             slides.restoreAllMinimized();
         }
+    }
+
+    private static void closeActiveWindow() {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        WindowId id = context == null ? null : context.activeWindow().getValue();
+        WindowManager manager = Docking.windowManager();
+        if (id == null || SessionWindowState.MAIN_ID.equals(id) || manager == null) {
+            return;
+        }
+        manager.windows().stream()
+                .filter(window -> id.equals(window.id()) && window.kind() != WindowKind.MAIN)
+                .findFirst()
+                .ifPresent(DockWindow::close);
     }
 
     private static void selectEditor() {

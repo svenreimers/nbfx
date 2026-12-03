@@ -62,6 +62,9 @@ public final class ActionIds {
     /** Restores every minimized group from the sliding sides (Window menu). */
     public static final String RESTORE_MINIMIZED = "restoreMinimized";
 
+    /** Closes the active detached or custom window according to its close policy (Window menu). */
+    public static final String CLOSE_WINDOW = "closeWindow";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 

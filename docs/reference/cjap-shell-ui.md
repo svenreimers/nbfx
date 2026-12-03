@@ -1789,6 +1789,9 @@ drag-out detach; the MAIN pane still cannot float as a whole group, only its tab
 `CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
 document commands remain content actions.
 
+`ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
+policy and is disabled for MAIN.
+
 `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
 sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
 user-minimized (panes set aside by maximizing do not count) and restores a maximized pane first.
