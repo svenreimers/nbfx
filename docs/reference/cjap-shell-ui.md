@@ -1790,7 +1790,8 @@ drag-out detach; the MAIN pane still cannot float as a whole group, only its tab
 document commands remain content actions.
 
 `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
-policy and is disabled for MAIN. `ActionIds.HIDE_WINDOW` hides it without closing its content.
+policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.HIDE_WINDOW` hides it without closing
+its content (Shortcut+Shift+H).
 
 `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
 sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
