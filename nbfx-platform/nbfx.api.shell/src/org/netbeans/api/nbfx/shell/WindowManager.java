@@ -67,7 +67,8 @@ public interface WindowManager {
 
     /**
      * Moves {@code content} to position {@code index} of {@code target}, removing it from whichever
-     * group currently holds it. This neither selects the content nor fronts its window.
+     * group currently holds it. If the content was selected, it stays selected in the target without
+     * activating or fronting that window; an unselected move leaves the target selection unchanged.
      *
      * @param content the content to move
      * @param target  the destination group

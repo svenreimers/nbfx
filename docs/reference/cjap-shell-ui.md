@@ -1764,6 +1764,8 @@ Context precedence is:
 5. application-global context.
 
 Menus use a context snapshot. Float/redock/close/overlay dismissal restores focus deterministically.
+Moving the selected content to another group keeps it selected there, and its content instance and
+lookup are unchanged.
 
 #### Minimize, maximize and slide
 

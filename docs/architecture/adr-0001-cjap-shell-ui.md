@@ -526,6 +526,9 @@ api.plugins (T1)        → api.layer, api.resources
   focused docked pane's removal republishes the active component/group and moves focus to the
   component or last-focused remaining pane, then MAIN. Hidden detached teardown does not publish or
   steal focus, preserving the hidden-window restore behavior.
+- C3-5j preserves move selection: moving content that was selected keeps it selected in the target
+  group (including redo), while moving an unselected tab leaves the target's current selection. The
+  content instance and lookup are unchanged because only the tab moves.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

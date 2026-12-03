@@ -233,13 +233,15 @@ final class DefaultWindowManager implements WindowManager {
 
     @Override
     public void move(ContentId content, DockGroupId target, int index) {
+        Tab tab = findTab(content).orElse(null);
+        boolean selected = tab != null && tab.isSelected();
         Location before = location(content);
-        if (!moveInternal(content, target, index, false)) {
+        if (!moveInternal(content, target, index, selected)) {
             return;
         }
         Location after = location(content);
         recordEdit(content, before, false,
-                () -> moveInternal(content, after.group(), after.index(), false));
+                () -> moveInternal(content, after.group(), after.index(), selected));
     }
 
     @Override
@@ -523,7 +525,7 @@ final class DefaultWindowManager implements WindowManager {
         }
         NbfxTabPane.moveTab(pane, tab, index);
         if (select) {
-            NbfxTabPane.selectTabAndMoveToFront(tab);
+            NbfxTabPane.selectTabWithoutActivation(tab);
         }
         return true;
     }

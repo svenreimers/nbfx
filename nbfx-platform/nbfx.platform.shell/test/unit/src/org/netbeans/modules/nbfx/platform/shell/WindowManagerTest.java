@@ -119,6 +119,38 @@ public class WindowManagerTest {
     }
 
     @Test
+    public void movePreservesSelectionOfMovedContent() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            try {
+                WindowManager manager = new DefaultWindowManager(contentManager);
+                ViewContent first = new ViewContent(new FakeView("move.first", "First"));
+                ViewContent second = new ViewContent(new FakeView("move.second", "Second"));
+                contentManager.open(first);
+                contentManager.open(second);
+                Tab firstTab = new Tab("First");
+                Tab secondTab = new Tab("Second");
+                NbfxTabPane.setViewId(firstTab, "move.first");
+                NbfxTabPane.setViewId(secondTab, "move.second");
+                NbfxTabPane.attachTab(main, firstTab);
+                NbfxTabPane.attachTab(other, secondTab);
+                main.getSelectionModel().select(firstTab);
+                other.getSelectionModel().select(secondTab);
+
+                manager.move(first.id(), other.groupId(), 0);
+
+                assertSame(firstTab, other.getSelectionModel().getSelectedItem());
+            } finally {
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(other);
+            }
+            return null;
+        });
+    }
+
+    @Test
     public void dockedGroupsHaveUniqueStableIdentities() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
