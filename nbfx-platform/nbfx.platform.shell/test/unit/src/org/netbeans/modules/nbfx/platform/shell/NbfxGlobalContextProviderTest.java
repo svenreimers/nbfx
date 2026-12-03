@@ -20,6 +20,9 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import org.netbeans.api.nbfx.editor.CaretInfo;
 import org.netbeans.api.nbfx.editor.EditorDocument;
+import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ViewProvider;
 
@@ -54,11 +57,13 @@ import static org.junit.Assert.assertSame;
 public class NbfxGlobalContextProviderTest {
 
     private ActiveComponentContextService components;
+    private ActiveWindowContextService windows;
 
     @Before
     public void setUp() {
         this.components = new ActiveComponentContextService();
-        MockLookup.setInstances(components);
+        this.windows = new ActiveWindowContextService();
+        MockLookup.setInstances(components, windows);
     }
 
     @After
@@ -75,6 +80,26 @@ public class NbfxGlobalContextProviderTest {
 
         assertSame("global context does not carry the active view's file", file, global.lookup(FileObject.class));
         assertNotNull("global context does not carry the active view", global.lookup(ViewProvider.class));
+    }
+
+    @Test
+    public void globalContextCarriesActiveWindowAndGroup() {
+        Lookup global = new org.netbeans.modules.nbfx.platform.shell.NbfxGlobalContextProvider()
+                .createGlobalContext();
+        FocusController controller = new FocusController(windows);
+        WindowId floating = WindowId.of("product:window.context");
+        DockGroupId group = DockGroupId.of("product:group.context");
+
+        controller.windowFocused(floating);
+        controller.paneFocused(group);
+
+        assertSame(floating, global.lookup(WindowId.class));
+        assertSame(group, global.lookup(DockGroupId.class));
+
+        controller.windowFocused(SessionWindowState.MAIN_ID);
+
+        assertSame(SessionWindowState.MAIN_ID, global.lookup(WindowId.class));
+        assertNull("stale group leaked into the new window", global.lookup(DockGroupId.class));
     }
 
     @Test

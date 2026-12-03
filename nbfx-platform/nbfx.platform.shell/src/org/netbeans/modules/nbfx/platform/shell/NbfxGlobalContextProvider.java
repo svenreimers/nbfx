@@ -18,12 +18,18 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
+import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.view.ActiveComponent;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.openide.util.ContextGlobalProvider;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
+import org.openide.util.lookup.ProxyLookup;
 import org.openide.util.lookup.ServiceProvider;
 
 /**
@@ -53,6 +59,13 @@ public final class NbfxGlobalContextProvider implements ContextGlobalProvider {
         if (components != null) {
             components.activeComponent().subscribe(component -> publish(proxy, component));
         }
+        ActiveWindowContext windows = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        if (windows != null) {
+            windows.activeWindow().subscribe(_ -> publish(proxy,
+                    components == null ? null : components.activeComponent().getValue()));
+            windows.activeGroup().subscribe(_ -> publish(proxy,
+                    components == null ? null : components.activeComponent().getValue()));
+        }
         publish(proxy, components == null ? null : components.activeComponent().getValue());
         return proxy;
     }
@@ -63,23 +76,41 @@ public final class NbfxGlobalContextProvider implements ContextGlobalProvider {
     }
 
     private Lookup computeActive(ActiveComponent component) {
+        Lookup content;
         if (component instanceof ActiveComponent.EditorComponent editor) {
-            Lookup lookup = editor.getLookup();
-            lastSelection.set(lookup);
-            return lookup;
-        }
-        if (component instanceof ActiveComponent.ViewComponent view
+            content = editor.getLookup();
+            lastSelection.set(content);
+        } else if (component instanceof ActiveComponent.ViewComponent view
                 && hasSelection(view.getLookup())) {
-            lastSelection.set(view.getLookup());
-            return view.getLookup();
-        }
-        if (component instanceof ActiveComponent.LookupComponent custom
+            content = view.getLookup();
+            lastSelection.set(content);
+        } else if (component instanceof ActiveComponent.LookupComponent custom
                 && hasSelection(custom.getLookup())) {
-            lastSelection.set(custom.getLookup());
-            return custom.getLookup();
+            content = custom.getLookup();
+            lastSelection.set(content);
+        } else {
+            Lookup kept = lastSelection.get();
+            content = hasSelection(kept) ? kept : Lookup.EMPTY;
         }
-        Lookup kept = lastSelection.get();
-        return hasSelection(kept) ? kept : Lookup.EMPTY;
+        return withActiveWindow(content);
+    }
+
+    /** Adds the active window/group to the content context, so window-scoped actions can match. */
+    private static Lookup withActiveWindow(Lookup content) {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        if (context == null) {
+            return content;
+        }
+        List<Object> focus = new ArrayList<>(2);
+        WindowId window = context.activeWindow().getValue();
+        DockGroupId group = context.activeGroup().getValue();
+        if (window != null) {
+            focus.add(window);
+        }
+        if (group != null) {
+            focus.add(group);
+        }
+        return focus.isEmpty() ? content : new ProxyLookup(content, Lookups.fixed(focus.toArray()));
     }
 
     /**

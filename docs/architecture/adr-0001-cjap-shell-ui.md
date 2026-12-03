@@ -535,6 +535,9 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5l publishes the focus policy: `ActiveWindowContext` (api.shell 1.24) exposes the active
   `WindowId` and `DockGroupId` as observables through a service, fed by the shell `FocusController`.
   Products get window-scoped context without depending on shell internals.
+- C3-5m puts the active `WindowId`/`DockGroupId` into the global action context alongside the
+  selection-bearing content lookup, republishing on focus changes. Window-scoped commands can match
+  them without looking up shell services themselves.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler
