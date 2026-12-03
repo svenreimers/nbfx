@@ -541,7 +541,8 @@ api.plugins (T1)        → api.layer, api.resources
 - C3-5n adds `ActionIds.CLOSE_WINDOW`: enabled only for a detached/custom active window, it closes
   that window through its configured close policy and never touches MAIN.
 - C3-5o adds `ActionIds.HIDE_WINDOW` beside it, hiding the active detached/custom window without
-  closing its content; both share the same guarded window lookup.
+  closing its content; both share the same guarded window lookup. C3-5p gives them keyboard
+  equivalents: Shortcut+Shift+F4 for close and Shortcut+Shift+H for hide.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

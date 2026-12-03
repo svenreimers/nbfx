@@ -88,6 +88,10 @@ public class ShellCommandsProviderTest {
                     .findFirst().orElseThrow();
             assertTrue("MAIN cannot be closed as a window", close.isDisabled());
             assertTrue("MAIN cannot be hidden as a window", hide.isDisabled());
+            assertEquals(new KeyCodeCombination(KeyCode.F4, KeyCombination.SHORTCUT_DOWN,
+                    KeyCombination.SHIFT_DOWN), close.getAccelerator());
+            assertEquals(new KeyCodeCombination(KeyCode.H, KeyCombination.SHORTCUT_DOWN,
+                    KeyCombination.SHIFT_DOWN), hide.getAccelerator());
 
             windows.setActiveWindow(WindowId.of("product:window.floating"));
             assertFalse(close.isDisabled());
