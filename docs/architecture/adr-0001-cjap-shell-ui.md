@@ -550,6 +550,8 @@ api.plugins (T1)        → api.layer, api.resources
   its `DockWindow.title()`, marking and activating the current window; it follows the open-window
   list, active-window and each stage's title observables and disposes its listeners with the menu,
   so labels follow in-place title changes as well as window/focus changes.
+- C3-5t adds `ActionIds.CLOSE_OTHER_WINDOWS`: enabled when a non-MAIN window other than the active
+  one exists, it closes those windows through their close policies and never touches MAIN.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

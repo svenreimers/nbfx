@@ -82,6 +82,13 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 ? javafx.collections.FXCollections.emptyObservableList() : windows.openWindows();
         ObservableValue<Boolean> singleWindow = windows == null
                 ? new SimpleBooleanProperty(true) : Bindings.size(openWindows).lessThan(2);
+        ObservableValue<Boolean> noOtherWindows = windows == null
+                ? new SimpleBooleanProperty(true)
+                : Bindings.createBooleanBinding(() -> {
+                    WindowId active = windows.activeWindow().getValue();
+                    return openWindows.stream().noneMatch(id ->
+                            !SessionWindowState.MAIN_ID.equals(id) && !id.equals(active));
+                }, windows.activeWindow(), openWindows);
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
@@ -119,7 +126,10 @@ public final class ShellCommandsProvider implements CommandsProvider {
                                 KeyCombination.ALT_DOWN), () -> cycleWindow(1), singleWindow),
                 new RunnableCommand(ActionIds.PREVIOUS_WINDOW, message("CTL_PreviousWindowCommand"),
                         new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN,
-                                KeyCombination.ALT_DOWN), () -> cycleWindow(-1), singleWindow));
+                                KeyCombination.ALT_DOWN), () -> cycleWindow(-1), singleWindow),
+                new RunnableCommand(ActionIds.CLOSE_OTHER_WINDOWS,
+                        message("CTL_CloseOtherWindowsCommand"), null,
+                        ShellCommandsProvider::closeOtherWindows, noOtherWindows));
     }
 
     @Override
@@ -176,6 +186,20 @@ public final class ShellCommandsProvider implements CommandsProvider {
 
     private static void hideActiveWindow() {
         activeDetachedWindow().ifPresent(DockWindow::hide);
+    }
+
+    private static void closeOtherWindows() {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        WindowManager manager = Docking.windowManager();
+        if (context == null || manager == null) {
+            return;
+        }
+        WindowId active = context.activeWindow().getValue();
+        for (DockWindow window : List.copyOf(manager.windows())) {
+            if (window.kind() != WindowKind.MAIN && !window.id().equals(active)) {
+                window.close();
+            }
+        }
     }
 
     private static void cycleWindow(int step) {

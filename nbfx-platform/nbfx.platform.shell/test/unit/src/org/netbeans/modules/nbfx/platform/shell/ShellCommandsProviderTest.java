@@ -156,6 +156,33 @@ public class ShellCommandsProviderTest {
     }
 
     @Test
+    public void closeOtherWindowsFollowsOpenAndActiveWindow() {
+        ActiveWindowContextService windows = new ActiveWindowContextService();
+        MockLookup.setInstances(windows);
+        try {
+            ShellCommandsProvider provider = new ShellCommandsProvider();
+            Command closeOthers = provider.createCommands().stream()
+                    .filter(command -> ActionIds.CLOSE_OTHER_WINDOWS.equals(command.getId()))
+                    .findFirst().orElseThrow();
+            WindowId first = WindowId.of("product:window.first");
+            WindowId second = WindowId.of("product:window.second");
+            assertTrue(closeOthers.isDisabled());
+
+            windows.setOpenWindows(List.of(SessionWindowState.MAIN_ID, first));
+            windows.setActiveWindow(SessionWindowState.MAIN_ID);
+            assertFalse(closeOthers.isDisabled());
+
+            windows.setActiveWindow(first);
+            assertTrue("only the active detached window remains", closeOthers.isDisabled());
+
+            windows.setOpenWindows(List.of(SessionWindowState.MAIN_ID, first, second));
+            assertFalse(closeOthers.isDisabled());
+        } finally {
+            MockLookup.setInstances();
+        }
+    }
+
+    @Test
     public void restoreMinimizedCommandHasShortcutAndStartsDisabled() {
         ShellCommandsProvider provider = new ShellCommandsProvider();
 

@@ -140,6 +140,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
         </change>
+        <change id="cjap.actions.close-other-windows">
+            <api name="netbeansfx_actions"/>
+            <summary>Close-other-windows command id.</summary>
+            <version major="2" minor="7"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActionIds.CLOSE_OTHER_WINDOWS</code> for closing every detached/custom
+                window except the active one.
+            </description>
+            <class package="org.netbeans.api.nbfx.actions" name="ActionIds"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Actions API</title></head>

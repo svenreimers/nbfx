@@ -1794,7 +1794,8 @@ The Window menu lists the open windows with their display titles and a radio mar
 choosing an entry shows that window. `ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the same
 list, MAIN first, wrapping around and showing the chosen window (Shortcut+Alt+Period/Comma); they are
 disabled with fewer than two windows. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
-policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.HIDE_WINDOW` hides it without closing
+policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.CLOSE_OTHER_WINDOWS` closes every
+detached/custom window except the active one and is disabled when none other exists. `ActionIds.HIDE_WINDOW` hides it without closing
 its content (Shortcut+Shift+H).
 
 `ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
