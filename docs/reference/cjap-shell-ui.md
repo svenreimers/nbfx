@@ -765,6 +765,7 @@ public enum WindowKind {
 ```java
 public interface DockWindow {
     WindowId id();
+    default String title() { return id().value(); }
     WindowKind kind();
     Window window();
     LayoutNode layout();
@@ -1789,9 +1790,10 @@ drag-out detach; the MAIN pane still cannot float as a whole group, only its tab
 `CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
 document commands remain content actions.
 
-`ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the open windows, MAIN first, wrapping around
-and showing the chosen window (Shortcut+Alt+Period/Comma); they are disabled with fewer than two
-windows. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
+The Window menu lists the open windows with their display titles and a radio mark on the active one;
+choosing an entry shows that window. `ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the same
+list, MAIN first, wrapping around and showing the chosen window (Shortcut+Alt+Period/Comma); they are
+disabled with fewer than two windows. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
 policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.HIDE_WINDOW` hides it without closing
 its content (Shortcut+Shift+H).
 

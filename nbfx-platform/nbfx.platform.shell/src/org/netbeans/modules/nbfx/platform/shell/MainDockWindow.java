@@ -131,6 +131,12 @@ final class MainDockWindow implements DockWindow {
     }
 
     @Override
+    public String title() {
+        String title = stage.getTitle();
+        return title == null || title.isBlank() ? id().value() : title;
+    }
+
+    @Override
     public WindowState state() {
         List<AreaState> areas = new ArrayList<>();
         for (TabPane pane : area.leaves()) {

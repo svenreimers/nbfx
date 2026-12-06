@@ -32,6 +32,17 @@ public interface DockWindow {
     /** The stable window identity. */
     WindowId id();
 
+    /**
+     * The current display title, used by window lists and switchers. Falls back to the stable id
+     * when the window has no product title.
+     *
+     * @return the display title, never blank
+     * @since 1.26
+     */
+    default String title() {
+        return id().value();
+    }
+
     /** The window kind. */
     WindowKind kind();
 
