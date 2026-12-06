@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.List;
 import java.util.Optional;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.input.KeyCode;
@@ -34,6 +35,8 @@ import org.openide.util.test.MockLookup;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -100,6 +103,53 @@ public class ShellCommandsProviderTest {
             windows.setActiveWindow(SessionWindowState.MAIN_ID);
             assertTrue(close.isDisabled());
             assertTrue(hide.isDisabled());
+        } finally {
+            MockLookup.setInstances();
+        }
+    }
+
+    @Test
+    public void windowCyclingWrapsAndNeedsTwoWindows() {
+        WindowId main = SessionWindowState.MAIN_ID;
+        WindowId floating = WindowId.of("product:window.cycle");
+        List<WindowId> windows = List.of(main, floating);
+
+        assertEquals(floating, ShellCommandsProvider.cycle(windows, main, 1));
+        assertEquals(main, ShellCommandsProvider.cycle(windows, floating, 1));
+        assertEquals(floating, ShellCommandsProvider.cycle(windows, main, -1));
+        assertNull(ShellCommandsProvider.cycle(List.of(main), main, 1));
+        assertEquals(floating, ShellCommandsProvider.cycle(windows, WindowId.of("product:gone"), 1));
+    }
+
+    @Test
+    public void openWindowListStartsAtMainAndIsReadOnly() {
+        ActiveWindowContextService windows = new ActiveWindowContextService();
+
+        assertEquals(List.of(SessionWindowState.MAIN_ID), windows.openWindows());
+        assertThrows(UnsupportedOperationException.class,
+                () -> windows.openWindows().add(WindowId.of("product:window.extra")));
+    }
+
+    @Test
+    public void windowCyclingCommandsFollowOpenWindowCount() {
+        ActiveWindowContextService windows = new ActiveWindowContextService();
+        MockLookup.setInstances(windows);
+        try {
+            ShellCommandsProvider provider = new ShellCommandsProvider();
+            Command next = provider.createCommands().stream()
+                    .filter(command -> ActionIds.NEXT_WINDOW.equals(command.getId()))
+                    .findFirst().orElseThrow();
+            Command previous = provider.createCommands().stream()
+                    .filter(command -> ActionIds.PREVIOUS_WINDOW.equals(command.getId()))
+                    .findFirst().orElseThrow();
+            assertTrue("one window cannot cycle", next.isDisabled());
+            assertTrue("one window cannot cycle", previous.isDisabled());
+
+            windows.setOpenWindows(List.of(SessionWindowState.MAIN_ID,
+                    WindowId.of("product:window.cycle")));
+
+            assertFalse(next.isDisabled());
+            assertFalse(previous.isDisabled());
         } finally {
             MockLookup.setInstances();
         }

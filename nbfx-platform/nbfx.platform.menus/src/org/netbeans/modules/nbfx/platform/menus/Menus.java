@@ -31,6 +31,8 @@ import static org.netbeans.api.nbfx.actions.ActionIds.FIND_PREVIOUS;
 import static org.netbeans.api.nbfx.actions.ActionIds.FIND_SELECTION;
 import static org.netbeans.api.nbfx.actions.ActionIds.MAXIMIZE_PANE;
 import static org.netbeans.api.nbfx.actions.ActionIds.MINIMIZE_PANE;
+import static org.netbeans.api.nbfx.actions.ActionIds.NEXT_WINDOW;
+import static org.netbeans.api.nbfx.actions.ActionIds.PREVIOUS_WINDOW;
 import static org.netbeans.api.nbfx.actions.ActionIds.PASTE;
 import static org.netbeans.api.nbfx.actions.ActionIds.REDO;
 import static org.netbeans.api.nbfx.actions.ActionIds.REPLACE;
@@ -64,6 +66,8 @@ import org.netbeans.api.nbfx.views.MenuRegistration;
 @ActionReference(id = SAVE, path = "Menus/File", position = 60, separatorBefore = true)
 @ActionReference(id = SAVE_ALL, path = "Menus/File", position = 70)
 @ActionReference(id = SELECT_EDITOR, path = "Menus/Window", position = 5)
+@ActionReference(id = NEXT_WINDOW, path = "Menus/Window", position = 6)
+@ActionReference(id = PREVIOUS_WINDOW, path = "Menus/Window", position = 7)
 @ActionReference(id = MAXIMIZE_PANE, path = "Menus/Window", position = 62)
 @ActionReference(id = MINIMIZE_PANE, path = "Menus/Window", position = 64)
 @ActionReference(id = RESTORE_MINIMIZED, path = "Menus/Window", position = 66)

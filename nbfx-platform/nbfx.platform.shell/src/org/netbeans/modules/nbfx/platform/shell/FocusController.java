@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import java.util.List;
 import java.util.Objects;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -99,6 +100,13 @@ final class FocusController {
         }
     }
 
+    /** Publishes the live window list. */
+    void windowsChanged(List<WindowId> windows) {
+        if (publisher != null) {
+            publisher.setOpenWindows(windows);
+        }
+    }
+
     /** Publishes the current state after wiring a new publisher. */
     void publishCurrentState() {
         if (publisher != null) {
@@ -112,5 +120,6 @@ final class FocusController {
         activeWindow.set(SessionWindowState.MAIN_ID);
         activeGroup.set(null);
         publishCurrentState();
+        windowsChanged(List.of(SessionWindowState.MAIN_ID));
     }
 }
