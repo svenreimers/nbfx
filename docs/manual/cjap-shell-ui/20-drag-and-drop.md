@@ -38,11 +38,12 @@ Navigation: [previous: content, view, and editor lifecycle](19-content-view-and-
 | `@DropRegistration` layer generation | **Implemented** | Compile-time validation and `NbFx/DropHandlers` entries. |
 | External drag routing over shell tab panes | **Implemented** | A package-private neutral adapter captures files/URIs/text/node data; internal navigator files now reach FILES handlers before legacy fallback. |
 | Direct adapter routing tests | **Implemented** | `ExternalDropRoutingTest` constructs `ExternalDrop` and calls the routing method without a real `Dragboard`. |
-| Internal tab reorder/split/float | **Legacy** | Direct `Tab`/`DockArea` implementation, not generic `Content` transfer. |
+| Internal tab reorder/split/float | **Implemented/Partial** | Internal gestures still move the same JavaFX `Tab`, but join/split/detach now prefer the policy-aware manager path and its undo edit; a direct `Tab`/`DockArea` fallback remains when no manager/content identity is available. |
+| Pointer docking undo | **Implemented** | Pointer join, split/edge drop, tab detach/float and whole-group float record manager edits where the content identity is stable; `TabDropUndoTest` covers them. |
 | File-open fallback | **Legacy** | Opens files through the editor-specific `ContentManager`. |
-| Keyboard move alternative | **Implemented** | `TabMover` supports arrows/Enter and cancellation by Escape, mouse press, or window focus loss, with listener/drop-line cleanup. |
+| Keyboard move alternative | **Implemented** | `TabMover` supports arrows/Enter and cancellation by Escape, mouse press, or window focus loss, with listener/drop-line cleanup; confirmed moves use the manager path when available. |
 | Drop result accessible announcements | **Implemented** | Accepted/rejected external results update accessible text/help. |
-| Pointer tab drags using `DockPolicy` | **Target only** | Pointer tab drags bypass `DropRouter` and `DefaultWindowManager.canDock`. |
+| Pointer tab drags using `DockPolicy` | **Implemented for join/split/edge; detach uses manager float/undo** | The manager path evaluates `DefaultWindowManager.canDock`; the external `DropRouter` pipeline is unchanged and remains separate. |
 | Overlay/window/global target integration in the shell | **Target only** | Vocabulary exists; pane routing supplies only CONTENT/GROUP/AREA. |
 | Rich node adaptation, keyboard drop-handler invocation, Escape cancellation for external drops | **Target only** | Current node adaptation is a conservative JavaFX-node payload; external Escape semantics are not implemented. |
 | Full RTL/high-contrast/reduced-motion drop feedback | **Target only** | Current feedback is CSS/pseudo-class based; see [chapter 21](21-threading-focus-and-accessibility.md). |
@@ -279,29 +280,46 @@ An internal drag starts only from a tab header whose graphic is a `Label`:
 4. Pane event filters recognize the private format before content controls can consume it.
 5. Over a pane tab strip, `TabDropIndicator` computes an insertion index and shows a placeholder tab.
 6. Near a dock edge, `DockArea.dropTargetAt` chooses a split/edge target and draws a drop line.
-7. Drop reorders within the same pane, moves the same `Tab` to another pane, splits a pane, or
-   relocates a single-tab pane. It does not close/dispose/recreate content.
-8. Drop on a screen overlay floats the tab into a detached pane whose top-left is the drop point
-   minus `(450, 20)`, with default size `900 x 650`.
-9. Drag done hides overlays/indicators, clears the tab's registry entries, and closes emptied
-   detached windows. Window close is deferred while dragging because closing a native view mid-drag
-   can crash Cocoa.
+7. A **join/reorder** drop calls `applyJoinDrop`. When `Docking.windowManager()` exists, the dragged
+   tab has a stable `ContentId` and the target is an `NbfxTabPane`, it uses
+   `WindowManager.attach(content, targetGroup, index)`. A same-pane drop at the current position only
+   selects the content and creates no edit; a real move records the manager's undo edit. If any of
+   those preconditions is missing, the direct `Tab`/`DockArea` fallback moves the same tab.
+8. A **split/edge** drop calls `applySplitDrop`. The manager path builds a `DockRequest` from the
+   source group, target group/area and side-derived placement (`SPLIT_*`/`EDGE_*`), requests `MOVE`
+   and calls `WindowManager.dock`. `DefaultWindowManager.canDock` evaluates `DockPolicy`; a rejection
+   returns without mutating the layout and without falling back to direct mutation. An accepted split
+   is an undoable edit. Without a stable content identity/manager the direct `DockArea` split runs.
+9. Drop on a screen overlay floats the tab into a detached pane whose top-left is the drop point
+   minus `(450, 20)`. The normal manager path (`floatContentAtForGesture`) uses the manager's
+   `600 x 400` default size and records the float as an undoable edit; the direct `floatTab` fallback
+   uses `900 x 650`.
+10. Group moves/context-menu floating and the keyboard `TabMover` use
+    `moveGroupForGesture`/`movePaneForGesture` when a `DefaultWindowManager` and stable group/content
+    identities are available; otherwise they fall back to the direct tab movement/reparenting.
+11. Drag done hides overlays/indicators, clears the tab's registry entries, and closes emptied
+    detached windows. Window close is deferred while dragging because closing a native view mid-drag
+    can crash Cocoa.
 
 A same-pane no-op reorder is suppressed when the computed index is the current index or immediately
 after it. A detached pane is not split by pointer drag. A pane's only tab dragged within itself has
 no split target.
 
-This path uses internal `Tab` and workspace `DropTarget` objects. It does **not** create a neutral
-`TransferSource.CONTENT`, call `DropRouter`, or consult `DockPolicy`. Programmatic
-`WindowManager.canDock/dock` policy behavior is documented in
-[chapter 10](10-docking-requests-and-policies.md); pointer tab dragging does not inherit it in this
-baseline.
+This path still uses internal `Tab` and workspace `DropTarget` objects. It does **not** create a
+neutral `TransferSource.CONTENT` or call `DropRouter`. It now consults `DefaultWindowManager` policy
+and undo for gestures that have stable content/group identities; those manager rules are documented
+in [chapter 10](10-docking-requests-and-policies.md). The direct `Tab`/`DockArea` mutation remains the
+fallback for manager-less or identity-less fixtures and legacy hosts.
 
 The external adapter's `tabDrag` flag does not make a realistic labeled tab drag invisible: it
 suppresses NODES, but the drag's title string can still be offered to TEXT handlers. See the adapter
 and test limitations in section 20.6.
 
 ## 20.6 External DropRouter pipeline over a tab pane
+
+This external pipeline is unchanged by the pointer-gesture manager/undo work: an internal pointer
+join/split/detach never enters `routeExternalDrop`, and OS/domain drags still resolve handlers exactly
+as described below.
 
 `NbfxTabPane.addFileDropHandlers` installs event filters for non-slide panes. The sliding panel has no
 pane drop handlers because a dropped tab/file would be lost when the panel hides.
@@ -431,17 +449,10 @@ There is no `OVERLAY`, `WINDOW`, or `GLOBAL` target in this shell-produced list.
 Content ids are derived as follows:
 
 - View tabs: `ContentId.of("nbfx:view." + viewId)` directly from the tab's view id.
-- Editor tabs: look up `org.netbeans.api.nbfx.content.ContentManager` in `Lookup.getDefault()`, scan
-  its open content for an `EditorContent` wrapping the same document, and use that adapter's id.
-
-**Standard-shell editor CONTENT gap:** `ShellApplication` publishes its per-shell generic
-`ContentManager` only in the shell lookup, not in global lookup. The global service normally used for
-legacy file opening is the different `org.netbeans.api.nbfx.editor.ContentManager`
-(`ContentManagerService`); it does not satisfy the fully qualified generic lookup above. Consequently,
-standard editor tabs normally resolve no editor content id and contribute only GROUP/AREA targets,
-not CONTENT. View tabs can still contribute CONTENT without a manager lookup. A product that publishes
-the same generic manager globally can enable editor CONTENT targets, but that introduces global,
-cross-shell ownership and is not the standard composition.
+- Editor tabs: `new EditorContent(document).id()` directly from the stable per-document adapter.
+  `NbfxTabPane.contentIdForTab` does **not** resolve the generic `ContentManager` through global
+  lookup, so standard editor tabs contribute CONTENT targets even though the per-shell manager is not
+  globally published.
 
 The view path does not use `ViewContent`'s sanitization helper. A view id containing characters that
 are invalid in a content id can make `ContentId.of` throw while constructing targets.
@@ -566,9 +577,9 @@ provides:
 | Accepted GROUP/AREA handler or legacy file | `:drop-target` on the pane, no placeholder |
 | Exit/drag done/drop | Hides line/header class and removes placeholder |
 
-CONTENT highlighting is available for view headers and for editor headers only when the generic
-manager is globally published as described in the target-order gap above; standard editor headers
-normally use the whole-pane GROUP/AREA highlight.
+CONTENT highlighting is available for both view and editor tab headers. `TabDropIndicator.tabAt`
+accepts normal JavaFX editor headers, and `contentIdForTab` resolves editor content without a global
+manager lookup.
 
 The placeholder uses a scaled transparent snapshot of the dragged tab label when available. Header
 lookup is based on JavaFX skin style classes (`tab`, `tab-container`, `headers-region`) and excludes
@@ -611,11 +622,15 @@ Cleanup: remove key/mouse filters and focus listener, hide drop line/frame, clea
 Candidates include joining each other pane, splitting beside eligible panes, and docking along the
 four area edges when more than one leaf exists. Moving a single-tab pane avoids a meaningless
 self-split. Moving a detached group either joins its tabs into another pane or creates a new main-area
-pane and closes the detached window.
+pane and closes the detached window. Confirming a move prefers the manager path
+(`move`/`dock`/`moveGroupForGesture`/`movePaneForGesture`), so policy and undo apply; only a missing
+manager/content identity uses the direct `moveTab`/`dock` fallback.
 
 [`TabMoverTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java)
 covers Escape cancellation and explicit `cancelActive()`, including the invariant that the tab stays
-in its original pane. It does **not** assert window-focus-loss cancellation or listener cleanup.
+in its original pane. It does **not** assert window-focus-loss cancellation or listener cleanup. The
+manager-path undo for pointer join/split/detach is covered by
+[`TabDropUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java).
 
 ## 20.10 Copyable handler example
 
@@ -626,7 +641,7 @@ schema and preserves the accepted decision.
 package example.drop;
 
 import java.io.File;
-import java.util.List;
+import java.util.Collection;
 import java.util.Set;
 import javafx.scene.control.Label;
 import org.netbeans.api.nbfx.content.*;
@@ -650,7 +665,7 @@ public final class ImportDropHandler implements DropHandler {
 
     @Override public DropDecision evaluate(DropRequest request) {
         if (request.source().kind() == TransferKind.FILES) {
-            List<File> files = request.source().data().lookupAll(File.class);
+            Collection<File> files = request.source().data().lookupAll(File.class);
             if (files.isEmpty()) {
                 return DropDecision.reject("example.drop.noFiles",
                         DockPlacement.INTO_GROUP);
@@ -722,7 +737,10 @@ product recipe.
   [`FileDragAndDrop`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FileDragAndDrop.java)
 - [`TabDropIndicator`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabDropIndicator.java),
   [`TabDragOverlays`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabDragOverlays.java),
-  [`TabMover`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabMover.java)
+  [`TabMover`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabMover.java),
+  [`TabContextMenu`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabContextMenu.java),
+  [`DefaultWindowManager`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java)
+  (policy gate, `attach`/`move`/`dock` undo edits and gesture entry points)
 - [`DropAccessibility`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DropAccessibility.java)
 
 ### Tests
@@ -740,6 +758,9 @@ product recipe.
   so it does not prove silence for a realistic labeled tab drag.
 - [`TabMoverTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java)
   covers Escape and explicit cancellation, not window focus loss.
+- [`TabDropUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java)
+  covers pointer join/split/detach manager paths and undo/redo, context-menu group/float edits, policy
+  rejection without fallback, and selection restoration.
 
 `ExternalDropRoutingTest` does not exercise a real `Dragboard`, `ExternalDrop.from`, private
 `application/x-nbfx-files` parsing, handler `perform`, the legacy fallback, highlighting, accessible
@@ -755,10 +776,13 @@ rejection reasons, and keyboard/command equivalents for every operation.
 
 The baseline has the neutral contracts, a testable drag adapter, deterministic handler routing, pane
 integration, file fallback, visual feedback, announcements, and a keyboard move UI with focus-loss
-cancellation. Adapter tests do not cover real dragboard/private-format parsing or end-to-end behavior,
-and a labeled internal tab drag can still reach TEXT handlers. The baseline does not unify internal
-tab drags with `DockPolicy`, integrate the full target chain, or implement complete node, Escape,
-keyboard-drop, localization, or accessibility semantics. The shell-local generic manager also leaves
-standard editor headers without CONTENT targets unless a product publishes that manager globally.
+cancellation. Internal pointer join/split/edge/float gestures now use the policy-aware manager and its
+undo edits when content/group identity is stable, with a direct `Tab`/`DockArea` fallback for
+manager-less hosts; the external `DropRouter` pipeline is deliberately unchanged. Adapter tests do
+not cover real dragboard/private-format parsing or end-to-end behavior, and a labeled internal tab
+drag can still reach TEXT handlers. The baseline still does not integrate the full target
+content/overlay/group/area/global chain, or implement complete node, Escape, keyboard-drop,
+localization, or accessibility semantics. Standard editor tabs do contribute CONTENT targets through
+their direct `EditorContent` identity.
 
 Next: [21. Threading, focus, and accessibility](21-threading-focus-and-accessibility.md).

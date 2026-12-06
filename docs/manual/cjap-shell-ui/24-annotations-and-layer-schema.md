@@ -20,7 +20,7 @@
 -->
 # 24. Annotations and layer schema
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 This chapter describes what processors generate and what runtime readers actually accept. It does not substitute the target reference's intended schema for the baseline implementation.
 
 ## 24.1 Complete `NbFx` path inventory
@@ -55,7 +55,7 @@ Additional paths not represented by `LayerPaths` constants:
 - `NbFx/UIReady` — named-service lookup used by `@OnUiReady`; generated under `META-INF/namedservices/NbFx/UIReady`, not the configuration filesystem.
 - `dummy/layout-bundle-validation` — a validation-only `LayerBuilder.File` used by `LayoutRegistrationProcessor`; it is never written.
 
-There is no baseline `NbFx/Overlays`, `NbFx/DockPolicies`, or target `api.docking` registration path.
+There is no baseline `NbFx/Overlays`, `NbFx/DockPolicies`, or target `api.docking` registration path. Window session state, custom-window restoration, and pane capabilities add **no new `NbFx` path**: session data lives in preferences, custom content is provided through `Lookup`, and capabilities are an optional attribute of the existing `NbFx/WindowPanes` data files.
 
 ## 24.2 Common layer rules
 
@@ -422,6 +422,34 @@ Unknown attributes/elements, duplicate ids/references/keys, unexpected text, and
 - Include cycles and nesting beyond 64 are rejected.
 - DTDs, external entities, external DTD/schema, XInclude, and external stylesheets are disabled.
 
+### Standalone `layout-node` snapshots (`api.layout 1.1`)
+
+`LayoutXml.readNode`/`writeNode` use a separate, self-contained document form for a `LayoutNode` tree. This is **not** a `NbFx` registration format and does not resolve areas or groups.
+
+```xml
+<layout-node version="1">
+  <split orientation="HORIZONTAL" dividers="0.4">
+    <group ref="unknown:group"/>
+    <slot id="product:outline" area="product:side" side="TOP"/>
+  </split>
+</layout-node>
+```
+
+| Rule | Behavior |
+|---|---|
+| Root | Exactly one child element; must be `group` or `split`; `slot` root rejected |
+| Version | Only `1`; any other value rejected |
+| Attributes/children | Same grammar as the layout tree; unknown elements/attributes, unexpected text, nested leaves rejected |
+| References | Unknown namespaced group/slot/area ids are preserved, not resolved |
+| Duplicates | Duplicate group refs or slot ids rejected |
+| Depth | Maximum 256 |
+| Node count | Maximum 10,000 |
+| Size | Maximum 1,000,000 bytes for input and for written output |
+| XML safety | DTD/external entities/XInclude disabled; malformed XML is `IOException` |
+| Diagnostics | Model/grammar failures are `IllegalArgumentException` starting with the XPath-like path |
+
+`writeNode` also rejects an oversized serialization after rendering. The writer does not need a full `LayoutSpec`, so products can persist a standalone tree snapshot without inventing group/area declarations.
+
 ### Errors
 
 - Malformed XML/parser configuration/include I/O: `IOException`.
@@ -617,7 +645,7 @@ Declared default ids override `ViewArea.defaults()`. Areas sort by location ordi
 
 ### `NbFx/WindowPanes/<id>`
 
-`@PaneRegistration` requires `id` and `displayName`; `kind=VIEW`, `area=""`, `keepWhenEmpty=false`, `position=MAX`.
+`@PaneRegistration` requires `id` and `displayName`; `kind=VIEW`, `area=""`, `keepWhenEmpty=false`, `position=MAX`. The annotation has **no** `capabilities` member; the processor cannot generate that attribute.
 
 Runtime attributes:
 
@@ -629,8 +657,13 @@ Runtime attributes:
 | `area` | `""` | Non-string falls back empty |
 | `keepWhenEmpty` | `false` | Non-Boolean falls back false |
 | `position` | `Integer.MAX_VALUE` | Non-integer falls back |
+| `capabilities` | empty = role/kind defaults | Non-string/blank = defaults; unknown enum tokens are logged and ignored; if every token is unknown the result is an empty set and the defaults apply |
 
-Only data files are read. Results sort by position then id. The default view role is the first `VIEW` pane, never the editor pane, falling back to `NAVIGATOR`.
+`capabilities` grammar (hand-authored only): comma and/or whitespace separated, case-insensitive `ViewAreaCapability` names (`MINIMIZABLE`, `MAXIMIZABLE`, `DETACHABLE`, `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `SPLITTABLE`, `COLLAPSIBLE`, `ACCEPTS_DROPS`, `ACCEPTS_FILES`, `SCROLLABLE`). Duplicates are deduplicated into a set. A declared non-empty set replaces the neutral defaults; an empty or fully unknown set keeps them.
+
+Neutral defaults: `MAIN`/editor panes maximize but do not minimize; docked `VIEW` panes also minimize; `DETACHED` panes can close/move/reorder/accept drops but do not maximize or minimize; `SLIDE` panes are close-only. A declared non-empty set is authoritative and replaces those defaults, so it can add or remove operations relative to the role/kind default.
+
+Only direct data files are read. Results sort by position then id. The default view role is the first `VIEW` pane, never the editor pane, falling back to `NAVIGATOR`. See `PaneCapabilities` and `WindowPaneRegistry` in the implementation.
 
 ### `NbFx/WindowLayouts/<id>`
 
@@ -690,7 +723,7 @@ public final class LegacyComposition {}
 </folder>
 ```
 
-Sources: [`ViewRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/modules/nbfx/api/views/processors/ViewRegistrationProcessor.java), [`ViewRegistry.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewRegistry.java), [`ViewAreaRegistry.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewAreaRegistry.java), [`PaneRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/modules/nbfx/api/views/processors/PaneRegistrationProcessor.java), [`WindowPaneRegistry.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneRegistry.java), [`WindowLayoutRegistry.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/WindowLayoutRegistry.java), [`DockTrees.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DockTrees.java).
+Sources: [`ViewRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/modules/nbfx/api/views/processors/ViewRegistrationProcessor.java), [`ViewRegistry.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewRegistry.java), [`ViewAreaRegistry.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewAreaRegistry.java), [`PaneRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/modules/nbfx/api/views/processors/PaneRegistrationProcessor.java), [`WindowPaneRegistry.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneRegistry.java), [`PaneCapabilities.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilities.java), [`WindowLayoutRegistry.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/WindowLayoutRegistry.java), [`DockTrees.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DockTrees.java).
 
 ## 24.10 Status schema
 
@@ -761,8 +794,8 @@ Generated attributes: `instanceClass`, `position`, `targetKind`, `targetId`, com
 
 ### Runtime behavior and limitations
 
-- `DropRouter.discover()` loads global `DropHandler` services and layer instances, deduplicating by object identity/equality in a `LinkedHashSet`.
-- Layer `position` affects instance order through `LayerInstances`.
+- `DropRouter.discover()` does not use `LayerInstances`. It adds global `Lookup.getDefault().lookupAll(DropHandler.class)` first, then `Lookups.forPath("NbFx/DropHandlers").lookupAll(DropHandler.class)`, deduplicating by object identity/equality in a `LinkedHashSet`.
+- `DropRouter` does **not** explicitly sort handlers by the `position` attribute. Order follows the global lookup and then the folder/lookup iteration order; `position` still participates in generated layer structure but is not interpreted by this reader.
 - The router does **not** validate `targetKind`, `targetId`, or `sources` attributes against `DropHandler.target()`/`sourceKinds()`. The handler methods are authoritative.
 - A processor-declared global fallback is not possible through this annotation because `targetId` must be nonblank; programmatic handlers can return `DropTarget.global()` with an empty id.
 - Null handler decisions are ignored by the router. If no handler accepts, it returns the first matching rejection when one exists; `drop.no-handler` is used only when no matching rejection was recorded.
@@ -859,7 +892,8 @@ The pure `Layouts` catalogs and the legacy `WindowLayouts` composition coexist i
 | Annotation processing | Invalid ids, duplicates, wrong contribution/action/drop types, missing constructors, invalid layout XML/bundle keys, unsafe file ids fail compilation with `LayerGenerationException`. |
 | Region/profile/contribution/action reference discovery | Malformed entry is logged and skipped; other entries continue. |
 | Layout registry | Malformed layout/area/group is logged and skipped; other catalog entries continue. |
-| Legacy view/pane/layout discovery | Usually logs and skips or falls back to the documented default; behavior varies by reader as tabled above. |
+| Legacy view/pane/layout discovery | Usually logs and skips or falls back to the documented default; behavior varies by reader as tabled above. Unknown pane capabilities are logged individually and ignored. |
+| Standalone layout-node snapshot | Malformed XML is `IOException`; version/root/duplicate/limits/model failures are `IllegalArgumentException`; nothing is registered. |
 | Layer instantiation | Broken class/constructor logs once and yields no instance. |
 | Region mount | Renderer/contribution/action failures are isolated per entry and logged; structural DOCK/root/thread errors abort the mount. |
 

@@ -20,7 +20,7 @@
 -->
 # 26. Testing, build, and conformance
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 This chapter inventories the tests and build targets that exist in the checkout. No fresh test pass counts are claimed; the documentation work did not execute the Ant build.
 
 ## 26.1 Headless JavaFX support
@@ -110,7 +110,7 @@ Source: [`AppShellConformanceTest.java`](../../../nbfx-platform/nbfx.platform.sh
 | `actionRegistryWorksWithoutIdeModules` | A programmatically registered `RunnableCommand` resolves and runs without IDE modules |
 | `propertySheetOutputProgressAndWizardsWork` | Properties provider contract works; Properties view is registered; output console and wizard registry/displayer exist. The body does not contain a separate progress-behavior assertion despite the method name. |
 
-`@After` hides all windows. The fixture is stronger than a normal module test because it asserts a classpath boundary, but it is not a full CJAP target conformance suite: it does not exercise `LayoutSpec` runtime construction, `SessionState`, `WindowClosePolicy`, `DockPolicySpec` production wiring, `WindowActivation`, external-drop payload extraction, `TabMover` focus-loss cancellation, `FocusController`, `OverlayHost`, arbitrary content docking, or per-window profile frames.
+`@After` hides all windows. The fixture is stronger than a normal module test because it asserts a classpath boundary, but it is not a full CJAP target conformance suite: it does not exercise `LayoutSpec` runtime construction, `WindowStateStore`, per-window frame composition, owner-window close propagation, `DockPolicySpec` production wiring, external-drop payload extraction, real `TabMover` focus-loss delivery, `OverlayHost`, or arbitrary content docking. `SessionState`, `WindowClosePolicy`, custom/detached restore, undo/redo, pane capabilities, and the internal `FocusController` now have dedicated unit coverage in the platform modules.
 
 Related guard: [`PlatformDeliveryGuard.java`](../../../nbfx-tests/tools/PlatformDeliveryGuard.java) rejects `nbfx-ide`/`nbfx-java` cluster selections and jar-name prefixes in the platform cluster and requires the shell jar. It is a configuration/packaging check, not a recursive class dependency analysis.
 
@@ -131,12 +131,14 @@ flowchart LR
       VR[Legacy view/pane/layout processors]
     end
     subgraph Runtime
-      WS[WindowSystem / state merge]
-      DK[DockArea / floating / redock]
+      WS[WindowSystem / session schema 2]
+      DK[DockArea / floating / redock / undo]
       WM[WindowManager / decisions]
-      SH[Shell frame / region host]
+      SH[Shell frame / region host / chrome profiles]
       CM[ContentManager / drop routing]
-      AC[Actions / menus / toolbars]
+      AC[Actions / menus / toolbars / command enablement]
+      FC[Focus / ActiveWindowContext]
+      PC[Pane capabilities]
       TH[Theme / status]
     end
     subgraph Delivery
@@ -158,6 +160,8 @@ flowchart LR
     SH --> CF
     CM --> WM
     AC --> SH
+    FC --> AC
+    PC --> AC
     TH --> CF
     WM --> CF
     WS --> IDE
@@ -165,7 +169,7 @@ flowchart LR
     G --> CF
 ```
 
-Target-only or still-unwired behaviors have no complete baseline test node: `ShellRuntime`, target `api.docking`/`api.theme`, live `LayoutSpec` adoption, `SessionState`/`WindowStateStore`, per-window chrome frames, owner-window close propagation, complete close-policy veto/persistence, production `DockPolicySpec` resolver/pointer integration, `FocusController`, and `OverlayHost`. `WindowClosePolicy` itself now has unit coverage.
+Target-only or still-unwired behaviors have no complete baseline test node: `ShellRuntime`, target `api.docking`/`api.theme`, live `LayoutSpec` adoption, the `WindowStateStore` name/ownership split, complete per-window frame/profile composition, owner-window close propagation, full close-policy veto semantics, production `DockPolicySpec` resolver/pointer integration, a public focus model, and `OverlayHost`. `SessionState`/schema 2 round-trip, custom/detached restore, undo/redo, pane capabilities, and the internal `FocusController` now have baseline unit coverage; `WindowClosePolicy` itself also has unit coverage.
 
 ## 26.5 Real unit tests and what they prove
 
@@ -196,7 +200,7 @@ Paths below are under each module's `test/unit/src`. Support classes such as `Sh
 |---|---|
 | [`LayoutIdTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutIdTest.java) | Built-in short forms, namespaced id round trips, malformed rejection |
 | [`LayoutSpecTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutSpecTest.java) | Zero-content layout, nested splits, references, duplicate identities, defensive copies, divider endpoints/range/order, normalization/idempotence |
-| [`LayoutXmlTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutXmlTest.java) | Deterministic round trips, inheritance, includes/ownership/depth/cycles, grammar/path diagnostics, unsafe XML/version rejection |
+| [`LayoutXmlTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutXmlTest.java) | Deterministic round trips, inheritance, includes/ownership/depth/cycles, grammar/path diagnostics, unsafe XML/version rejection; standalone `readNode`/`writeNode` round trip, unknown namespaced ids, slot-root/duplicate/version rejection, deep-node support, and depth/count/byte limits |
 | [`LayoutRegistryTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutRegistryTest.java) | Valid catalog reads, malformed skips, unknown-area group skips |
 | [`LayoutRegistrationProcessorTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutRegistrationProcessorTest.java) | Self-contained resource, repeatable container, XML/id/bundle/duplicate/UTF-8/file-id validation |
 | [`ViewAreaRegistrationProcessorTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/ViewAreaRegistrationProcessorTest.java) | Area metadata equality, bundle checks, defaults/canonicalization/repeatability, invalid weight/id/duplicates |
@@ -224,7 +228,7 @@ Paths below are under each module's `test/unit/src`. Support classes such as `Sh
 
 | Test file | Proven behavior |
 |---|---|
-| [`FxWindowSystemTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java) | Layer defaults, persisted override, stale/never pruning, geometry, save/reload, profile id, corrupt partial fallback, reset, phase guards, listener notification/discovery |
+| [`FxWindowSystemTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java) | Layer defaults, persisted override, stale/never pruning, geometry, save/reload, profile id, corrupt partial fallback, reset, phase guards, listener notification/discovery; schema 2 session round trip and safe options, legacy migration, incomplete/corrupt session fallback, unsupported future schema preservation, missing-active fallback, unreported/closed detached-window reconciliation, and main-only reset |
 | [`DockAreaTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockAreaTest.java) | Minimize/restore anchors, empty-pane lifecycle, keep-when-empty, tree application, maximize set-aside, main-row semantics, detach/redock validation |
 | [`DockTreesTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockTreesTest.java) | Derived/explicit dividers, flexible remainder, equal shares |
 | [`WindowLayoutRegistryTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/WindowLayoutRegistryTest.java) | Declared legacy tree read and empty-divider weight derivation |
@@ -234,8 +238,14 @@ Paths below are under each module's `test/unit/src`. Support classes such as `Sh
 
 | Test file | Proven behavior |
 |---|---|
-| [`WindowManagerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) | Group/content operations, unique group ids, close lifecycle, policy rejection, into/before/after/split/edge/FLOAT, float/redock, hide/show/close, window enumeration, native floating close with `HIDE` and `REDOCK` |
-| [`CustomWindowTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java) | Custom create/enumerate/close, `HIDE` close remaining managed, custom `REDOCK` rejection, remembered bounds across managers |
+| [`WindowManagerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) | Group/content operations, move selection preservation, unique group ids, close lifecycle, policy rejection, into/before/after/split/edge/FLOAT, float/redock, hide/show/close, window enumeration, native floating close with `HIDE` and `REDOCK`, hidden redock/fallback without revealing MAIN, failed hidden redock keeping content live, and group redock preserving the original split anchor |
+| [`CustomWindowTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java) | Custom create/enumerate/close, `HIDE` close remaining managed, custom `REDOCK` rejection, remembered bounds across managers, provider-based automatic restore of content/safe options, failed content saves preserving the last good payload, failed provider content closing/descriptor retention, missing/ambiguous-provider containment, invalid persisted `REDOCK` falling back to provider policy, and product-created windows winning over restore |
+| [`DockUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java) | Move/attach/split undo-redo, history invalidation by new edits/close/non-recordable relocation, group move as one gesture, root-only and minimized/floating group restore, root-only veto when other minimized content exists, float/split/edge/redock undo, pane-relocation and policy-refined undo, and rejected redo not restoring history |
+| [`TabDropUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java) | Pointer join/split/detach/group-float and context new-group/collapse actions record manager edits; policy refinement and stable content identity; no edit for a same-pane no-op drop |
+| [`TabMoverUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverUndoTest.java) | Confirmed keyboard content move and keyboard pane-join each record one undo edit |
+| [`FocusControllerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/FocusControllerTest.java) | Starts on MAIN, follows focused window, clears the group before switching window, falls back to MAIN only when the active window disappears, publishes active window/group, and clears/follows groups |
+| [`PaneCapabilitiesTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilitiesTest.java) | Neutral MAIN/editor, docked-view, detached, slide, and null-pane defaults; declared capabilities override defaults; empty declared set keeps defaults |
+| [`SlidingRestoreTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SlidingRestoreTest.java) | Restore-all clears minimized availability; removing the focused docked pane publishes a fallback; maximize-only minimized panes do not enable restore-all |
 | [`TabMoverTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java) | Escape and explicit `cancelActive()` end keyboard move mode without changing the tab's pane |
 | [`WindowActivationTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowActivationTest.java) | `WindowActivation.show` shows the stage and calls `toFront()`; it does not assert `requestFocus()` |
 | [`ExternalDropRoutingTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ExternalDropRoutingTest.java) | Neutral `ExternalDrop` records route FILES/URIS/TEXT/NODES, preserve source priority/rejection, and ignore tab drags/navigator-owned targets |
@@ -257,16 +267,21 @@ Paths below are under each module's `test/unit/src`. Support classes such as `Sh
 | [`WindowPaneRegistryTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneRegistryTest.java) | Product/platform pane discovery, reserved-role and editor-pane restrictions |
 | [`WindowPaneProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneProviderTest.java) | Wrong-role rejection, host factory context, priority selection |
 | [`CustomPaneRegistrationTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomPaneRegistrationTest.java) | Generated custom pane/area layer registration |
-| [`SessionRestorerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java) | Restored view tabs move to default view pane |
+| [`SessionRestorerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java) | Restored view tabs move to the default view pane; effective floating options captured, hidden windows adopted/recaptured/redocked, hidden last-tab close releases resources, neutral visibility without a manager, persisted options applied before content hints, unknown profile fallback, undecorated chrome, pre-show profile resolution, one-window redock anchors, focus fallback, unique restored identities, saved identity reservation before dock shaping, redocked/floated capture, and session overrides for geometry/options |
+| [`ShellIdentityReservationTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellIdentityReservationTest.java) | A saved detached `DockGroupId` is reserved before product `prepare()` can allocate a pane |
+| [`ShellSessionSnapshotTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellSessionSnapshotTest.java) | Session snapshot includes all live windows and keeps active, synthesizes missing MAIN, filters reserved/duplicate/non-canonical entries, captures safe options, and falls back to MAIN for a missing preferred active window |
+| [`CustomWindowStateTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java) | Custom session round trip/pruning, safe options + payload, bounded keys/chunked long payloads, layout round trip/generations, malformed/oversized layout/payload fallback, legacy descriptor compat, sidecar cleanup, session-over-sidecar options, missing/infinite/invalid `REDOCK` entries, and snapshot-read failure handling |
+| [`WindowChromeProfilesTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeProfilesTest.java) | Neutral/explicit profile resolution, content hint over product policy, unknown ids falling through, duplicate product/hint failure, and missing policy provider failure |
+| [`WindowChromeRuntimeTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java) | Float resolves profile once and keeps it through undo/redo; effective profile reaches detached bars; mixed-group creation profile persists across selection change; float group uses the selected content hint; custom windows use effective profile/decoration; profile failure precedes float mutation |
 | [`AppStateLayoutTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java) | Corrupt role handling, minimized/anchor/editor-kind round trips, pre-sliding compatibility, pruned-anchor remapping |
 | [`ShellMenuBarTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellMenuBarTest.java) | Dynamic sections, localized range updates/separators, submenus, profile/action-reference filtering, Configure Window separator |
 | [`ShellToolBarsTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellToolBarsTest.java) | Toolbar/item profile filters, drag handles, action-reference profiles, empty-bar skip |
-| [`ShellCommandsProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java) | Document-scoped close/close-others commands |
+| [`ShellCommandsProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java) | Document-scoped close/close-others commands; maximize/minimize/restore-minimized shortcuts and initial enablement; close/hide window enabled only for an active detached window; next/previous cycling wraps and needs two windows; open-window list starts at MAIN, is read-only, and drives command enablement |
 | [`ShellBrandingTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellBrandingTest.java) | Priority selection, empty appearance defaults, deterministic ties |
 | [`ShellIconProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellIconProviderTest.java) | Command icon precedence, provider fallback, null result |
 | [`ViewTabsTitleTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ViewTabsTitleTest.java) | View title display and live title following |
 | [`ViewManagerServiceTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ViewManagerServiceTest.java) | Open-view reporting/listener and kind filtering |
-| [`NbfxGlobalContextProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java) | Active view/editor/navigator precedence and selection retention |
+| [`NbfxGlobalContextProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java) | Active view/editor/navigator precedence and selection retention; global context carries active window/group; arbitrary `LookupComponent` content follows its lookup; empty lookup keeps the last selection |
 | [`DefaultWindowEnvironmentTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowEnvironmentTest.java) | Late contribution discovery and detached window scope |
 | [`WindowEnvironmentCapabilityTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowEnvironmentCapabilityTest.java) | Focused capability composition, tab-home precedence, detached bars context |
 | [`DropAccessibilityTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DropAccessibilityTest.java) | Accepted/rejected announcements and raw policy-key fallback |
@@ -308,7 +323,7 @@ Paths below are under each module's `test/unit/src`. Support classes such as `Sh
 | Test file | Proven behavior |
 |---|---|
 | [`AppChromeTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/AppChromeTest.java) | IDE main window uses generic chrome |
-| [`DetachedBarsTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/DetachedBarsTest.java) | Detached profile/toolbars and View-menu toolbar toggles |
+| [`DetachedBarsTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/DetachedBarsTest.java) | Detached profile/menu/toolbar narrowing, static action-reference profile filtering, drag-handle suppression, and View-menu toolbar toggles |
 | [`NavigatorPaneProviderTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/NavigatorPaneProviderTest.java) | First-run navigator provider tab attachment |
 | [`ProjectStateTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/ProjectStateTest.java) | Legacy single-project migration, shared tree state, recents/project/tree round trip |
 | [`IdeShellCommandResolverTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/IdeShellCommandResolverTest.java) | Scoped command caching/disposal and registry fallback |
@@ -347,14 +362,14 @@ The baseline tests do **not** establish the following target behaviors:
 - `ShellRuntime` per-application ownership or removal of process-wide registries/facades.
 - Public `api.docking`/`api.theme` module contracts.
 - Live dock construction from `LayoutSpec`, standalone area/group catalogs, or layout XML.
-- `SessionState`, `WindowStateStore`, one-time old-session migration with backup, or production `ContentStateStore` wiring.
-- Complete MAIN/FLOATING/CUSTOM per-window profile/frame/decoration restore.
-- `WindowClosePolicy` exists and has unit coverage, but owner-window close propagation, complete dirty-content veto behavior, close-policy persistence, and the target default floating `REDOCK` remain incomplete. The actual 11-argument/default policy is `CLOSE_CONTENT`.
-- Close-policy edge cases not proved by tests: native custom-window close/programmatic-close races, multi-tab `REDOCK` with mixed home targets, missing-home/main fallback behavior, and the silent no-destination path.
+- A public/renamed `WindowStateStore` owner separate from `ViewStateStore`, a one-time migration beyond the current schema-1 backup path, or production `ContentStateStore` wiring. `SessionState`/schema 2 itself round-trips and migrates the legacy main backup defensively.
+- Complete MAIN/FLOATING/CUSTOM per-window **frame** composition: floating/custom profile/decoration/option resolution and restore are covered, but each window does not yet build its own declarative frame/region host/theme attachment.
+- `WindowClosePolicy` exists and has unit coverage, including persisted safe close policy, but owner-window close propagation, complete dirty-content veto behavior, and the target default floating `REDOCK` remain incomplete. The actual 11-argument/default policy is `CLOSE_CONTENT`.
+- Close-policy edge cases not proved by tests: native custom-window close/programmatic-close races, multi-tab `REDOCK` with mixed home targets beyond the covered fallback/anchor cases, and every no-destination path.
 - `WindowActivation.show` calls `requestFocus()` in source, but `WindowActivationTest` proves only show/`toFront`; actual OS focus acquisition is not established. `TabMover` listens for window focus loss, but `TabMoverTest` proves only Escape/explicit cancellation, not real focus-loss delivery.
 - `ExternalDropRoutingTest` constructs neutral records directly. It does not prove `ExternalDrop.from(DragEvent)`, real `Dragboard` behavior, private `application/x-nbfx-files` precedence or returned-list immutability in `FileDragAndDrop.localFilesFrom`, whitespace-only TEXT, a tab drag carrying title TEXT, an earlier synthetic `drop.no-handler` masking a later real rejection, discovery order, or end-to-end JavaFX drag/drop.
 - Production `DockPolicySpec` resolver wiring and pointer-drag policy integration.
-- `FocusController` and three-fact focus/context restoration.
+- A **public** focus model or full three-fact (OS activation + logical selection + keyboard focus) restoration across every window/overlay transition. The internal `FocusController`, window/group observables, and fallback path are covered.
 - `OverlayHost`, anchored HUD lifecycle, pass-through/HUD/interactive input rules, or `ShellFrame.overlays()`.
 - Arbitrary `Content` docking independent of view/editor tab adapters.
 - Production target ordering and end-to-end drop routing, global fallback wiring, Escape cancel, or handler exception containment. Source priority is covered by `ExternalDropRoutingTest`, and target priority by `DropRouterTest`.

@@ -20,7 +20,7 @@
 -->
 # 11. Docking operations and pane behavior
 
-**Baseline:** `60143d8f59` (C4-3e).
+**Baseline:** `9146a8487d` (C3-5q).
 **Audience:** contributors changing split/move/close behavior or debugging pane lifecycle and slides.
 
 ## 11.1 Status at a glance
@@ -30,11 +30,13 @@
 | Programmatic split and edge placements | **Implemented** | `WindowManager.dock` relocates a qualifying pane or extracts one tab into a new pane. |
 | `DockArea` split/relocate/detach geometry | **Implemented** | Nested `SplitPane` tree, anchors, default shares, emptiness tracking, maximize, minimize, and redock primitives exist. |
 | Empty/permanent/main pane lifecycle | **Implemented** | Docked panes disappear when empty; eligible permanent panes hide; the main pane remains and may absorb an editor-like neighbor. |
-| Pointer and keyboard move/split | **Implemented** | Legacy drag zones and `TabMover` provide direct alternatives. |
-| Minimize/maximize/slides | **Implemented** | Sliding sides, tab loans, sticky/hover panels, anchors, and maximize set-aside behavior exist. |
-| Pointer/programmatic close parity | **Implemented** | `closeGroup` delegates to the context-menu lifecycle, including editor confirmation. |
-| Policy/capability enforcement on pointer moves | **Target only** | Pointer dragging bypasses `DockPolicy`; pure area capabilities do not constrain operations. |
-| Undo per gesture and target `FocusController` | **Target only** | No gesture transaction or separate focus controller exists. |
+| Minimize/maximize/slides | **Implemented** | Sliding sides, tab loans, sticky/hover panels, anchors, maximize set-aside behavior, and keyboard commands exist. |
+| Pane capability defaults and gating | **Implemented** | `PaneCapabilities` resolves declared `WindowPane` capabilities, otherwise role/kind defaults, and gates menu/command maximize, minimize, detach and the context-menu group-close item; direct close APIs and single-tab close items are not gated. |
+| Pointer and keyboard move/split | **Implemented** | Managed pointer drops and `TabMover` use `WindowManager` policy/undo paths when a content identity is available; direct legacy paths remain as fallback. |
+| Pointer/programmatic close parity | **Implemented** | `closeGroup` delegates to the context-menu lifecycle, including editor confirmation, but the programmatic entry point does not re-check `CLOSABLE`. |
+| Policy/capability enforcement on pointer moves | **Partial** | Capabilities gate the UI and managed pointer drops run policy; the no-manager/no-`ContentId` fallback still bypasses `DockPolicy`. |
+| Undo per gesture | **Implemented** | Move, attach, dock/split/edge, group move, float/group float, redock, context group actions, and managed pointer/keyboard gestures record one edit. |
+| Focus controller and active-window context | **Implemented** | `FocusController`, `ActiveWindowContext`, active-group publication, focus fallback, and keyboard window cycling exist. |
 
 Request acceptance is covered in [chapter 10](10-docking-requests-and-policies.md). This chapter starts after a placement has been accepted.
 
@@ -195,9 +197,34 @@ Sources: [`TabContextMenu.java`](../../../nbfx-platform/nbfx.platform.shell/src/
 
 Tab-removal listeners defer “unregister if closed” work so a tab moved between panes in one pulse is not mistaken for a closed tab. Once no tracked pane holds it, editor split clones are disposed, view/editor lifecycle is notified, and editor context unregister is used as fallback.
 
-### 11.6.3 Closing is not detaching
+### 11.6.4 Pane capabilities and context actions
 
-Move, split, float, and redock preserve content ownership. Close operations enter the content lifecycle. A window/group close must not be implemented by merely removing tabs if editor confirmation and view/editor disposal are expected.
+`PaneCapabilities.of(pane)` is the single capability gate for pane operations. It prefers a nonempty declared capability set from the matching `WindowPane` registration, otherwise applies neutral role/kind defaults:
+
+| Pane role/kind | Default capabilities |
+|---|---|
+| `MAIN` or any `EDITOR` pane | `MAXIMIZABLE`, `SPLITTABLE`, `DETACHABLE`, `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS` (no `MINIMIZABLE`) |
+| Docked `VIEW` pane | `MINIMIZABLE`, `MAXIMIZABLE`, `DETACHABLE`, `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS` |
+| `DETACHED` pane | `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS` |
+| `SLIDE` pane | `CLOSABLE` |
+
+An empty declared set keeps the defaults; a declared nonempty set replaces them entirely. Null panes have no capabilities.
+
+The same gate drives the UI and the capability-aware direct operations:
+
+- menu/keyboard maximize and restore request `MAXIMIZABLE` (direct `SlidingArea`/`DockArea` calls do not re-check it);
+- minimize group needs `MINIMIZABLE` plus the existing not-main/in-area rule;
+- Float needs `DETACHABLE`, and Float Group also excludes `MAIN`;
+- context-menu **Close Group** needs `CLOSABLE`; `WindowManager.closeGroup` does not re-check it, and single-tab close menu items/actions do not consult `CLOSABLE` at all;
+- pointer detach checks `DETACHABLE` before entering the float path;
+- `MOVABLE`, `REORDERABLE`, and `ACCEPTS_DROPS` are advertised in defaults but are not separately enforced by the tab-drop handlers in this baseline.
+
+Context actions are policy-aware where a manager path exists:
+
+- **New Document Tab Group** builds a `SPLIT_RIGHT` `DockRequest` and calls `WindowManager.dock`; a policy rejection performs no direct fallback and does not split.
+- **Collapse Group** preflights every tab with `canDock(INTO_GROUP)`. If any decision rejects or refines away from `INTO_GROUP`/`TAB_STRIP`, the gesture is abandoned without mutation. Otherwise one `moveGroup` call moves the whole group and records one undo edit.
+- Float/Float Group use the manager gesture path when available, so source state and floating window creation are undoable; the context-menu fallback only runs for manager-less/legacy panes.
+- `WindowManager.closeGroup` clears the undo/redo history because content closes do not have a reversible tab-level inverse. The tab context menu's **Close Group** action calls `TabContextMenu.closeGroup` directly and therefore does **not** clear history.
 
 ## 11.7 Minimize and sliding sides
 
@@ -209,9 +236,11 @@ Source: [`SlidingArea.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/
 
 - pane is currently in the dock area;
 - pane is not the main pane;
-- pane kind is `VIEW`.
+- `PaneCapabilities.supports(pane, MINIMIZABLE)` is true.
 
-Minimizing an editor pane is therefore not the normal operation; editor panes use maximize. `DockArea.minimize` itself throws for the main pane, the sole pane, or a pane set aside by maximize.
+With neutral defaults that means a docked view pane, not the editor/main pane; a declared pane capability set can change that. Minimizing an editor pane is not the normal operation; editor panes use maximize. `DockArea.minimize` itself throws for the main pane, the sole pane, or a pane set aside by maximize.
+
+`SlidingArea.minimizedAvailable()` tracks whether at least one **user-minimized** group exists. Panes minimized only to make room for a maximized pane are excluded, so Restore Minimized does not become enabled for maximize-suppressed groups.
 
 ### 11.7.2 Minimize a group
 
@@ -289,6 +318,30 @@ The normal interactive `SlidingArea.minimize(TabPane)` and multi-tab `minimize(T
 
 Thus “minimize leaves maximize alone” is true of the lower-level `DockArea` primitive, not of the normal sliding-side UI path.
 
+### 11.8.4 Keyboard commands, focus, and minimized restore
+
+`ShellCommandsProvider` publishes the pane/window keyboard commands. Pane commands act on `NbfxTabPane.focusedPane()`/`FocusState.FOCUSED_PANE`; window commands act through `ActiveWindowContext`.
+
+| Command id | Label | Shortcut | Enabled when |
+|---|---|---|---|
+| `ActionIds.MAXIMIZE_PANE` | Maximize Pane | Shortcut+Shift+M | focused pane supports `MAXIMIZABLE` |
+| `ActionIds.MINIMIZE_PANE` | Minimize Group | Shortcut+Shift+Minus | focused pane supports `MINIMIZABLE` |
+| `ActionIds.RESTORE_MINIMIZED` | Restore Minimized Groups | Shortcut+Shift+U | `SlidingArea.minimizedAvailable()` |
+| `ActionIds.HIDE_WINDOW` | Hide Window | Shortcut+Shift+H | active window is not `MAIN` |
+| `ActionIds.CLOSE_WINDOW` | Close Window | Shortcut+Shift+F4 | active window is not `MAIN` |
+| `ActionIds.NEXT_WINDOW` | Next Window | Shortcut+Alt+Period | at least two open windows |
+| `ActionIds.PREVIOUS_WINDOW` | Previous Window | Shortcut+Alt+Comma | at least two open windows |
+
+Maximize toggles the focused tab (`toggleMaximize`). Minimize calls the pane path, so it ends maximize first and returns focus to the main pane if the minimized pane held it. Restore Minimized restores every user-minimized group last-minimized first and does not focus those groups individually; however, if a layout is maximized it first calls `restoreMaximized()`, which **does** focus the maximized pane's selected tab. Individual `restore(pane)` also focuses the restored pane's selected tab.
+
+Focus fallback is centralized now:
+
+- `FocusController` tracks the active window and group and publishes them through `ActiveWindowContext`.
+- Removing a focused docked pane chooses a visible, content-bearing fallback (component pane, then last focused, then `MAIN`) and restores its selected content.
+- Closing a slid-in tab returns focus to the pane that held it before the slide panel took it; if that pane is gone or empty, focus goes to `MAIN`.
+- Moving content keeps it selected (`C3-5j`) and undo restores the source selection (`C3-5k`).
+- Window activation follows real stage focus; hiding/closing the active window falls back to `MAIN`, and switching windows clears the previous group before publishing the new window.
+
 ## 11.9 Pointer and keyboard operation paths
 
 ### 11.9.1 Pointer drag zones
@@ -302,12 +355,13 @@ Thus “minimize leaves maximize alone” is true of the lower-level `DockArea` 
 
 Where bands overlap, the proportionally deeper edge wins. Area-edge detection happens before pane-edge detection. Drop feedback is an overlay line/frame and does not move layout during hover.
 
-`NbfxTabPane.dock` then:
+`NbfxTabPane.applyTabDrop` then:
 
-- relocates any single-tab source currently in the area when a split/edge target is offered (the hover path suppresses a self-split target for a sole tab);
-- otherwise removes the tab, creates a split pane, and moves the tab into it.
+- for a join, calls `WindowManager.attach` when the dragged tab has a stable content id and a manager is installed; otherwise it removes/inserts the tab directly;
+- for a split/edge, builds a `DockRequest` and calls `WindowManager.dock` when the source pane, target and content id are all manager-compatible; otherwise it relocates any single-tab source currently in the area, or removes the tab, creates a split pane, and moves the tab into it;
+- treats a rejected managed request as a failed drop, with no direct fallback mutation.
 
-Pointer drags on a detached pane offer tab joining rather than main-area split geometry. Internal pointer dragging does not consult `DockPolicy`.
+Pointer drags on a detached pane offer tab joining rather than main-area split geometry. Detaching a tab checks `DETACHABLE` and uses the manager float gesture when possible. Managed internal drops consult `DockPolicy` and record undo; the legacy fallback does not.
 
 ### 11.9.2 Keyboard move
 
@@ -319,8 +373,29 @@ Pointer drags on a detached pane offer tab joining rather than main-area split g
 - Ending removes the scene key/mouse filters and window-focus listener, clears the stored window, hides the drop line/frame, and clears the static active mover.
 - A single-tab source excludes splitting beside itself; group moves require a nonempty pane.
 - Moving a detached group into the area extracts its tabs into a new pane and lets the detached window close when empty.
+- When the moved tab has a stable content id and a manager is installed, the mover calls `WindowManager.move`/`moveGroup`/`dock`, so the policy runs and one undo edit is recorded. Group joins use `moveGroupForGesture` and are one edit for all tabs. Only the manager-less/no-content-id case uses the direct `DockArea` fallback.
 
-This is a direct `DockArea` path, not a `DockRequest`/policy path. `TabMoverTest` covers Escape and explicit cancel only; focus-loss cancellation is implemented but not directly tested there.
+`TabMoverTest` covers Escape and explicit cancel; `TabMoverUndoTest` covers the managed move and group-join undo edits. Focus-loss cancellation is implemented but not directly tested there.
+
+### 11.9.3 Undo and history behavior
+
+Docking edits are recorded only after the operation succeeds:
+
+```mermaid
+flowchart TD
+    A[gesture starts] --> B[snapshot location/source state]
+    B --> C{operation succeeds?}
+    C -- no --> D[no edit; direct fallback may still have mutated legacy panes]
+    C -- yes --> E{inverse representable?}
+    E -- yes --> F[push one edit; clear redo]
+    E -- no --> G[clear undo and redo]
+    F --> H{later undo applicable?}
+    H -- no --> I[prune top edit]
+    H -- yes --> J[run inverse, restore selection, push redo]
+```
+
+The bounded stack (100 edits) records Move/Attach, dock placements, group moves, float/group float, explicit redock, split/edge redock, pane relocation, and context New Group/Collapse. New edits clear redo. `WindowManager.closeGroup`, window close/remove, custom-window creation/adoption/restoration, session restore, and in-place geometry relocations clear history; the context-menu Close Group path does not. A low-level exception after partial mutation still leaves the live layout changed; undo is not a transaction manager.
+
 
 ## 11.10 Examples
 
@@ -360,18 +435,27 @@ DockResult result = windows.dock(request);
 - Empty-pane cleanup is deferred to avoid reorder races and native drag crashes; detached windows emptied during a drag close only after drag teardown plus another FX pulse.
 - `WindowManager.dock` reports structural failures as reason keys. Direct `DockArea` calls throw `IllegalArgumentException` for invalid panes/targets.
 - `DockArea.detach` rejects main, sole, non-contained, and set-aside panes. `dockDetached` rejects main, already docked/minimized/set-aside panes, and targets outside the area.
+- Pane capabilities gate the context menu, keyboard commands, detach, close, minimize, and maximize. Declared capabilities replace, rather than add to, neutral defaults.
 - All scene mutations belong on the JavaFX Application Thread.
-- Focus after move/split is handled by selection/focus listeners; there is no target `FocusController` or guaranteed three-fact focus model.
+- Focus after move/split/close is handled by selection/focus listeners plus `FocusController`; `ActiveWindowContext` publishes the active window/group and open-window list. Native OS focus remains best effort.
+- Successful gesture undo is best effort and bounded; low-level exceptions and legacy direct paths are not transactional.
 
 ## 11.12 Tests and source map
 
 - [`DockAreaTest.java`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockAreaTest.java) — anchors, empty retention, permanent hiding, maximize, main absorption, detach/redock rejection.
-- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — split/edge and unique resulting groups.
-- [`NbfxTabPaneFloatTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPaneFloatTest.java) — detached pane identity/kind and close preservation.
-- [`AppStateLayoutTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java) — minimized side/size/anchor persistence.
-- [`TabMoverTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java) — Escape and explicit cancel leave the tab in its source pane; no direct focus-loss case.
-- [`TabContextMenu.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabContextMenu.java), [`SlidingArea.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/SlidingArea.java), [`TabMover.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabMover.java).
+- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — split/edge, unique resulting groups, redock anchor/fallback.
+- [`NbfxTabPaneFloatTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPaneFloatTest.java) — detached pane identity/kind, configuration before show, and close preservation.
+- [`AppStateLayoutTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java) — minimized side/size/anchor persistence, detached sidecars, and layout pruning.
+- [`PaneCapabilitiesTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilitiesTest.java) — role/kind defaults, declared overrides, empty-set fallback, detached/slide restrictions.
+- [`DockUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java) — one-edit moves/group moves, non-restorable rejection, root-only/minimized/floating restoration, policy-refined docks, and history invalidation.
+- [`TabDropUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java) — pointer join/split/detach and context group actions through the manager.
+- [`TabMoverUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverUndoTest.java) — keyboard move and group join undo.
+- [`TabMoverTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java) — Escape and explicit cancel leave the tab in its source pane.
+- [`SlidingRestoreTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SlidingRestoreTest.java) — restore-all availability, maximize-only exclusions, focused-pane fallback.
+- [`FocusControllerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/FocusControllerTest.java) — active window/group publication, switch clearing, fallback.
+- [`ShellCommandsProviderTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java) — pane command shortcuts/enablement, restore-minimized availability, window hide/close/cycling.
+- [`TabContextMenu.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabContextMenu.java), [`SlidingArea.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/SlidingArea.java), [`TabMover.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/TabMover.java), [`NbfxTabPane.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java).
 
 ## 11.13 Current versus target
 
-The target requires capabilities to govern allowed operations, internal drags to use docking policy, all gestures to have command equivalents and one-gesture undo, and focus to be restored by a dedicated controller. This baseline has robust geometry and legacy pointer/keyboard alternatives, but policy/capability enforcement and transactional undo are incomplete. Target presentation hosts and `EmptyAreaPolicy` behavior also do not replace the current tab-pane lifecycle yet.
+The target requires capabilities to govern every allowed operation, internal drags to use docking policy, all gestures to have command equivalents and one-gesture undo, and focus to be restored by a dedicated controller. This baseline now has capability-gated UI/operations, managed pointer/keyboard policy paths, gesture undo, and `FocusController`; remaining gaps are the no-manager/no-`ContentId` legacy fallbacks, fully transactional execution, and per-area capability/policy composition. Target presentation hosts and `EmptyAreaPolicy` behavior also do not replace the current tab-pane lifecycle yet.

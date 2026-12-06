@@ -20,13 +20,14 @@
 -->
 # 18 — Branding, theming, status, and overlays
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 
 | Area | Status |
 |---|---|
 | Legacy `ShellBranding`, deterministic selection, title/icons/styles/minimum geometry | **Legacy** |
 | Static `NbfxTheme`, bundled/user themes, OS mode and CSS token defaults | **Legacy** |
 | Registry-driven window status bar and transient status message | **Implemented** |
+| Minimal undecorated detached-window title/close/resize chrome and CSS | **Implemented**; not a full decoration/accessibility model |
 | Visual shell `OVERLAY` region and non-picking empty bounds | **Implemented**, but not the target HUD model |
 | `ProductStyle`/product icon metadata records | **Implemented** as immutable metadata; shell application is **Partial** |
 | `ThemeManager`, `ThemeTokens`, `ThemeScope`, `HostTheme`, product theme policy application | **Target only** |
@@ -279,6 +280,8 @@ The current main-scene stylesheet order is the concrete sequence shown above. Re
 limited to `ShellRegionSpec.style().styleClasses()` plus visibility/managed state. Although
 `AreaStyle` also carries `stylesheets` and `themeOverlays`, `ShellRegionHostImpl` does not apply those
 resource lists. Layout XML can preserve them, but that is not a live scoped styling pipeline.
+Undecorated detached stages use the shell stylesheet's `nbfx-detached-*` classes on top of the same
+theme/tab stylesheet application; that is per-window chrome CSS, not area/group `AreaStyle`.
 
 There is no public static `ThemeManager`, no `ThemeScope.createScope(Parent)`, no `HostTheme`, no
 accent-scheme API and no scoped stylesheet removal in this baseline. Static `NbfxTheme` remains
@@ -354,7 +357,29 @@ a fresh set of status element instances. Multiple declared STATUS regions each l
 the default frame's bottom slot can display only the last assigned one, so products should declare a
 single STATUS region.
 
-## 18.9 Transient status messages
+## 18.9 Undecorated detached-window chrome
+
+Floating stages that resolve to `WindowDecoration.UNDECORATED` get a minimal JavaFX chrome from
+[`DetachedWindowChrome`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DetachedWindowChrome.java)
+so the window remains movable and closable without native decorations:
+
+- a title bar shows the stage title and a close button whose action fires
+  `WINDOW_CLOSE_REQUEST`, so the window's `WindowClosePolicy` still decides between hide and close;
+- dragging the title bar/title moves the stage; a resizable stage adds narrow right and bottom resize
+  regions;
+- the close button has bundle-derived accessible text and tooltip; the title is exposed as the
+  visible label. The resize regions have no separately announced role, and there is no keyboard
+  resize/maximize path;
+- the chrome is installed once per stage and wraps the existing scene root rather than replacing the
+  product content.
+
+The shell stylesheet supplies `nbfx-detached-titlebar`, `nbfx-detached-title`,
+`nbfx-detached-resize-vertical` and `nbfx-detached-resize-horizontal` classes. This is deliberately
+minimal chrome, not a full window-manager decoration or the target window-level accessibility model.
+It uses the same theme/tab stylesheets as other shell scenes; product branding stylesheets still come
+from the normal branding/theme path.
+
+## 18.10 Transient status messages
 
 ```java
 public interface StatusMessageService {
@@ -377,7 +402,7 @@ Application Thread when necessary. Disposal removes its listener and drops the n
 This is one window-level status message, not a scoped status model. Multiple status bars can each
 create their own message element/listener to the same global service.
 
-## 18.10 Visual OVERLAY is not `OverlayHost`
+## 18.11 Visual OVERLAY is not `OverlayHost`
 
 The baseline has all of the following:
 
@@ -410,7 +435,7 @@ Empty overlay bounds do not pick pointer input, but real child nodes can be tran
 or interactive according to how the product builds them. The platform does not enforce the target's
 input-mode invariants.
 
-## 18.11 Target-only APIs (not available in this baseline)
+## 18.12 Target-only APIs (not available in this baseline)
 
 For orientation only; do not compile against these in this baseline:
 
@@ -445,7 +470,7 @@ The target also calls for product-driven theme/brand policy, `StyledContent.appl
 theme change, multiple scoped status hosts, and overlays that follow their anchors. None of those live
 contracts is present here.
 
-## 18.12 Examples
+## 18.13 Examples
 
 ### Current branding
 
@@ -543,7 +568,7 @@ public final class ProductHud implements ShellContribution {
 This is only a node in the window-level visual overlay slot. It has no anchor lifecycle or input-mode
 enforcement.
 
-## 18.13 Errors, ownership and threading
+## 18.14 Errors, ownership and threading
 
 | Area | Rules and failures |
 |---|---|
@@ -555,6 +580,7 @@ enforcement.
 | Status metadata | Invalid alignment falls back to LEFT; wrong position type falls back to 0; instantiation failure is logged/skipped. |
 | Status lifecycle | `init`/`getNode` exceptions can fail bar construction; `StatusBar.dispose` has no per-element isolation or idempotence guard. |
 | Overlay | Empty wrapper bounds do not pick, but product children can. Invalid target focus/input combinations are not validated because the target API is absent. |
+| Detached chrome | Installed on FX when the stage is configured; stage title binding and close/tooltip text are JavaFX-thread work. Closing fires the normal close-request event, so policy/confirmation still runs. |
 
 Threading rules:
 
@@ -569,7 +595,7 @@ Threading rules:
   should be treated as FX-thread work in shell use;
 - configuration discovery and immutable metadata construction do not require JavaFX.
 
-## 18.14 Current versus target summary
+## 18.15 Current versus target summary
 
 | Target reference | Baseline |
 |---|---|
@@ -580,10 +606,11 @@ Threading rules:
 | `StatusScope.WINDOW/AREA/GROUP/CONTENT` and multiple hosts | **Target only.** Current registry/bar is window-level. |
 | Transient window status message | **Implemented.** |
 | Visual shell OVERLAY slot | **Implemented.** |
+| Undecorated detached-window chrome | **Partial.** Minimal title/close/drag/resize exists; full decoration, keyboard operation and a complete accessible window model are target-only. |
 | Anchored `OverlayHost` with input/focus/anchor lifecycle | **Target only.** |
 | `ShellFrame.overlays()` | **Target only.** |
 
-## 18.15 Sources and tests
+## 18.16 Sources and tests
 
 ### Implementation
 
@@ -601,6 +628,7 @@ Threading rules:
 - [`ThemeToken`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/api/nbfx/theme/ThemeToken.java)
 - [`theme.properties`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/theme.properties)
 - [`shell styles.css`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/styles.css)
+- [`DetachedWindowChrome`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DetachedWindowChrome.java)
 - [`AreaStyle`](../../../nbfx-platform/nbfx.api.layout/src/org/netbeans/api/nbfx/layout/AreaStyle.java)
 - [`StatusElement`](../../../nbfx-platform/nbfx.api.status/src/org/netbeans/api/nbfx/status/StatusElement.java)
 - [`StatusRegistration`](../../../nbfx-platform/nbfx.api.status/src/org/netbeans/api/nbfx/status/StatusRegistration.java)
@@ -621,6 +649,9 @@ Threading rules:
 - [`StatusMessageTest`](../../../nbfx-platform/nbfx.platform.status/test/unit/src/org/netbeans/modules/nbfx/platform/status/StatusMessageTest.java)
 - [`ShellRegionHostImplTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImplTest.java)
 - [`PlatformShellRegionsTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PlatformShellRegionsTest.java)
+- [`WindowChromeRuntimeTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java)
+  covers effective profile/decoration for floating and custom stages. There is no dedicated direct
+  test of `DetachedWindowChrome` pointer/keyboard behavior in this baseline.
 
 Architectural context: [ADR 0001](../../../docs/architecture/adr-0001-cjap-shell-ui.md) and the
 [CJAP target reference](../../../docs/reference/cjap-shell-ui.md).

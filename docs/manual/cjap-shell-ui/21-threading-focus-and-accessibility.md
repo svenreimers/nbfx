@@ -20,9 +20,10 @@
 -->
 # 21. Threading, focus, and accessibility
 
-The baseline has a clear FX-thread rule, a few deliberate headless/persistence exceptions, and a
-process-wide active-component bridge. It does not yet have the target `FocusController` or its
-three-fact focus model.
+The baseline has a clear FX-thread rule, a few deliberate headless/persistence exceptions, a
+package-private `FocusController`, and the public read-only `ActiveWindowContext`. Together with the
+active-component bridge they implement most of the current logical-selection policy; the target
+three-fact model, overlay precedence and a public per-window controller remain partial.
 
 Navigation: [previous: drag and drop](20-drag-and-drop.md) ·
 [next: product integration recipes](22-product-integration-recipes.md) · [manual home](README.md)
@@ -31,16 +32,20 @@ Navigation: [previous: drag and drop](20-drag-and-drop.md) ·
 
 | Area | Status | Baseline behavior |
 |---|---|---|
-| JavaFX scene/window mutation on the FX Application Thread | **Implemented** | Shell startup, frame/region lifecycle, docking, view, contribution, and focus paths are FX-owned. |
+| JavaFX scene/window mutation on the FX Application Thread | **Implemented** | Shell startup, frame/region lifecycle, docking, view, contribution, focus and session capture paths are FX-owned. |
 | `DefaultContentManager` usable headlessly from any thread | **Implemented** | Public methods are synchronized; live-shell callers still must use FX. |
-| `ContentStateStore` persistence independent of JavaFX nodes | **Implemented** | Synchronized preferences access; not wired into shell persistence. |
+| `ContentStateStore` persistence independent of JavaFX nodes | **Implemented** | Synchronized preferences access; still not wired into generic shell persistence. |
 | `AppState.save()` from a JVM shutdown hook | **Implemented** | Uses volatile snapshots, an atomic once guard, and preferences flush. |
 | Normal shutdown cleanup off the FX thread | **Implemented** | `requestQuit` runs coordinator cleanup asynchronously with a 30-second timeout. |
 | Last-resort shutdown cleanup | **Legacy** | `stop()` invokes it synchronously on FX when normal quit was bypassed. |
-| Active view/editor action-context bridge | **Implemented** | `ShellApplication` publishes to global `ActiveComponentContext` from `NbfxTabPane` notifications; a proxy feeds global action lookup. |
-| `DockWindow.show` best-effort activation | **Implemented** | Main/floating/custom handles call `WindowActivation.show`: `show`, `toFront`, `requestFocus`; no logical-context guarantee. |
-| Separate OS activation, logical selection, and keyboard focus | **Target only** | No `FocusController`; current state is split among static pane fields and JavaFX properties. |
-| Per-window focus scope and deterministic multiwindow restoration | **Target only** | Shell and several tab registries are one-per-JVM; restoration is heuristic. |
+| Public active-window/group observation (`ActiveWindowContext`) | **Implemented** | Global service exposes `activeWindow()`, `activeGroup()` and read-only `openWindows()`; updates on FX. |
+| `FocusController` policy | **Implemented, package-private** | Tracks real stage focus, active group, MAIN fallback and the live window list; publishes through `ActiveWindowContext`. No public controller API. |
+| Active view/editor/custom action-context bridge | **Implemented** | `ShellApplication` publishes editor/view selections from `NbfxTabPane`; a focused custom window publishes `ActiveComponent.LookupComponent`. |
+| Global action context carries active window/group | **Implemented** | `NbfxGlobalContextProvider` adds `WindowId` and `DockGroupId` to the active component lookup and republishes on focus changes. |
+| Window and pane keyboard commands | **Implemented** | Maximize/Minimize Pane use pane capabilities; Restore Minimized uses minimized availability; Close/Hide/Next/Previous use active-window/open-window state. |
+| Focus restoration after close/hide/minimize/slide/undo | **Implemented/Partial** | Focus moves to a surviving content-bearing pane, MAIN, restored minimized group or undone selection; not every platform/window-manager path has direct coverage. |
+| Separate OS activation, logical selection, and keyboard focus | **Partial** | `FocusController` separates active window/group from content selection, but stage focus, tab selection and scene focus owner remain three cooperating sources; no public three-fact model. |
+| Per-window focus scope and deterministic multiwindow restoration | **Partial** | Active window/group are now observable, but the shell, `NbfxTabPane` registries and several services remain one-per-JVM; restoration is heuristic. |
 | Shell region roles/names and external drop announcements | **Implemented** | Hard-coded English region labels; menu/toolbar roles; accessible text/help notifications. |
 | Complete tab/split/float/empty-state accessibility | **Partial** | JavaFX control defaults exist, but there is no comprehensive shell a11y contract or audit. |
 | RTL mirroring of logical placement/drop affordances | **Target only** | Logical `START`/`END` values exist; no shell code reads node orientation or mirrors sides. |
@@ -60,8 +65,9 @@ hand results back with `Platform.runLater`.
 | `ShellFrame.setDockRoot` / `DefaultShellFrame.close` | Explicit `Platform.isFxApplicationThread()` check; throws `IllegalStateException` off FX. |
 | `ShellRegionHost.mount/update/dispose/close` | Explicit FX check with message `Shell region lifecycle requires the JavaFX Application Thread`. |
 | `ShellContribution.create/dispose` | Contract requires FX; host calls them on FX. |
-| `WindowManager` operations that change the scene graph | API documents FX requirement; implementation does not marshal or consistently pre-check. |
-| `DockWindow.show` | Calls `WindowActivation.show` on FX: `Stage.show`, `toFront`, then `requestFocus`. OS activation remains best effort. |
+| `WindowManager` operations that change the scene graph | API documents FX requirement; implementation does not marshal or consistently pre-check. Undo/redo, move selection and focus fallbacks run on the caller's FX thread. |
+| `DockWindow.show` / window commands | Calls `WindowActivation.show` on FX: `Stage.show`, `toFront`, then `requestFocus`. Next/Previous Window resolve the target from `ActiveWindowContext.openWindows()` and then show that handle; OS activation remains best effort. |
+| `FocusController` / `ActiveWindowContext` | Package-private controller mutates JavaFX properties and the global service publishes them on FX; window, pane and hide/close callbacks are expected there. |
 | `ViewManager.show/hide` | FX requirement; tab creation/removal and focus are immediate or `Platform.runLater` deferred. |
 | `Command.run` | API contract says FX. Long work must be moved to a worker by the command. |
 | Tab drag/drop, `TabMover`, accessible announcements | JavaFX event/filter paths; FX. |
@@ -102,7 +108,13 @@ keeps toolbar/view settings in volatile snapshots updated by FX listeners. `save
 A JVM shutdown hook named `nbfx-state-save` calls this method as a safety net. Custom-window bounds
 are flushed immediately when hide/close requests them. The once guard also means a later `save()`
 does not write subsequent changes; products should not treat `AppState` as a general repeated-save
-API.
+API. The custom-window descriptor capture (including `WindowContent.saveState()`) runs during FX
+session capture; the schema-2 `ViewStateStore` write itself is JavaFX-free and remains safe to call
+from the same shutdown path.
+
+`DefaultWindowSystem.save()` reads a snapshot through `WindowSink.snapshotSession()` and
+`captureSessionBaseline()` records the post-restore window set. Both are shell-side FX operations;
+the store and `SessionState` model contain no JavaFX objects.
 
 ### Pure model and resolver APIs
 
@@ -186,110 +198,129 @@ A participant should not assume JavaFX is available in normal `shutdown`. If it 
 visible UI, it can queue `Platform.runLater`, but that work may not run before exit. Durable cleanup
 should be thread-safe and independent of the scene graph.
 
-## 21.5 Current focus and active-component bridge
+## 21.5 Focus policy, active-window context and active component
 
-### Current ownership diagram
+### `FocusController` and `ActiveWindowContext`
+
+[`FocusController`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FocusController.java)
+is package-private. It owns two `ObjectProperty`s and optionally publishes through
+`ActiveWindowContextService`:
+
+- `activeWindow` defaults to `SessionWindowState.MAIN_ID` and is never null;
+- `activeGroup` defaults to `null`;
+- `windowFocused(id)` clears the previous group **before** setting/publishing the new window when the
+  window changes, so a listener never sees the new window paired with the old group;
+- `windowUnavailable(id)` falls back to MAIN and clears the group only when the disappearing window
+  was active; a background window disappearing is a no-op;
+- `paneFocused(group)` follows the selected/focused pane; `clearGroup()` publishes `null`;
+- `windowsChanged(list)` publishes the live window list; `reset()` returns to MAIN/`null` at teardown.
+
+The public read-only view is
+[`ActiveWindowContext`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ActiveWindowContext.java),
+registered globally by `ActiveWindowContextService`:
+
+```java
+public interface ActiveWindowContext {
+    ObservableValue<WindowId> activeWindow();  // never null
+    ObservableValue<DockGroupId> activeGroup(); // null when no group has focus
+    ObservableList<WindowId> openWindows();    // read-only, MAIN first, at least MAIN
+}
+```
+
+Products can **observe** focus and enumerate windows, but cannot set focus through this interface;
+there is no public controller or per-window controller API. Values update on FX. On a window switch
+the old group is cleared while the previous window is still current, then the new window is
+published; a later pane notification supplies the new group. A listener therefore never sees the
+previous group paired with the new window.
 
 ```mermaid
 flowchart TD
-    subgraph Pane[NbfxTabPane process-wide state]
+    subgraph Stage[Window stages]
+        MAIN[MAIN stage focus]
+        FLOAT[floating stage focus/hide]
+        CUSTOM[custom stage focus/hide]
+    end
+
+    subgraph Tabs[NbfxTabPane process-wide state]
         LF[lastFocusedPane]
         AP[activePane visual :active]
-        CP[componentPane action-context candidate]
-        SEL[selectedItemProperty]
-        FOC[focusedProperty]
-        WF[Window focusedProperty\ncallback for every subscribed pane]
-        MOUSE[Mouse press in pane]
-        NOTIFY[notifyActivePaneChanged\nnotification only]
+        CP[componentPane action candidate]
+        SEL[selected tab / pane focus]
+        FS[FocusState.FOCUSED_PANE\npackage-private command signal]
     end
 
-    subgraph Shell[ShellApplication main-window bridge]
-        LISTEN[ActivePane listener]
-        FOCUS[Scene focusOwner inside slidingArea only]
-        PUB[ShellApplication publishActiveComponent]
-    end
+    FC[FocusController\npackage-private]
+    AWC[ActiveWindowContextService\npublic read-only service]
+    ACC[ActiveComponentContextService]
+    AC[ActiveComponents.publish\nEditor/View/LookupComponent]
+    ED[EditorContexts activeDocument]
+    GLOBAL[NbfxGlobalContextProvider\ncontent + WindowId + DockGroupId]
 
-    ACT[WindowActivation.show\nshow -> toFront -> requestFocus]
-    ACC[ActiveComponentContextService\nEditorComponent or ViewComponent]
-    ED[EditorContextService activeDocument]
-    GLOBAL[NbfxGlobalContextProvider proxy\nlast selection-bearing lookup retained]
-
-    ACT --> WF
-    ACT -. no tab or logical-context guarantee .-> ACC
+    MAIN -->|stage.focused| FC
+    FLOAT -->|stage.focused / WINDOW_HIDDEN| FC
+    CUSTOM -->|stage.focused / WINDOW_HIDDEN| FC
+    FC -->|activeWindow + activeGroup + openWindows| AWC
     SEL --> CP
-    SEL --> NOTIFY
-    FOC --> LF
-    FOC --> AP
-    WF --> CP
-    WF --> NOTIFY
-    MOUSE --> CP
-    CP --> NOTIFY
-    NOTIFY --> LISTEN
-    LISTEN --> PUB
-    FOCUS --> PUB
-    PUB --> ACC
-    PUB --> ED
+    SEL --> FS
+    CP --> AC
+    FS --> AC
+    AC --> ACC
+    AC --> ED
     ACC --> GLOBAL
+    AWC --> GLOBAL
+    AWC -. window-scoped actions .-> CMD[ShellCommandsProvider]
 ```
 
-`NbfxTabPane` maintains three related but different pane references:
+### Shell wiring
 
-- `lastFocusedPane`: last pane whose focus was entered; used to restore focus when its window becomes
-  focused again.
-- `activePane`: visual `:active` pane styling.
-- `componentPane`: selected-tab candidate for action context; follows selection and mouse presses,
-  which can happen before focus enters the new pane. `ShellApplication`, not `NbfxTabPane`, performs
-  the actual `ActiveComponentContext` publication.
+At startup `ShellApplication` resolves the global `ActiveWindowContext`. If it is the platform
+`ActiveWindowContextService`, the shell creates a `FocusController` with that publisher, publishes the
+current state, passes the controller to `DefaultWindowManager.setFocusController(...)` and refreshes
+the window list. Focus sources are then:
 
-Selection changes, mouse presses that change `componentPane`, and window-focus callbacks notify
-active-pane listeners. A pane's `focusedProperty` callback updates `componentPane` and requests
-content focus; the shell's main-scene focus-owner bridge handles publication for that path. On window
-focus, every subscribed pane callback sets `componentPane` and notifies the shell, so final
-active-component publication depends on callback registration order rather than being guaranteed to
-use `lastFocusedPane`. Only document-focus restoration is gated by `isLastFocused`, avoiding every
-pane stealing focus on activation.
+- MAIN stage `focusedProperty` -> `windowFocused(MAIN_ID)`;
+- each floating/custom stage `focusedProperty` -> `windowFocused(that id)`;
+- each detached stage `WINDOW_HIDDEN` -> `windowUnavailable(id)`, and handle removal refreshes
+  `openWindows`;
+- `NbfxTabPane` active-pane notifications -> `trackActiveGroup(...)`, which publishes the pane's
+  `DockGroupId` (or `null`).
 
-### Shell bridge algorithm
+`NbfxTabPane` still keeps three pane references plus a fourth command signal:
 
-After the main scene is shown, `ShellApplication.installActiveComponentBridge`:
+- `lastFocusedPane`: last pane whose focus was entered;
+- `activePane`: visual `:active` styling;
+- `componentPane`: selected-tab candidate for action context, following selection and mouse presses;
+- `FocusState.FOCUSED_PANE`: package-private current focus-owner pane used by pane commands without
+  initializing the toolkit.
 
-1. looks up global `ActiveComponentContext`; if absent, installs nothing;
-2. registers an active-pane listener;
-3. subscribes to the main scene's `focusOwnerProperty`;
-4. on a non-null focus owner inside the main `slidingArea`, republishes
-   `NbfxTabPane.focusedPane()`;
-5. publishes the current `componentPane` initially.
-
-`publishActiveComponent` examines the pane's selected tab:
-
-- focused half of a split editor -> `ActiveComponent.EditorComponent(document)` and
-  `EditorContext.setActiveDocument(document)`;
-- otherwise a view -> `ActiveComponent.ViewComponent(view)`;
-- otherwise null -> clears active component and editor active document.
-
-The view branch does **not** explicitly clear `EditorContext.activeDocument`. Consumers should use
-`ActiveComponentContext` for the current view/editor, not assume the editor active-document property
-is null whenever a view is active.
+Selection changes, mouse presses that change `componentPane`, and pane/window focus callbacks notify
+active-pane listeners; `ShellApplication` publishes the selected component. `ActiveComponents.publish`
+maps a focused split-editor document to `EditorComponent` and sets the editor active document, a view
+to `ViewComponent`, and an empty pane to `null`. The view branch does not explicitly clear
+`EditorContext.activeDocument`.
 
 ### Global action context
 
 [`NbfxGlobalContextProvider`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProvider.java)
-creates a stable proxy lookup over the active component:
+keeps a stable proxy over the active component:
 
-- editor component -> document lookup, also remembered as last selection;
-- view component with a nonempty lookup -> view lookup, also remembered;
-- view with empty lookup -> keep the last selection-bearing lookup;
+- editor -> document lookup, remembered as the last selection;
+- view with a nonempty lookup -> view lookup, remembered;
+- `ActiveComponent.LookupComponent` (arbitrary custom-window content) with a nonempty lookup ->
+  content lookup, remembered;
+- empty view/custom lookup -> keep the last selection-bearing lookup;
 - no remembered selection -> `Lookup.EMPTY`.
 
-“Nonempty” means `lookup.lookup(Object.class) != null`. This prevents a follower view from blanking
-selection, but it also means a view carrying only objects not visible through that query may be
-treated as empty.
+“Nonempty” is `lookup.lookup(Object.class) != null`, so a follower view/content does not blank the
+previous selection. The provider also subscribes to `ActiveWindowContext.activeWindow()` and
+`activeGroup()` and republishes; `withActiveWindow(...)` adds the current `WindowId` and, when present,
+`DockGroupId` to the content lookup. Window-scoped commands and actions can therefore match on either
+identity even when the underlying content lookup has no window object.
 
-### What is missing: the target three-fact model
+### What remains target
 
-No source or test defines a `FocusController`. The
-[target reference](../../reference/cjap-shell-ui.md#focus-and-action-context) requires three separate
-facts:
+The [target reference](../../reference/cjap-shell-ui.md#focus-and-action-context) requires three
+separate facts:
 
 ```text
 1. OS-window activation
@@ -307,42 +338,56 @@ interactive transient UI
   > application-global context
 ```
 
-The baseline approximates these with JavaFX window/focus properties, static pane references, and one
-global active-component property. It does not publish a per-window/group/content focus scope, does not
-model temporary menu/palette/overlay lookup precedence, and does not guarantee deterministic focus
-restoration after every float/redock/close/overlay dismissal.
-
-The shell, `NbfxTabPane` registries, `ActiveComponentContextService`, and `EditorContextService` are
-one-per-JVM/global-service designs. Running two independent shells in one JVM is not a supported
+The baseline now models 1 and most of 2: `FocusController` follows real stage activation, publishes
+active window/group/MAIN fallback, and the component bridge publishes content. It still does not expose
+a public/per-window controller, does not model temporary menu/palette/overlay lookup precedence, and
+does not make the keyboard focus owner independently inspectable or restorable through a public API.
+The shell, `NbfxTabPane` registries, `ActiveComponentContextService` and `EditorContextService` remain
+one-per-JVM/global-service designs; running two independent shells in one JVM is not a supported
 focus-isolation scenario.
 
-## 21.6 Focus behavior and product responsibilities
+## 21.6 Focus behavior, restoration and product responsibilities
 
 - Selecting a tab focuses an editor through `EditorDocument.requestFocus`; other content is focused
-  directly if traversable, otherwise the pane is focused only when focus is outside it.
-- Requests are queued with `Platform.runLater` and rechecked to reduce focus stealing.
+  directly if traversable, otherwise the pane is focused only when focus is outside it. Requests are
+  queued with `Platform.runLater` and rechecked to reduce focus stealing.
 - `MainDockWindow.show`, `FloatingWindow.show`, and `CustomWindow.show` delegate to
-  `WindowActivation.show(stage)`, which calls `show()`, `toFront()`, then `requestFocus()`. This is
-  best-effort OS/window activation only; it does not select a tab, publish logical group/content
-  context, or provide a `FocusController` guarantee.
-- Initial floating creation uses `NbfxTabPane.showDetachedPane`, which calls `stage.show()` directly.
-  Repeating `floatContent`/`floatGroup` for an already-floating pane returns the existing handle and
-  calls its `show()` helper instead.
-- `TabMover` cancels on Escape, mouse press, or window focus loss. Cancellation removes the scene
-  key/mouse filters and window-focus listener, hides the drop line/frame, and clears the active mover.
-- Clicking a different pane causes the `ShellApplication` bridge to publish its selected tab even
-  when that tab's selection does not change; clicking the already-current `componentPane` does not
-  emit another active-pane notification.
-- Reactivating a window notifies every subscribed pane; the final `ActiveComponentContext` therefore
-  depends on callback registration order. Document-focus restoration is attempted only for
-  `lastFocusedPane`.
+  `WindowActivation.show(stage)`: `show()`, `toFront()`, then `requestFocus()`. Real stage focus then
+  feeds `FocusController`. This is still best-effort OS/window activation; it does not itself select a
+  tab or publish content context.
+- The built-in window commands are **Close Window** (`Ctrl/Cmd+Shift+F4`), **Hide Window**
+  (`Ctrl/Cmd+Shift+H`), **Next Window** (`Ctrl/Cmd+Alt+.`) and **Previous Window**
+  (`Ctrl/Cmd+Alt+,`). Close/Hide are enabled only for an active detached window; cycling is enabled
+  only with at least two open windows, wraps in `openWindows()` order and shows the target handle.
+- **Maximize Pane** (`Ctrl/Cmd+Shift+M`) and **Minimize Pane** (`Ctrl/Cmd+Shift+-`) consult the
+  focused pane's declared/role capabilities. **Restore Minimized** (`Ctrl/Cmd+Shift+U`) is not
+  capability-gated; it is enabled solely by the sliding area's minimized availability and restores
+  every user-minimized group. Maximize/Minimize act on the focused group, not an arbitrary window.
+- `TabMover` cancels on Escape, mouse press, or window focus loss and removes its filters/listeners.
+  Confirmed moves use the manager path when possible, so selection and undo are restored.
+- Clicking a different pane publishes its selected tab even when selection did not change. Reactivating
+  a window can still notify several panes; the final component publication may depend on notification
+  order, while the active group is driven by the pane notification path.
 - Sliding-pane selection deliberately does not activate/focus content; a click/reveal is required.
-- Internal tab move/float paths select/front the destination where appropriate, but there is no
-  central focus controller recording a full restoration stack.
-- Custom frames still use the shell's main-scene/dock bridge. A custom shell must not install a second
-  competing global active-component publisher without coordinating ownership.
-- Product nodes must implement sensible focus traversal, accessible names/roles, and selection state.
-  The shell cannot infer these from an arbitrary `Content.node()`.
+
+### Focus restoration matrix
+
+| Trigger | Baseline behavior |
+|---|---|
+| Focused docked pane loses its last tab | Before the dock area detaches it, the pane captures that it held focus. `unregister` republishes the active component/group and moves focus to a surviving content-bearing pane, preferring `componentPane`/`lastFocusedPane`, then MAIN. Hidden detached teardown neither publishes nor steals focus. |
+| Slid-in tab closes | If the slide panel had focus, it clears its state and returns focus to the remembered pane or MAIN; a hover-only slide does not move focus. |
+| Minimized group restored | `SlidingArea.restore` puts the group back and focuses its selected tab; `restoreAllMinimized` restores a maximized shape first and deliberately does not move keyboard focus. |
+| Active detached window hidden or closed | `WINDOW_HIDDEN`/handle removal reports `windowUnavailable`, which falls back to MAIN and clears the group. A hidden window is released/cleaned without being shown. |
+| Background restored window closes | Its close does not pull the active component/global context away from another focused window; closing the active one publishes a fallback. |
+| Undo of a move/group/float | The manager records the selected content and source state. Undo restores the source selection (and source group/order for group edits); redo re-applies the recorded selection. A normal move keeps the selected content selected in the target without fronting it. |
+| Window cycling | The target window is shown/activated; tab/content selection inside that window is not changed unless the window itself restores it. |
+
+Custom frames still use the shell's main-scene/dock bridge. A custom shell must not install a second
+competing global active-component publisher without coordinating ownership. Custom content should
+publish its selection through `WindowContent.lookup()` (surfaced as `ActiveComponent.LookupComponent`);
+an empty lookup means “keep the previous selection,” not “clear the context.” Product nodes remain
+responsible for focus traversal, accessible names/roles and selected state; the shell cannot infer
+them from an arbitrary `Content.node()` or `WindowContent.root()`.
 
 ## 21.7 Current accessibility semantics
 
@@ -372,7 +417,9 @@ ownership and update/dispose behavior.
 
 Shell-region action buttons receive their visible text as accessible text. Toolbar bars receive the
 folder's `displayName` or id as accessible text. Menu/toolbar JavaFX controls supply their standard
-control semantics.
+control semantics. Undecorated detached stages add a title label and a named close button (bundle
+text + tooltip) through `DetachedWindowChrome`; the resize handles have no separately announced role
+or keyboard equivalent.
 
 ### Tabs, splitters, floating controls, and drop feedback
 
@@ -388,6 +435,10 @@ control semantics.
   keyboard equivalent for every external drop, float/redock, split, and target-selection operation.
 - Empty editor content has a visual mouse-transparent placeholder; target product-owned empty/recovery
   states with accessible actions do not exist.
+- Custom-window content is published to the action context as `LookupComponent`, but its accessible
+  tree is entirely product-owned; the shell does not add a role/name around `WindowContent.root()`.
+- Window/group observables are not announced by themselves; accessibility still follows the focused
+  control/content, not the logical active-window change.
 
 ### RTL, high contrast, and reduced motion
 
@@ -449,6 +500,40 @@ manager.close(content);
 This uses an implementation type and is appropriate for tests. A live product resolves the generic
 `ContentManager` from the shell lookup and calls it on FX.
 
+### Observe active window/group and window-scoped context
+
+```java
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
+import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowManager;
+import org.openide.util.Lookup;
+
+ActiveWindowContext focus = Lookup.getDefault().lookup(ActiveWindowContext.class);
+if (focus != null) {
+    focus.activeWindow().addListener((obs, old, now) -> {
+        // FX thread; now is never null.
+    });
+    focus.activeGroup().addListener((obs, old, now) -> {
+        // FX thread; now is null when no dock group has focus.
+    });
+}
+
+// Activate a known window through its public handle, not static pane state.
+WindowManager windows = shellLookup.lookup(WindowManager.class);
+WindowId target = WindowId.of("product:window.inspector");
+if (windows != null) {
+    windows.windows().stream()
+            .filter(window -> target.equals(window.id()))
+            .findFirst()
+            .ifPresent(DockWindow::show);
+}
+```
+
+A command that needs the active window/group can resolve `WindowId`/`DockGroupId` from the global
+action context, or call `ActiveWindowContext` directly on FX. Use `windows()`/`show()` for activation;
+`ActiveWindowContext` is observation-only.
+
 ### Persist an immutable snapshot off FX
 
 ```java
@@ -500,12 +585,24 @@ implementation must not unconditionally block for a long time.
   [`ShutdownCoordinatorService`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShutdownCoordinatorService.java)
 - [`ShutdownCoordinator`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/shutdown/ShutdownCoordinator.java),
   [`ShutdownParticipant`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/shutdown/ShutdownParticipant.java)
-- [`NbfxTabPane`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java),
+- [`NbfxTabPane`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java)
+  (focus tracking/fallback, slide/close focus, undo selection),
   [`ActiveComponentContextService`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ActiveComponentContextService.java),
+  [`ActiveComponents`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ActiveComponents.java),
+  [`FocusController`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FocusController.java),
+  [`FocusState`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FocusState.java),
+  [`ActiveWindowContextService`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ActiveWindowContextService.java),
   [`NbfxGlobalContextProvider`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProvider.java),
   [`EditorContextService`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/EditorContextService.java)
 - [`ActiveComponentContext`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ActiveComponentContext.java),
-  [`ActiveComponent`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ActiveComponent.java)
+  [`ActiveComponent`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ActiveComponent.java),
+  [`ActiveWindowContext`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ActiveWindowContext.java)
+- [`ShellCommandsProvider`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProvider.java),
+  [`PaneCapabilities`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilities.java),
+  [`DefaultWindowManager`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java)
+  (focus wiring, undo selection/fallback)
+- [`DefaultWindowSystem`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DefaultWindowSystem.java),
+  [`ViewStateStore`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/ViewStateStore.java)
 - [`DefaultShellFrame`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultShellFrame.java),
   [`ShellRegionHostImpl`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImpl.java),
   [`ShellToolBars`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellToolBars.java)
@@ -524,8 +621,21 @@ implementation must not unconditionally block for a long time.
 
 - [`DefaultContentManagerTest`](../../../nbfx-platform/nbfx.platform.content/test/unit/src/org/netbeans/modules/nbfx/platform/content/DefaultContentManagerTest.java),
   [`ContentStateStoreTest`](../../../nbfx-platform/nbfx.platform.content/test/unit/src/org/netbeans/modules/nbfx/platform/content/ContentStateStoreTest.java)
+- [`FocusControllerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/FocusControllerTest.java)
+  covers MAIN start/fallback, active window/group publication, cleared-group-before-window ordering,
+  and non-active window disappearance.
 - [`NbfxGlobalContextProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java)
-  covers editor/view selection and retention of the last selection-bearing lookup.
+  covers editor/view/`LookupComponent` selection, empty-lookup retention, and active
+  `WindowId`/`DockGroupId` in the global context.
+- [`ShellCommandsProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java)
+  covers close/hide gating, window cycling/wrap and command enablement.
+- [`PaneCapabilitiesTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilitiesTest.java)
+  covers role/kind defaults and declared capability precedence.
+- [`SlidingRestoreTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SlidingRestoreTest.java)
+  covers minimized restore and focus capture when a focused docked pane disappears.
+- [`TabDropUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java)
+  and [`DockUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java)
+  cover manager undo selection/source-state restoration for pointer and programmatic moves.
 - [`TabPaneActivationTest`](../../../nbfx-platform/nbfx.api.views/test/unit/src/org/netbeans/api/nbfx/views/TabPaneActivationTest.java)
   covers focus-driven active view behavior.
 - [`ShellRegionHostImplTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImplTest.java)
@@ -534,14 +644,17 @@ implementation must not unconditionally block for a long time.
   covers result announcements.
 - [`NbfxThemeTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/NbfxThemeTest.java)
   covers the bundled high-contrast theme/color scheme.
+- [`WindowChromeRuntimeTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java)
+  covers profile/decoration before show.
 - [`WindowActivationTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowActivationTest.java)
   verifies `show()` and a `toFront()` request; it does not assert `requestFocus()` or actual OS
   activation.
 - [`TabMoverTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverTest.java)
   verifies Escape/explicit cancellation, not window-focus-loss cancellation.
 
-There is no dedicated shutdown timeout/participant-order test, no `FocusController` test, and no shell
-RTL/reduced-motion conformance suite in the baseline.
+There is no dedicated shutdown timeout/participant-order test and no shell RTL/reduced-motion
+conformance suite. Focus restoration is tested for the covered close/slide/undo paths, but not every
+native window-manager activation sequence.
 
 ## 21.10 Current vs target
 
@@ -553,8 +666,9 @@ present, including explicit region checks and asynchronous normal shutdown.
 The [target accessibility reference](../../reference/cjap-shell-ui.md#accessibility-motion-rtl-and-localization)
 goes further: distinct selected/focus state, complete chrome/drop/split semantics, keyboard
 alternatives, reduced motion, high contrast, and RTL mirroring. Those remain **Partial** or
-**Target only** as listed above. `WindowActivation` improves best-effort window raising but does not
-supply logical selection or keyboard-focus ownership. The absent `FocusController` and three-fact
-model remain the largest architectural gap.
+**Target only** as listed above. `WindowActivation` improves best-effort window raising, while
+`FocusController` now publishes real stage activation plus active window/group and MAIN fallback.
+The remaining gap is the public three-fact/per-window model, overlay/transient precedence, and a
+complete focus-restoration contract across every platform window-manager sequence.
 
 Next: [22. Product integration recipes](22-product-integration-recipes.md).

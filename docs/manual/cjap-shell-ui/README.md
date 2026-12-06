@@ -25,7 +25,7 @@ This manual explains the WindowSystem, AppShell, docking, window, and chrome beh
 test authors who need to use or extend the nbfx application framework without importing platform
 implementation types.
 
-**Documentation baseline:** commit `60143d8f59` (`C4-3e: extract testable external drop payload routing`).
+**Documentation baseline:** commit `9146a8487d` (`C3-5q: add window cycling`).
 The manual describes that committed branch state. Later or uncommitted work is outside its baseline.
 
 The existing [CJAP target reference](../../reference/cjap-shell-ui.md) describes the intended end state.
@@ -45,14 +45,20 @@ explicitly rather than presenting a planned API as available.
 
 - New products should normally use the neutral default shell or provide a `ShellProvider`; they should
   not subclass `ShellApplication` merely to obtain standard chrome.
-- `WindowSystem` orchestrates lifecycle and legacy view-area/geometry state. It does not yet snapshot a
-  complete `SessionState`.
+- `WindowSystem` orchestrates lifecycle and persists the versioned all-window session (schema 2). The
+  running shell reports every live window through `WindowSink.snapshotSession()`; a public
+  `WindowSystem.snapshot()` returning `SessionState` is still absent.
 - `WindowManager` is the public docking/window operation surface. Its requests use `ContentId` and
-  `DockGroupId`, not tabs or pane implementation objects.
+  `DockGroupId`, not tabs or pane implementation objects; programmatic moves and group moves are
+  undoable/redoable.
 - The pure `LayoutSpec` API exists, but the live dock is still assembled from the legacy window
-  composition/layer model.
-- Declarative profiles select the **main window's** chrome before frame creation. Floating and custom
-  windows do not yet build profile-driven shell frames.
+  composition/layer model. Live pane capabilities are enforced through `WindowPane` declarations.
+- Declarative profiles select the **main window's** chrome before frame creation, and the restored
+  MAIN profile is now read before publication. Floating and custom windows resolve an effective
+  profile, decoration and safe options once before first show, but they still do not build a full
+  per-window `ShellFrame`/`ShellRegionHost` chrome tree.
+- Custom windows can be recreated from the session by a `CustomWindowProvider`; detached windows
+  restore stable group ids, redock anchors, visibility and safe options from their sidecar.
 - A custom `ShellFrame` must use the runtime `ShellRegionHost` and mount the exact runtime DOCK root.
 - The visual shell OVERLAY region is not the target anchored `OverlayHost`/HUD model.
 - JavaFX scene and window mutations belong on the JavaFX Application Thread unless a chapter explicitly
@@ -60,11 +66,31 @@ explicitly rather than presenting a planned API as available.
 
 ## Recent implementation additions
 
-- `WindowClosePolicy` and `WindowOptions.closePolicy` now drive individual floating/custom close behavior.
-- `DockPolicySpec` and `DockPolicy.fromSpec` provide executable declarative policy data in `api.shell`; production wiring is still pending.
-- `DockWindow.show()` now brings the stage to the front and requests focus through `WindowActivation`.
-- `TabMover` cancels an active keyboard move when its window loses focus.
-- `ExternalDrop` and `FileDragAndDrop.localFilesFrom` extract testable external-drop payloads and local files.
+- **Versioned all-window session.** `SessionState`/`SessionWindowState` live in `api.shell`
+  (1.20/1.22); workspace `ViewStateStore` writes schema 2 behind a completion marker, migrates the
+  legacy single-window snapshot once as the MAIN backup, and refuses to overwrite unknown future
+  schemas.
+- **Restored MAIN profile.** Startup reads `ViewStateStore.loadProfileId()` before profile
+  publication and frame/provider creation, so a valid persisted MAIN profile wins over product policy
+  and neutral fallback.
+- **Detached/custom window restore.** Detached panes persist `WINDOW_OPTIONS` (visibility, profile,
+  decoration, close policy, resizability, redock anchor) and `GROUP_ID`; custom windows persist safe
+  options, opaque content payload, layout and visibility in `AppState` descriptors/generations.
+  `CustomWindowProvider` is the restore-side hook that recreates content from that sidecar.
+- **Per-window chrome resolution.** `WindowChromeProfiles` resolves the effective profile and
+  decoration for FLOATING/CUSTOM windows before the stage is shown; `DetachedWindowChrome` supplies
+  move/close/resize chrome for undecorated FLOATING stages only.
+- **Focus and window commands.** `FocusController` tracks active window/group from real stage focus
+  and publishes `ActiveWindowContext` (1.24/1.25). Close/Hide Window and Next/Previous Window commands
+  act on the active detached/custom window and the MAIN-first open-window list.
+- **Pane capabilities.** `WindowPane` carries a `ViewAreaCapability` set (1.23); `PaneCapabilities`
+  resolves declared sets or neutral role/kind defaults and gates maximize, minimize, detach and
+  group-close affordances.
+- **Undo/redo and group moves.** `WindowManager.moveGroup` records one edit per gesture; programmatic
+  move/attach/dock/float/redock edits preserve selection, and structural operations invalidate
+  history when no complete inverse exists.
+- **Post-restore baseline.** After session restore the shell captures a session baseline, so a window
+  closed before the first regular save is treated as closed instead of being preserved forever.
 
 ## Quick navigation by task
 

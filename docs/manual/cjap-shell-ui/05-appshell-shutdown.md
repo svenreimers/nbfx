@@ -26,17 +26,18 @@ There are two shutdown entry paths:
 
 1. **Normal close request:** the stage close handler or application menu calls
    `ShellApplication.requestQuit()`. It confirms dirty editors, collects/confirms shutdown impact,
-   captures the shell session, saves `WindowSystem` state, runs coordinator cleanup off the FX
-   thread, and then calls `Platform.exit()`.
+   captures the shell sidecar session, saves the versioned all-window `SessionState` through
+   `WindowSystem`, runs coordinator cleanup off the FX thread, and then calls `Platform.exit()`.
 2. **JavaFX `stop()` fallback:** any exit that reaches `Application.stop()` removes lifecycle
-   bridges, captures state if necessary, saves window/application state, runs any outstanding
-   coordinator cleanup synchronously, disposes shell resources, and asks the NetBeans platform to
-   exit.
+   bridges, captures state if necessary, saves the session and application state, resets the focus
+   controller, runs any outstanding coordinator cleanup synchronously, disposes shell resources, and
+   asks the NetBeans platform to exit.
 
-Status: **Implemented** for both paths and the default coordinator; **Partial** because shutdown is
-not a single transactional owner of all content/windows/persistence and has no direct shutdown test
-in this baseline; **Legacy** for the `AppState`/`SessionRestorer` capture path. Target close policies
-and complete session disposal are **Target only**.
+Status: **Implemented** for both paths, the default coordinator, schema-2 session save, and focus
+reset; **Partial** because shutdown is not a single transactional owner of all content/windows/
+persistence, owner-close cascade is absent, and there is no direct shutdown test in this baseline;
+**Legacy** for the `AppState`/`SessionRestorer` sidecar capture path. Complete unified multi-window
+disposal is **Target only**.
 
 ## Current signatures
 
@@ -82,7 +83,7 @@ stateDiagram-v2
     CollectImpact --> Running: shutdown dialog cancelled
     CollectImpact --> CaptureAndSave: empty impact or accepted selection
     CaptureAndSave --> CaptureAndSave: captureSession; stateCaptured = true
-    CaptureAndSave --> CaptureAndSave: WindowSystem.save when SHOWN
+    CaptureAndSave --> CaptureAndSave: WindowSystem.save (snapshotSession, schema 2) when SHOWN
 
     CaptureAndSave --> Exiting: no coordinator
     note right of Exiting
@@ -158,16 +159,26 @@ confirmClose()
 sessionRestorer.captureSession(List.of(), List.of());
 ```
 
-so it captures the legacy pane/tab layout but no project tree state. The IDE override captures
-project tree state and open-project metadata, except while a previous session is still being
-restored. `stateCaptured` is set after the override returns, so it means “capture was attempted,”
-not “a write definitely occurred”; an override that intentionally skips capture is not retried by
-`stop()`.
+so it captures the legacy pane/tab layout (including detached sidecar options/ids/anchors) and
+live custom-window descriptors but no project tree state. It walks all live `CustomWindow` handles,
+calls `WindowContent.saveState()`, and persists the descriptor/payload/layout unless a strict read
+failed. The IDE override captures project tree state and open-project metadata, except while a
+previous session is still being restored. `stateCaptured` is set after the override returns, so it
+means “capture was attempted,” not “a write definitely occurred”; an override that intentionally
+skips capture is not retried by `stop()`.
 
-`WindowSystem.save()` takes its own sink snapshot and writes workspace `ViewStateStore`.
+`WindowSystem.save()` calls `WindowSink.snapshotSession()`. `ShellApplication` reports every live
+`DockWindow` from `WindowManager.windows()` as MAIN, FLOATING or CUSTOM with its own `WindowState`
+and safe options; the active id comes from `FocusController`. The window system retains loaded
+non-MAIN entries the shell does not report yet, then writes schema 2 through
+`ViewStateStore.saveSession(...)`. A missing MAIN entry is synthesized and duplicate/reserved ids
+are filtered, so a product id collision cannot abort the save. Sidecar tab/content payloads remain
+in `AppState`; custom content is not in the session.
+
 `AppState.save()` is **not** called by `requestQuit()`; it is called later in `stop()` (and by the
-JVM shutdown-hook safety net). Remembered custom-window bounds are saved earlier, at each custom
-window's hide/close event.
+JVM shutdown-hook safety net). Remembered custom-window bounds are written on hide/close; custom
+descriptors, payload and layout are written during `captureCustomWindows`, not on hide/close.
+Explicit close removes the descriptor.
 
 ### 5. Run coordinator cleanup
 
@@ -216,19 +227,20 @@ exit.
 |---:|---|---|
 | 1 | Remove `ViewLifecycle` and `EditorLifecycle`; null fields. | Detaches this shell's static tab lifecycle callbacks. |
 | 2 | If `!stateCaptured`, call `captureSession()`. | Captures legacy session layout when normal quit has not already marked capture attempted; this branch does not set the flag itself. |
-| 3 | If `windowSystemShown`, call `windowSystem.save()`. | Saves `WindowState` even if normal quit already saved it; this call is not guarded by `stateCaptured`. |
+| 3 | If `windowSystemShown`, call `windowSystem.save()`. | Saves the schema-2 all-window session even if normal quit already saved it; this call is not guarded by `stateCaptured`. |
 | 4 | Call `appState.save()`. | Writes toolbar/editor settings snapshot once per `AppState`. |
-| 5 | Remove active-pane listener and unsubscribe scene focus subscription. | Stops active-component publication. |
-| 6 | Call `shutdownWithoutConfirmation()`. | Runs coordinator synchronously only if `shutdownCompleted` is false. |
-| 7 | Unsubscribe branding title subscription. | Stops stage title updates. |
-| 8 | Call `branding.dispose()` and null it. | Releases branding resources. |
-| 9 | Call `closeShellFrame()`. | Frame → region host → command resolver, or legacy chrome → resolver. |
-| 10 | Null `shellContext`; clear application-menu flag; clear global `ShellWindowProvider`. | Removes current-shell publication. |
-| 11 | Call `NbfxTheme.dispose()`. | Releases static theme installation. |
-| 12 | Call `disposePanes()`. | Calls `disposePane` only for hosts created by `WindowPaneProvider`s. |
-| 13 | Call legacy `stopping()` hook. | Product/subclass cleanup; IDE stops its filesystem refresher here. |
-| 14 | Call `dockRuntime.dispose()` and null it. | Clears runtime references only. |
-| 15 | Log and call `LifecycleManager.getDefault().exit()`. | Requests NetBeans platform shutdown. |
+| 5 | Call `focusController.reset()`. | Publishes MAIN as active and a MAIN-only open-window list, and clears the group. |
+| 6 | Remove active-pane listeners and unsubscribe scene focus subscription. | Stops active-component/active-group publication. |
+| 7 | Call `shutdownWithoutConfirmation()`. | Runs coordinator synchronously only if `shutdownCompleted` is false. |
+| 8 | Unsubscribe branding title subscription. | Stops stage title updates. |
+| 9 | Call `branding.dispose()` and null it. | Releases branding resources. |
+| 10 | Call `closeShellFrame()`. | Frame → region host → command resolver, or legacy chrome → resolver. |
+| 11 | Null `shellContext`; clear application-menu flag; clear global `ShellWindowProvider`. | Removes current-shell publication. |
+| 12 | Call `NbfxTheme.dispose()`. | Releases static theme installation. |
+| 13 | Call `disposePanes()`. | Calls `disposePane` only for hosts created by `WindowPaneProvider`s. |
+| 14 | Call legacy `stopping()` hook. | Product/subclass cleanup; IDE stops its filesystem refresher here. |
+| 15 | Call `dockRuntime.dispose()` and null it. | Clears runtime references only. |
+| 16 | Log and call `LifecycleManager.getDefault().exit()`. | Requests NetBeans platform shutdown. |
 
 `stop()` does not call `WindowSystem.hide()`. Capture happens while the live scene still exists,
 and the JavaFX runtime closes/hides windows as part of exit.
@@ -258,7 +270,7 @@ flowchart TD
         C2["coordinator.impact / confirm"]
         C3["captureSession"]
         C4["stateCaptured = true"]
-        C5["WindowSystem.save"]
+        C5["WindowSystem.save<br/>snapshotSession + schema 2"]
         C6["async coordinator.shutdown"]
         C1 --> C2 --> C3 --> C4 --> C5 --> C6
     end
@@ -267,15 +279,16 @@ flowchart TD
         S1["captureSession if needed"]
         S2["WindowSystem.save if SHOWN"]
         S3["AppState.save"]
-        S4["shutdownWithoutConfirmation"]
-        S5["dispose shell resources"]
-        S1 --> S2 --> S3 --> S4 --> S5
+        S4["focusController.reset"]
+        S5["shutdownWithoutConfirmation"]
+        S6["dispose shell resources"]
+        S1 --> S2 --> S3 --> S4 --> S5 --> S6
     end
 
     C3 --> SR["SessionRestorer"]
-    SR --> AS["AppState<br/>session/layout + project/toolbar/settings"]
+    SR --> AS["AppState<br/>layout sidecar + custom descriptors/payload/layout"]
     C5 --> WS["DefaultWindowSystem"]
-    WS --> VS["workspace.ViewStateStore<br/>org/netbeans/modules/nbfx/window"]
+    WS --> VS["workspace.ViewStateStore<br/>schema 2 session/windows"]
     S3 --> AS
     C6 --> PART["ShutdownParticipant cleanup<br/>ordered, off FX thread"]
     PART -. "product-owned persistence only" .-> PS["Participant stores"]
@@ -298,7 +311,8 @@ The writes are independent, not atomic:
 ### Explicitly disposed
 
 - static view/editor lifecycle bridges;
-- active-component listener and focus subscription;
+- active-component/active-group listeners and the scene focus subscription;
+- the focus controller's published state (reset to MAIN);
 - branding title subscription and branding;
 - frame-mounted regions, renderers, contributions, and scoped commands;
 - remaining region-host mounts;
@@ -336,16 +350,28 @@ Related tested pieces include:
 - [ShutdownCoordinatorService.java](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShutdownCoordinatorService.java)
 - [AppStateLayoutTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java)
   covers part of the layout format that shutdown captures.
+- [FxWindowSystemTest.java](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java)
+  covers schema-2 save/reload, unsupported-schema refusal, unreported-window retention, active-id
+  fallback and post-restore baseline behavior that `stop()` relies on.
+- [ShellSessionSnapshotTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellSessionSnapshotTest.java)
+  covers the shell's all-live-window report used by the normal and fallback save paths.
 
 ## Current versus target
 
+Shutdown now saves the versioned all-window session: `WindowSystem.save()` asks the shell for
+`snapshotSession()`, the shell reports every live MAIN/FLOATING/CUSTOM window with safe options and
+the focus controller's active id, and `ViewStateStore` writes schema 2. The sidecar capture still
+supplies pane tabs, detached anchors/options/ids and custom content payload/layout, so session and
+sidecar remain separate writes.
+
 [`WindowClosePolicy`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowClosePolicy.java)
-(`REDOCK`, `CLOSE_CONTENT`, `HIDE`) and individual floating/custom close handling now exist.
-Floating handles dispatch all three policies; custom handles implement `HIDE`/`CLOSE_CONTENT` and
-reject `REDOCK`. This does not yet propagate an owner window's policy to owned windows or provide a
-unified multi-window shutdown state machine. `requestQuit()` still handles the main stage, and
-`stop()` still does not enumerate `WindowManager.windows()` to apply every handle's policy. Those
-owner-close propagation and unified multi-window shutdown contracts remain **Target only**.
+(`REDOCK`, `CLOSE_CONTENT`, `HIDE`), individual floating/custom close handling, and Close/Hide Window
+commands now exist. Floating handles dispatch all three policies; custom handles implement
+`HIDE`/`CLOSE_CONTENT` and reject `REDOCK`. This still does not propagate an owner window's policy
+to owned windows or provide a unified multi-window shutdown state machine. `requestQuit()` still
+handles the main stage, and `stop()` still does not enumerate `WindowManager.windows()` to apply
+every handle's policy. Owner-close propagation and unified multi-window shutdown remain
+**Target only**.
 
 Continue with [startup](04-appshell-startup.md),
 [WindowSystem lifecycle](06-window-system-lifecycle.md), and

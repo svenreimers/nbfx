@@ -20,7 +20,7 @@
 -->
 # 15 — Shell regions and contributions
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 
 | Area | Status |
 |---|---|
@@ -289,7 +289,9 @@ public interface ShellRegionRenderer {
 The public renderer SPI exists, but `ShellApplication` constructs the runtime host with the default
 renderer list. There is no baseline public renderer-registration hook that adds a product brand or
 ribbon renderer to that host. A custom frame can render its own product UI, but must still return the
-runtime host and mount DOCK through it.
+runtime host and mount DOCK through it. Profile-aware detached-window menu/tool bars are not region
+renderers: they come from `WindowEnvironment.createDetachedBars(..., profile)` and do not change the
+region ids, kinds or layer attributes described here.
 
 The default toolbar renderer permits only one active TOOLBAR region. A second region with a different
 id fails in `render`; the host logs/isolates that renderer failure and leaves its wrapper empty rather
@@ -500,6 +502,7 @@ precedence and neutral profiles.
 | Live registry invalidation/change notifications | **Target only.** Discovery returns fresh stateless snapshots. |
 | Runtime-owned DOCK with no ordinary contributions | **Implemented.** |
 | Stable wrapper, isolated failures and idempotent disposal | **Implemented.** |
+| Profile-aware detached-window menu/tool bars | **Implemented outside this SPI.** `WindowEnvironment.createDetachedBars(..., ShellChromeProfile)` receives the effective floating-window profile; it does not add region kinds, ids, annotations or a second region/profile schema. |
 | Anchored `OverlayHost` | **Target only.** OVERLAY is only a visual `ShellRegionKind`. |
 
 ## 15.14 Sources and tests

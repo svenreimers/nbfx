@@ -20,7 +20,7 @@
 -->
 # 17 — Actions, menus, toolbars, and ribbons
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 
 | Area | Status |
 |---|---|
@@ -29,8 +29,9 @@
 | Profile/context/MIME/language filtering of action references | **Implemented**, with surface-specific readers |
 | Generic menu/toolbar/status renderers and dynamic menus | **Implemented** |
 | Generic shell-region action Buttons | **Implemented** |
+| Built-in pane/window commands and Window-menu placements | **Implemented** |
 | Dedicated brand/ribbon renderers, recursive shell-region ribbon folders, command palette/keyboard-map surfaces | **Target only** |
-| Window-scoped editor resolver and detached IDE bars | **Legacy** |
+| Window-scoped editor resolver and detached IDE bars | **Legacy**, now profile-aware |
 
 Related chapters: [shell regions](15-shell-regions-and-contributions.md),
 [chrome profiles](16-chrome-profiles.md), [frame/context lookup](14-shell-provider-and-frame-contract.md),
@@ -142,6 +143,28 @@ to a window.
 
 The application owns and closes the resolver. Surfaces must not close it or dispose a canonical
 registry command.
+
+### Built-in pane and window commands
+
+`ShellCommandsProvider` registers these platform commands from `ActionIds`; the platform `Menus`
+class supplies their Window-menu placements:
+
+| Action id | Label | Shortcut | Enablement | Window-menu position |
+|---|---|---|---:|---:|
+| `MAXIMIZE_PANE` | Maximize Pane | Shortcut+Shift+M | focused pane supports `MAXIMIZABLE` | 62 |
+| `MINIMIZE_PANE` | Minimize Group | Shortcut+Shift+Minus | focused pane supports `MINIMIZABLE` | 64 |
+| `RESTORE_MINIMIZED` | Restore Minimized Groups | Shortcut+Shift+U | at least one user-minimized group | 66 |
+| `NEXT_WINDOW` | Next Window | Shortcut+Alt+Period | at least two open windows | 6 |
+| `PREVIOUS_WINDOW` | Previous Window | Shortcut+Alt+Comma | at least two open windows | 7 |
+| `HIDE_WINDOW` | Hide Window | Shortcut+Shift+H | active window is not `MAIN` | 105 |
+| `CLOSE_WINDOW` | Close Window | Shortcut+Shift+F4 | active window is not `MAIN` | 110 |
+
+Maximize and Minimize act on `NbfxTabPane.focusedPane()`/`FocusState`; Restore Minimized is global
+through `SlidingArea.restoreAllMinimized()` and does not depend on the focused pane. Hide/close/cycle
+act through `ActiveWindowContext` and the matching `DockWindow`. `CLOSE_WINDOW` dispatches the window's close policy,
+so a custom `HIDE` policy hides it; `HIDE_WINDOW` always hides without closing content. Cycling wraps
+through the MAIN-first `openWindows()` list and shows the selected handle. Shortcut labels render with
+the platform's shortcut modifier (Command on macOS).
 
 ## 17.3 Registration annotation and generated action entry
 
@@ -506,23 +529,29 @@ working ribbon UI. Author nested ribbon metadata only with that limitation in mi
 
 ## 17.13 Detached-window legacy path
 
-**Legacy.** Floating windows do not construct declarative profile-driven frames. `NbfxTabPane` creates a
-`BorderPane` containing the detached pane and asks `WindowEnvironment` for optional top bars. The first
-nonnull `DetachedBarsProvider` wins; deprecated `WindowEnvironmentContribution` is the fallback.
+**Legacy, profile-aware.** Floating windows do not construct declarative profile-driven frames.
+`NbfxTabPane` creates a `BorderPane` containing the detached pane and asks `WindowEnvironment` for
+optional top bars. The first nonnull `DetachedBarsProvider` wins; deprecated
+`WindowEnvironmentContribution` is the fallback. The manager resolves the window's effective profile
+once before show and passes it through `createDetachedBars`; `DefaultWindowEnvironment` publishes it as
+the exclusive per-window `ShellChromeProfile` in `DetachedBarsContext.services`.
 
 The IDE's `DetachedBars`:
 
-- creates a legacy `DetachedChromeProfile` (its inherited `id()` is therefore `"main"`, so refs
-  restricted to `floating-editor` do not match this floating window);
-- builds `ShellMenuBar` and `ShellToolBars` with generic builders;
+- reads the selected effective profile from the context instead of always using `main`;
+- wraps it in `DetachedChromeProfile`, whose `id()` is the selected profile id and whose predicates
+  intersect that profile with the legacy reduced File/Edit/View/Window/Help menus and
+  file/clipboard/edit toolbars;
+- builds `ShellMenuBar` and `ShellToolBars` with generic builders and the selected profile id, so
+  refs restricted to `floating-editor` or a product floating profile can match;
 - uses `IdeShellCommandResolver` bound to that window's selected document;
 - collects window-scoped commands in `DetachedBarsContext.scopedCommands`;
 - mirrors main toolbar visibility and disables drag handles;
 - implements `DisposableChrome` to unbind visibility and dispose dynamic menus.
 
 On a closing detached stage, the shell disposes collected scoped commands and calls
-`DisposableChrome.dispose()`. There is no default detached StatusBar in this path and
-`WindowOptions.profile` is not used to choose this chrome.
+`DisposableChrome.dispose()`. There is no default detached StatusBar in this path, and custom windows
+have no detached bars path. A full per-window declarative `ShellFrame`/region host is still target-only.
 
 The main IDE resolver also honors layer ownership before provider-scoped variants, follows the main
 pane's active document, and can dispatch Cut/Copy/Paste/Undo/Redo/Find to file or editor commands based
@@ -664,8 +693,9 @@ Thread. Do not perform blocking I/O there.
 | Context/MIME/language/profile filters | **Implemented** in `readForContext`; menu/toolbar builders intentionally use profile-only reads. |
 | Context-aware `buildOwned` with scoped disposal | **Implemented.** |
 | Icon/display/presentation overrides on every surface | **Partial.** Metadata is retained, but consumption varies and icon overrides are not resolved. |
+| Built-in pane/window commands | **Implemented.** Maximize/Minimize/Restore/Next/Previous/Hide/Close are registered with labels, shortcuts, enablement and Window-menu positions. |
 | Dedicated ribbon/brand renderers | **Target only.** |
-| MAIN/FLOATING/CUSTOM declarative chrome | **Target only** beyond the main frame; detached IDE bars remain **Legacy**. |
+| MAIN/FLOATING/CUSTOM declarative chrome | **Partial.** MAIN uses the selected profile; floating bars use the selected effective profile intersected with the IDE reduced surface; custom windows have no bars/`ShellFrame`. Detached IDE bars remain **Legacy**. |
 
 ## 17.18 Sources and tests
 
@@ -691,8 +721,14 @@ Thread. Do not perform blocking I/O there.
 - [`ToolBarContainer`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ToolBarContainer.java)
 - [`ViewMenuFactory`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ViewMenuFactory.java)
 - [`ShellRegionHostImpl`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImpl.java)
-- [`DynamicMenu`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/DynamicMenu.java)
+- [`ShellCommandsProvider`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProvider.java)
+- [`ActionIds`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/ActionIds.java)
+- [`Menus`](../../../nbfx-platform/nbfx.platform.menus/src/org/netbeans/modules/nbfx/platform/menus/Menus.java)
+- [`ActiveWindowContext`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ActiveWindowContext.java)
+- [`WindowChromeProfiles`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeProfiles.java)
+- [`DetachedChromeProfile`](../../../nbfx-ide/nbfx.ide.workbench/src/org/netbeans/modules/nbfx/ide/workbench/DetachedChromeProfile.java)
 - [`DetachedBars`](../../../nbfx-ide/nbfx.ide.workbench/src/org/netbeans/modules/nbfx/ide/workbench/DetachedBars.java)
+- [`DynamicMenu`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/DynamicMenu.java)
 - [`IdeShellCommandResolver`](../../../nbfx-ide/nbfx.ide.workbench/src/org/netbeans/modules/nbfx/ide/workbench/IdeShellCommandResolver.java)
 - [`NbfxTabPane`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java)
 
@@ -706,7 +742,9 @@ Thread. Do not perform blocking I/O there.
 - [`ActionSurfaceAcceptanceTest`](../../../nbfx-platform/nbfx.platform.actions/test/unit/src/org/netbeans/modules/nbfx/platform/actions/ActionSurfaceAcceptanceTest.java)
 - [`ShellMenuBarTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellMenuBarTest.java)
 - [`ShellToolBarsTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellToolBarsTest.java)
+- [`ShellCommandsProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java) — pane/window command shortcuts, enablement, open-window cycling and read-only list.
+- [`WindowChromeRuntimeTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java) — effective profile passed to detached bars and retained across undo/redo.
 - [`ShellRegionHostImplTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImplTest.java)
-- [`DetachedBarsTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/DetachedBarsTest.java)
+- [`DetachedBarsTest`](../../../nbfx-ide/nbfx.ide.workbench/test/unit/src/org/netbeans/modules/nbfx/ide/workbench/DetachedBarsTest.java) — selected detached profile id/intersection and reduced legacy surface.
 
 Continue with [chapter 18 — branding, theming, status, and overlays](18-branding-theming-status-and-overlays.md).

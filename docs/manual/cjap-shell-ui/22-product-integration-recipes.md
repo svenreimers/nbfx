@@ -20,7 +20,7 @@
 -->
 # 22. Product integration recipes
 
-These recipes use APIs available at baseline `60143d8f59`. They deliberately call out where a recipe
+These recipes use APIs available at baseline `9146a8487d`. They deliberately call out where a recipe
 is a current integration technique rather than the completed CJAP product model. Product code should
 import public API/SPI and JavaFX types, not `org.netbeans.modules.nbfx.platform.*` implementation
 types.
@@ -34,15 +34,20 @@ Navigation: [previous: threading, focus, and accessibility](21-threading-focus-a
 |---|---|---|
 | Neutral default shell with no application subclass | **Implemented** | `ShellAppProvider` selects `ShellApplication`; zero `ShellProvider`s select `DefaultShellFrame`. |
 | Product metadata through one `ProductProvider` | **Implemented** | Immutable validated metadata; duplicate/null/zero resolution rules. |
-| Product-driven main chrome profile through `ChromeProfilePolicyProvider` | **Implemented** | Selected before frame creation; mandatory matching policy when a product exists. |
+| Product-driven main chrome profile through `ChromeProfilePolicyProvider` | **Implemented** | Selected before frame creation, including a restored profile id; mandatory matching policy when a product exists. |
 | Product identity/icons/style/theme/layout/shell ids driving the whole runtime | **Target only** | Generic shell startup consumes only `chromeProfilePolicyId`; the other ids are metadata in this baseline. |
 | Declarative region/contribution/profile/action registration | **Implemented** | Annotation processors emit layer metadata; default frame mounts applicable main-window regions. |
 | Startup views through `@ViewRegistration` + `ViewProvider` service | **Legacy** | Existing view-area/window-system defaults and one-time introduction behavior. |
 | API-only custom `ShellProvider`/`ShellFrame` | **Implemented** | Exactly one provider; runtime host and exact DOCK root required; rollback on invalid composition. |
-| Profile-driven frames for floating/custom windows | **Target only** | Profiles are selected for the main frame; custom `WindowContent` does not invoke `ShellProvider`. |
+| Profile-aware floating windows and detached bars | **Implemented** | Floating windows resolve the effective profile before show and pass it to `WindowEnvironment.createDetachedBars(..., profile)`. |
+| Profile-driven frames for custom `WindowContent` windows | **Partial** | The custom window resolves profile/decoration, but custom content does not invoke `ShellProvider` or receive a framed `ShellFrame`. |
 | Custom `WindowContent` window with bounds persistence | **Implemented** | Stable id, remembered bounds, best-effort activation, and HIDE/CLOSE_CONTENT policies; custom REDOCK is rejected. |
-| Full custom-window content/session restore | **Target only** | Shell does not call `WindowContent.saveState()` or recreate custom windows. |
-| Save/reset main window state through `WindowSystem` | **Implemented** | `save` and `resetLayout` after load; reset clears workspace state and offers computed defaults to the sink, whose shell adapter applies geometry only. |
+| Custom-window content/session restore through `CustomWindowProvider` | **Implemented** | Shell captures `WindowContent.saveState()` payload/layout and recreates live custom windows through exactly one provider per stable id. |
+| Schema-2 all-window session, visibility and safe options | **Implemented** | `ViewStateStore` saves/loads `SessionState`; `WindowSink.snapshotSession()` reports MAIN/floating/custom windows. |
+| Save/reset main window state through `WindowSystem` | **Implemented** | `save` writes the all-window session; `resetLayout` clears workspace state and offers defaults to the sink, whose shell adapter applies MAIN geometry only. |
+| Pane capabilities, pane commands and window commands/cycling | **Implemented** | `WindowPane` capabilities gate maximize/minimize; Restore Minimized follows minimized availability; close/hide/next/previous are built in. |
+| Focus/action context observation | **Implemented** | `ActiveWindowContext` exposes active window/group/open windows; global context carries `WindowId`/`DockGroupId`; custom content publishes `LookupComponent`. |
+| Standalone layout-node XML snapshots | **Implemented** | `LayoutXml.readNode`/`writeNode` round-trip a `LayoutNode` without registry resolution. |
 | Generic content persistence/source routing | **Target only** | `ContentStateStore` is not wired; generic manager accepts ready-made content only. |
 
 ## 22.2 Default and custom composition at a glance
@@ -53,6 +58,7 @@ flowchart TD
         PV[ProductProvider\noptional but exactly one if present]
         CPP[ChromeProfilePolicyProvider\nrequired when ProductProvider exists]
         SP[ShellProvider\nzero or one]
+        CWP[CustomWindowProvider\none per stable custom id]
         REG[Region / contribution / profile / action / view annotations]
         SV[ViewProvider services]
     end
@@ -78,9 +84,13 @@ flowchart TD
     CM --> TABS[View/editor tabs and dock operations]
     DOCK --> TABS
     CM --> CREATE[WindowManager.createCustomWindow]
+    APP --> SESS[AppState sidecars + schema-2 ViewStateStore]
+    SESS --> RESTORE[Deferred restore: windows, visibility, safe options]
+    RESTORE --> CWP
+    CWP --> CREATE
     CREATE --> POLICY{WindowClosePolicy}
     POLICY -->|HIDE| HIDE[Keep window and content live]
-    POLICY -->|REDOCK| REJECT[Reject custom REDOCK]
+    POLICY -->|REDOCK| REJECT[Reject custom REDOCK, floating anchors first]
     POLICY -->|CLOSE_CONTENT| CLOSE[Dispose content and remove window]
 ```
 
@@ -96,7 +106,10 @@ Important composition rules:
 - A custom frame is a visual adapter. Runtime services, region lifecycle, and dock ownership remain
   shell-owned.
 - Custom `WindowContent` is a separate window recipe, not a custom main `ShellFrame`. Its
-  `WindowClosePolicy` controls hide versus content disposal; custom `REDOCK` is rejected.
+  `WindowClosePolicy` controls hide versus content disposal; custom `REDOCK` is rejected. Persisted
+  custom windows come back only through a `CustomWindowProvider` that supports their stable id.
+- Floating `REDOCK` is anchor-first: the saved original split/share position wins when it still
+  resolves against the current dock tree; otherwise the normal home/MAIN fallback applies.
 
 ## 22.3 Recipe: neutral default shell
 
@@ -250,7 +263,8 @@ Current validation/selection facts:
   window kind, policy fallback, neutral fallback. Unknown declared ids fall through; duplicate
   declared profile ids and a missing neutral fallback fail.
 - Main profile is published in `ShellContext.lookup()` before `ShellProvider.create`, and effective
-  `NATIVE`/`UNDECORATED` style is applied before the stage is shown.
+  `NATIVE`/`UNDECORATED` style is applied before the stage is shown. A valid persisted profile id is
+  tried after explicit profile/startup hint and before product policy; unknown ids fall through.
 
 **Target only limitation:** `Product.identity`, `icons`, `style`, `themePolicyId`, `layoutId`, and
 `shellId` are not consumed by `ShellApplication` in this baseline. Legacy `ShellBranding` still
@@ -542,7 +556,7 @@ a profile-driven frame.
 package example.windows;
 
 import java.util.Map;
-import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.StackPane;
 import org.netbeans.api.nbfx.shell.*;
 import org.openide.util.Lookup;
@@ -550,17 +564,29 @@ import org.openide.util.Lookup;
 public final class InspectorContent implements WindowContent {
 
     private final WindowId id;
-    private final StackPane root = new StackPane(new Label("Inspector"));
-    private final Lookup lookup = Lookup.EMPTY;
+    private final TextField text;
+    private final StackPane root;
+    private final Lookup lookup;
 
-    public InspectorContent(WindowId id) { this.id = id; }
+    /** Pass a live selection lookup, or Lookup.EMPTY to keep the previous global selection. */
+    public InspectorContent(WindowId id, Lookup lookup) {
+        this(id, lookup, "Inspector");
+    }
+
+    public InspectorContent(WindowId id, Lookup lookup, String initialText) {
+        this.id = id;
+        this.lookup = lookup;
+        this.text = new TextField(initialText);
+        this.root = new StackPane(text);
+    }
 
     @Override public StackPane root() { return root; }
     @Override public Lookup lookup() { return lookup; }
 
     @Override public WindowContentState saveState() {
-        // The shell does not currently call this or persist the result.
-        return new WindowContentState(id, null, Map.of());
+        // Called by the shell during session capture, on the FX thread.
+        // Use a LayoutNode instead of null if the content owns a layout snapshot.
+        return new WindowContentState(id, null, Map.of("text", text.getText()));
     }
 
     @Override public void close() {
@@ -578,7 +604,7 @@ WindowManager windows = shellWindow.windowManager();
 WindowId id = WindowId.of("example:window.inspector");
 WindowOptions options = new WindowOptions(
         WindowKind.CUSTOM,
-        null,           // profile: recorded in state id only; no custom frame is built
+        null,           // optional profile; custom content is not a ShellProvider frame
         "Inspector",
         null,           // optional ResourceRef icon
         shellWindow.stage(),
@@ -588,7 +614,8 @@ WindowOptions options = new WindowOptions(
         true,           // remember bounds by stable WindowId
         null);          // decoration; 11-arg constructor defaults to CLOSE_CONTENT
 
-DockWindow window = windows.createCustomWindow(id, options, new InspectorContent(id));
+DockWindow window = windows.createCustomWindow(id, options,
+        new InspectorContent(id, Lookup.EMPTY));
 ```
 
 The canonical record constructor takes a twelfth `WindowClosePolicy` argument. To keep the window and
@@ -609,7 +636,7 @@ WindowOptions hideOptions = new WindowOptions(
         WindowClosePolicy.HIDE);
 
 DockWindow hiddenOnClose = windows.createCustomWindow(
-        id, hideOptions, new InspectorContent(id));
+        id, hideOptions, new InspectorContent(id, Lookup.EMPTY));
 ```
 
 `closePolicy` itself is nonnull; the 11-argument compatibility constructor supplies
@@ -623,23 +650,220 @@ Current behavior:
 - Owner, modality, title, icon, decoration, resizability, position, and dimensions are applied before
   show. Missing/invalid icon resources log and keep the default icon.
 - `show()` uses `WindowActivation`: `show`, `toFront`, then `requestFocus`. This is best-effort window
-  activation, not tab/logical-context selection.
-- `layout()` is null. `state()` contains geometry and the explicit profile id, but no custom content
-  payload.
+  activation, not tab/logical-context selection. Focus is then published through
+  `ActiveWindowContext`.
+- `layout()` is null. `state()` contains geometry and the profile id. `WindowContent.saveState()` is
+  now called by shell/session capture, not by `CustomWindow` itself; its payload and optional layout
+  are persisted in the custom-window sidecar in `AppState`.
+- `lookup()` is read when the content becomes active. A live lookup can follow later selection changes;
+  an empty lookup keeps the previous selection-bearing global context instead of blanking it. Custom
+  content is published as `ActiveComponent.LookupComponent`.
 - `HIDE`: native close requests and `DockWindow.close()` hide the window but keep it live/enumerated;
   `WindowContent.close()` is not called and `show()` can reactivate it.
 - `REDOCK`: rejected by `createCustomWindow` with `IllegalArgumentException("Custom windows cannot
-  redock content")`; the public redock operation accepts floating windows only.
+  redock content")`; the public redock operation accepts floating windows only. Floating `REDOCK` is
+  anchor-first before its home/MAIN fallback.
 - `CLOSE_CONTENT` (the 11-argument default): native/programmatic close disposes `WindowContent` once,
   removes the window, and prevents re-showing. A closed `show()` throws `IllegalStateException`.
 - `rememberBounds` saves on hide/close and restores by `WindowId`, overriding constructor dimensions
-  and clamping to visible screens.
-- `WindowContent.saveState()` is not called by `CustomWindow`; products must persist their own opaque
-  content state and recreate custom windows after restart.
-- `WindowOptions.profile` does not select chrome or invoke `ShellProvider` for this window. Explicit
-  decoration still applies.
+  and clamping to visible screens. Schema-2 session entries can override visibility and safe options
+  at restore; a hidden persisted window is recreated without being shown.
+- `WindowOptions.profile` does not invoke `ShellProvider` for this window. The resolved profile and
+  explicit decoration still apply to the custom stage.
 
-## 22.8 Recipe: startup and on-demand views
+To survive a restart, register a `CustomWindowProvider` for the stable id and recreate content from the
+received `WindowContentState`; see [the custom-window restore recipe](#228-recipe-restore-custom-windows).
+
+## 22.8 Recipe: restore custom windows
+
+Custom-window restore is a two-part contract: the shell persists the window descriptor and opaque
+content state, and the product supplies a `CustomWindowProvider` that recreates content for the same
+stable `WindowId`.
+
+```mermaid
+sequenceDiagram
+    participant Shell as ShellApplication
+    participant WM as DefaultWindowManager
+    participant Content as WindowContent
+    participant Store as AppState and ViewStateStore
+    participant Provider as CustomWindowProvider
+
+    Shell->>WM: captureCustomWindows
+    WM->>Content: saveState()
+    Content-->>WM: payload + optional LayoutNode
+    WM->>Store: custom sidecar + schema-2 session entry
+    Note over Shell: next launch, after MAIN layout restore
+    Shell->>Store: load session + custom sidecars
+    Shell->>WM: restoreCustomWindows(session)
+    WM->>Provider: supports(id) and restore(id, state)
+    Provider-->>WM: CustomWindowRestoration(options, content)
+    WM->>WM: merge persisted visibility/options, show only if visible
+```
+
+```java
+package example.windows;
+
+import org.netbeans.api.nbfx.shell.*;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.ServiceProvider;
+
+@ServiceProvider(service = CustomWindowProvider.class)
+public final class InspectorWindowProvider implements CustomWindowProvider {
+
+    static final WindowId ID = WindowId.of("example:window.inspector");
+
+    @Override
+    public boolean supports(WindowId id) {
+        return ID.equals(id);
+    }
+
+    @Override
+    public CustomWindowRestoration restore(WindowId id, WindowContentState state) {
+        // Payload/layout may come from different saves; be defensive.
+        String text = state.payload().getOrDefault("text", "Inspector");
+        WindowOptions defaults = new WindowOptions(
+                WindowKind.CUSTOM, null, "Inspector", null, null, false,
+                500, 350, true, true, null, WindowClosePolicy.HIDE);
+        return new CustomWindowRestoration(defaults,
+                new InspectorContent(id, Lookup.EMPTY, text));
+    }
+}
+```
+
+Rules and failure behavior:
+
+- Register exactly one provider per stable id. Zero or multiple matching providers leave the
+  persisted descriptor unresolved and do not delete it; the next launch can try again.
+- `restore` runs on FX and must return unattached content with `WindowKind.CUSTOM` options and a
+  non-`REDOCK` close policy. The shell owns the returned content's host lifecycle.
+- Persisted session entries override geometry, visibility and the safe option fields. The floating
+  layout sidecar keeps tabs and redock anchors; the custom-window sidecar keeps the content
+  payload/layout. A hidden window is recreated without being shown, and the window's product defaults
+  remain the fallback for fields the session did not store.
+- A provider/restore failure closes any returned content, keeps the descriptor unresolved and logs;
+  malformed or oversized payload/layout falls back to the previous good value.
+- Schema 2 in `ViewStateStore` stores each window's `WindowState`, visibility and options under
+  `session/windows/<hashed id>`. A legacy schema-1 main snapshot is migrated once and retained as a
+  backup; an unknown future schema is read through that backup and not overwritten.
+
+`WindowContentState.layout` can carry a `LayoutNode` directly. If the product wants its own serialized
+form inside the opaque payload, `LayoutXml.readNode`/`writeNode` round-trip a standalone subtree:
+
+```java
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import org.netbeans.api.nbfx.layout.LayoutNode;
+import org.netbeans.api.nbfx.layout.LayoutXml;
+import org.netbeans.api.nbfx.shell.WindowContentState;
+import org.netbeans.api.nbfx.shell.WindowId;
+
+static WindowContentState saveSubtree(WindowId id, LayoutNode subtree) throws java.io.IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    LayoutXml.writeNode(subtree, out);
+    return new WindowContentState(id, null,
+            Map.of("layoutXml", out.toString(StandardCharsets.UTF_8)));
+}
+
+static LayoutNode loadSubtree(WindowContentState state) throws java.io.IOException {
+    String xml = state.payload().get("layoutXml");
+    if (xml == null) {
+        return null;
+    }
+    try (ByteArrayInputStream in = new ByteArrayInputStream(
+            xml.getBytes(StandardCharsets.UTF_8))) {
+        return LayoutXml.readNode(in);
+    }
+}
+```
+
+The standalone form rejects a `Slot` root, duplicate group/slot references, excessive depth/count/size
+and malformed XML; unknown namespaced ids are preserved for the caller.
+
+## 22.9 Recipe: pane capabilities, window commands and focus context
+
+Pane capabilities come from the `WindowPane` declaration. `@PaneRegistration` covers
+id/kind/area/lifecycle but has no capability attribute; `capabilities` is read from the
+`NbFx/WindowPanes/<id>` layer entry (authored directly, or added to the entry generated from the
+annotation):
+
+```xml
+<folder name="NbFx">
+    <folder name="WindowPanes">
+        <file name="TOOLS">
+            <attr name="kind" stringvalue="VIEW"/>
+            <attr name="displayName" stringvalue="Tools"/>
+            <attr name="area" stringvalue="explorer"/>
+            <attr name="position" intvalue="30"/>
+            <attr name="capabilities"
+                  stringvalue="CLOSABLE MOVABLE REORDERABLE DETACHABLE ACCEPTS_DROPS"/>
+        </file>
+    </folder>
+</folder>
+```
+
+An empty capability set keeps the neutral role/kind defaults: MAIN/editor panes maximize but do not
+minimize; docked view panes support minimize/maximize/detach/close; detached panes do not
+maximize/minimize/detach; slide panes are close-only. A non-empty declared set replaces those
+defaults. Maximize Pane and Minimize Pane check the focused pane's resolved capabilities; Restore
+Minimized is **not** capability-gated and is enabled solely by the sliding area's minimized
+availability.
+
+The platform registers these built-in commands (`ActionIds`): `MAXIMIZE_PANE`, `MINIMIZE_PANE`,
+`RESTORE_MINIMIZED`, `CLOSE_WINDOW`, `HIDE_WINDOW`, `NEXT_WINDOW` and `PREVIOUS_WINDOW`. Add ordinary
+action references to expose them in a product menu/toolbar:
+
+```java
+import org.netbeans.api.nbfx.actions.ActionIds;
+import org.netbeans.api.nbfx.actions.ActionReference;
+
+@ActionReference(id = ActionIds.NEXT_WINDOW, path = "Menus/Window", position = 10,
+        profiles = {"example.main"})
+@ActionReference(id = ActionIds.PREVIOUS_WINDOW, path = "Menus/Window", position = 20,
+        profiles = {"example.main"})
+@ActionReference(id = ActionIds.CLOSE_WINDOW, path = "Menus/Window", position = 30,
+        profiles = {"example.main"})
+@ActionReference(id = ActionIds.HIDE_WINDOW, path = "Menus/Window", position = 40,
+        profiles = {"example.main"})
+public final class WindowMenuActions {
+    private WindowMenuActions() { }
+}
+```
+
+Close/Hide are disabled while MAIN is active; cycling is disabled with fewer than two open windows.
+The commands observe `ActiveWindowContext` and call the matching `DockWindow.show()`/close/hide. To
+activate a known custom window from product code, keep the `WindowManager` from the shell integration
+and resolve the handle by id:
+
+```java
+void showInspector(WindowManager windows) {
+    WindowId id = WindowId.of("example:window.inspector");
+    windows.windows().stream()
+            .filter(window -> id.equals(window.id()))
+            .findFirst()
+            .ifPresent(DockWindow::show); // FX thread; best-effort OS activation
+}
+```
+
+For focus-aware actions, read the global context on FX:
+
+```java
+import org.netbeans.api.nbfx.layout.DockGroupId;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.openide.util.Lookup;
+import org.openide.util.Utilities;
+
+Lookup context = Utilities.actionsGlobalContext();
+WindowId activeWindow = context.lookup(WindowId.class);
+DockGroupId activeGroup = context.lookup(DockGroupId.class); // may be null
+```
+
+`ActiveWindowContext` is the observable alternative when a component needs to react to window/group
+changes. Custom window content can publish its own selection by returning a non-empty live lookup from
+`WindowContent.lookup()`; an empty lookup deliberately keeps the previous selection.
+
+## 22.10 Recipe: startup and on-demand views
 
 Use `@ViewRegistration` for default/restorable tabs and `ViewManager` for user actions:
 
@@ -671,7 +895,7 @@ Current contracts and caveats:
   They are suitable for UI initialization, not for forcing a view to survive a contradictory saved
   layout.
 
-## 22.9 Recipe: save and reset layout
+## 22.11 Recipe: save and reset layout
 
 Resolve `WindowSystem` from global lookup and call it on FX after the shell has loaded:
 
@@ -687,21 +911,24 @@ Current `DefaultWindowSystem` behavior:
 
 - `init` discovers view registrations once; `load` merges persisted state over defaults; `show` makes
   the main window visible.
-- `save` snapshots through `WindowSink` and writes the workspace `ViewStateStore`; listeners surround
-  the operation.
-- `resetLayout` clears that workspace store and passes a newly computed default `WindowState`
-  (layer-derived areas/startup view ids and view payloads) to `WindowSink.apply`. It does not rerun
-  `init`.
-- the current `ShellApplication` sink applies only geometry/maximized state, with legacy bounds as a
-  fallback; it ignores `WindowState.areas()` and view payloads. Therefore this call does not reset the
-  live pane/tab layout, and it does not clear the separate legacy `AppState`/`SessionRestorer` layout.
+- `save` calls `WindowSink.snapshotSession()` and writes the schema-2 all-window `SessionState` into
+  the workspace `ViewStateStore`; listeners surround the operation. Custom-window payload/layout
+  sidecars are captured separately by `captureSession()`/`AppState`.
+- `resetLayout` clears the workspace store (including the schema-2 session) and passes a newly
+  computed default MAIN `WindowState` (layer-derived areas/startup view ids and view payloads) to
+  `WindowSink.apply`. It does not rerun `init` or recreate custom/floating windows.
+- the current `ShellApplication` sink applies only MAIN geometry/maximized state, with legacy bounds
+  as a fallback; it ignores `WindowState.areas()` and view payloads. Therefore this call does not
+  reset the live pane/tab layout, and it does not clear the separate `AppState`/`SessionRestorer`
+  layout or custom-window sidecars.
+- normal startup restores the session and custom/floating windows; `resetLayout` is not a restore.
 - Calls before `load`, duplicate `init`, and duplicate `load` throw `IllegalStateException`.
 
 Reset scope is limited:
 
 - it does not clear toolbar arrangement/hidden state, editor view settings, introduced-view markers,
-  custom-window bounds, or product-owned content payloads;
-- it does not restore a complete `SessionState` or all custom/floating windows;
+  custom-window bounds/descriptors, or product-owned content payloads;
+- it does not recreate custom/floating windows or apply a complete `SessionState` to the live shell;
 - generic `ContentStateStore` is not involved;
 - the neutral platform menu contains a `resetWindows` reference, but the platform-only shell does not
   provide the IDE's reset command implementation. A product must wire an action to the API above if
@@ -710,7 +937,7 @@ Reset scope is limited:
 For a product-owned save/reset command, implement `Command`, resolve `WindowSystem` at execution time,
 and report errors to the user rather than failing silently. Keep UI work on FX.
 
-## 22.10 Recipe: testing a product integration
+## 22.12 Recipe: testing a product integration
 
 ### Pure API tests
 
@@ -789,12 +1016,19 @@ Test checklist:
 - startup view first run, persisted omission, newly introduced default, and missing host pane;
 - custom window duplicate id, attached root, HIDE versus CLOSE_CONTENT, REDOCK rejection, activation,
   one-time content close, remembered bounds;
+- `WindowContent.saveState()` capture, payload/layout round-trip, hidden restore, missing/ambiguous
+  provider retention, and schema-2 option/visibility override;
+- all-window `snapshotSession()` (active id, reserved/duplicate filtering, synthesized MAIN) and the
+  post-restore baseline;
+- pane capability defaults/declared override, Close/Hide gating and window-cycling wrap;
+- active window/group publication order, MAIN fallback, and `LookupComponent`/empty-lookup context;
 - `WindowSystem` lifecycle guards and reset scope;
 - FX-thread rejection for frame/region lifecycle and no worker-thread scene mutation;
 - generic content veto/dispose and tab close deferred past a same-pulse move;
+- internal pointer join/split/detach undo and policy rejection without direct fallback;
 - external drop target/source order, legacy fallback, first rejection, and announcements.
 
-## 22.11 Integration errors and recovery
+## 22.13 Integration errors and recovery
 
 | Error | Current outcome | Product response |
 |---|---|---|
@@ -809,10 +1043,13 @@ Test checklist:
 | Missing view host pane | `ViewManager` logs and returns | Register the pane/area or choose an available default location. |
 | Invalid view/action/drop registration | Compile-time processor error | Fix annotation/type/token/constructor; do not work around with runtime reflection. |
 | Duplicate custom window id / attached root / wrong kind / custom REDOCK policy | `IllegalArgumentException` | Use a fresh stable id/root, `WindowKind.CUSTOM`, and HIDE or CLOSE_CONTENT. |
+| Missing or ambiguous `CustomWindowProvider` | Window is skipped, descriptor retained, warning logged | Register exactly one provider for the id; do not delete the persisted descriptor as a workaround. |
+| Provider returns wrong kind/REDOCK or attached content | Restoration fails, returned content is closed, descriptor retained | Return CUSTOM + HIDE/CLOSE_CONTENT and fresh unattached content. |
+| Corrupt/unsupported saved window schema | Read falls back to legacy/backup or defaults; unsupported future schema is not overwritten | Keep the store intact; diagnose the warning instead of clearing preferences blindly. |
 | Save/reset before load | `IllegalStateException` | Run after shell startup/load on FX. |
 | Background shutdown timeout/failure | Logged; FX callback still schedules exit | Make cleanup bounded/idempotent; do not rely on UI work during shutdown. |
 
-## 22.12 Source and test map
+## 22.14 Source and test map
 
 ### Composition and metadata
 
@@ -851,12 +1088,23 @@ Test checklist:
   [`WindowClosePolicy`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowClosePolicy.java),
   [`WindowContent`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowContent.java),
   [`WindowContentState`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowContentState.java),
-  [`DockWindow`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/DockWindow.java)
+  [`CustomWindowProvider`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/CustomWindowProvider.java),
+  [`CustomWindowRestoration`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/CustomWindowRestoration.java),
+  [`WindowSink`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowSink.java),
+  [`SessionState`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/SessionState.java),
+  [`SessionWindowState`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/SessionWindowState.java),
+  [`DockWindow`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/DockWindow.java),
+  [`ActiveWindowContext`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ActiveWindowContext.java)
 - [`CustomWindow`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java),
   [`WindowActivation`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowActivation.java),
   [`DefaultWindowManager`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java)
+  (custom capture/restore, focus wiring), [`ShellCommandsProvider`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProvider.java),
+  [`PaneCapabilities`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilities.java)
 - [`WindowSystem`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowSystem.java),
-  [`DefaultWindowSystem`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DefaultWindowSystem.java)
+  [`DefaultWindowSystem`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DefaultWindowSystem.java),
+  [`ViewStateStore`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/ViewStateStore.java),
+  [`LayoutXml`](../../../nbfx-platform/nbfx.api.layout/src/org/netbeans/api/nbfx/layout/LayoutXml.java),
+  [`LayoutNode`](../../../nbfx-platform/nbfx.api.layout/src/org/netbeans/api/nbfx/layout/LayoutNode.java)
 
 ### Tests
 
@@ -876,14 +1124,30 @@ Test checklist:
 - [`CustomWindowTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java)
   covers enumeration, default content close, HIDE, custom REDOCK rejection, duplicate/attached roots,
   and remembered bounds.
+- [`CustomWindowStateTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java)
+  covers payload/layout generations, pruning, safe options, hidden restore and invalid REDOCK fallback.
+- [`ShellSessionSnapshotTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellSessionSnapshotTest.java)
+  covers all-window snapshot filtering, synthesized MAIN, active fallback and safe options.
+- [`SessionRestorerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java)
+  covers hidden/restored windows, identity reservation, anchor-first redock and focus fallback.
 - [`WindowManagerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java)
   covers floating HIDE/REDOCK/CLOSE_CONTENT behavior, and
   [`WindowActivationTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowActivationTest.java)
   covers show/toFront requests.
+- [`FocusControllerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/FocusControllerTest.java)
+  and [`NbfxGlobalContextProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java)
+  cover active window/group publication and `LookupComponent`/global context.
+- [`ShellCommandsProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java)
+  and [`PaneCapabilitiesTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilitiesTest.java)
+  cover command gating/cycling and capability defaults.
+- [`TabDropUndoTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java)
+  covers pointer join/split/detach undo.
 - [`FxWindowSystemTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java)
-  covers save/reset/lifecycle guards and default fallback.
+  covers save/reset/lifecycle guards, session baseline and default fallback.
+- [`LayoutXmlTest`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutXmlTest.java)
+  covers standalone `readNode`/`writeNode` round-trips, bounds and root validation.
 
-## 22.13 Current vs target
+## 22.15 Current vs target
 
 The [target product reference](../../reference/cjap-shell-ui.md#5-product-metadata) expects one product
 metadata source to drive identity, theme, layout, shell, profiles, packaging, and associations. The
@@ -892,8 +1156,10 @@ does not yet consume most of those ids.
 
 The [target frame reference](../../reference/cjap-shell-ui.md#9-shell-frame-and-declarative-chrome)
 expects a custom shell to use the runtime region host and exact DOCK root; that part is implemented and
-covered. Per-window profile-driven frames, complete multiwindow/session restore, anchored overlays,
-generic content/source persistence, and full product-owned layout/theming remain **Target only** or
-**Partial** as shown in the matrix.
+covered. The baseline also has profile-aware floating chrome, provider-based custom-window restore,
+schema-2 session/visibility/options, pane capabilities, built-in window/pane commands and observable
+focus/action context. Per-window `ShellProvider` frames for custom content, anchored overlays, generic
+content/source persistence, the public three-fact focus/overlay precedence model, and full
+product-owned layout/theming remain **Target only** or **Partial** as shown in the matrix.
 
 Next: [23. Public API catalog](23-public-api-catalog.md).

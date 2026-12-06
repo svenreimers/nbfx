@@ -20,7 +20,7 @@
 -->
 # 19. Content, view, and editor lifecycle
 
-This chapter describes the content lifecycle at baseline `60143d8f59`. The important distinction is
+This chapter describes the content lifecycle at baseline `9146a8487d`. The important distinction is
 between the **generic content model**, the **per-shell generic manager**, and the older
 **editor-tab manager** that happens to have the same simple class name.
 
@@ -38,7 +38,9 @@ Navigation: [previous: branding, theming, status, and overlays](18-branding-them
 | Editor file/tab operations through `org.netbeans.api.nbfx.editor.ContentManager` | **Legacy** | The older, file-oriented interface and its service remain the actual editor-tab API. |
 | Manager-driven source routing, content recreation, and programmatic tab close | **Target only** | The generic manager accepts ready-made content; it has no `open(ContentSource)` or factory registry. |
 | Selection synchronization from every tab/window into `activeContent()` | **Target only** | Selection changes do not update the generic manager's active value. |
-| Automatic `ContentStateStore`/`ContentFactory` session integration | **Target only** | The store exists, but the shell neither constructs it nor saves/restores content through it. |
+| Automatic `ContentStateStore`/`ContentFactory` session integration | **Target only** | The store exists, but the shell neither constructs it nor saves/restores generic content through it. |
+| Custom-window `WindowContent.saveState()` and layout snapshot persistence | **Implemented** | Session capture reads each live custom-window content state; payload/layout are stored in the custom-window sidecar and restored through a product provider. |
+| Custom-content action context | **Implemented** | A focused custom window publishes `ActiveComponent.LookupComponent`; the global context carries that lookup plus active `WindowId`/`DockGroupId`. |
 | Complete host/manager ownership protocol and shutdown disposal | **Partial** | Manager close/dispose works, but it does not detach a tab or close every open item at shell stop. |
 
 ## 19.2 The generic content contract
@@ -203,14 +205,16 @@ sequenceDiagram
 The shell removes both lifecycle listeners in `stop()` before pane disposal. It does **not** iterate
 `contentManager.openContent()` and close every item. Consequently, the manager has no explicit
 `closeAll`/`dispose` lifecycle method, and generic products must not assume shell stop performs a
-normal manager close for arbitrary content.
+normal manager close for arbitrary content. Session capture also calls the window manager's
+`captureCustomWindows(appState)`, which is the path that invokes each live custom window's
+`WindowContent.saveState()`; this is separate from the generic content manager's open set.
 
 ## 19.5 `DefaultContentManager` algorithms
 
 Implementation:
 [`DefaultContentManager`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/DefaultContentManager.java).
-All public methods are `synchronized`; `openContent()` returns `List.copyOf`, and `activeContent()`
-returns a read-only JavaFX object property.
+`open`, `close`, `find` and `openContent()` are `synchronized`; `activeContent()` is not synchronized
+and returns a read-only JavaFX object property. `openContent()` returns a `List.copyOf` snapshot.
 
 ### Open
 
@@ -379,19 +383,69 @@ and
 | Editor tab close | `CloseConfirmation` before removal; adapter then allows | Shell lifecycle unregisters through `EditorContext`, which disposes the document. |
 | Editor close without manager entry | Same tab confirmation if user-initiated | Fallback `EditorContext.unregister`. |
 | Detached window close — `HIDE` | Native/programmatic close is consumed and hides the window | Window, pane, tabs, and content stay live and managed; no generic manager close. |
-| Detached window close — `REDOCK` | Native/programmatic close is consumed | When a home/fallback target exists, tabs move there and detached chrome closes with content preservation; content instances and open registrations are retained. |
+| Detached window close — `REDOCK` | Native/programmatic close is consumed | The whole floating group first reattaches at its saved original split/share anchor when that anchor still resolves against the current tree; otherwise tabs move to their normal home or MAIN. Detached chrome closes with content preservation, and content instances/open registrations are retained. |
 | Detached window close — `CLOSE_CONTENT` | Legacy detached `CloseConfirmation`, then window cleanup | Editor documents are unregistered/disposed through `EditorContext`; this is not a uniform generic `ContentManager.close` pass. |
 | Shell `stop()` | Normal quit confirmation happened earlier, if requested | Listeners are removed; there is no generic close-all pass. |
 
 `WindowClosePolicy` selects the detached-window behavior. `HIDE` and `REDOCK` preserve content;
-`CLOSE_CONTENT` enters the legacy editor/window cleanup path. None of these is a generic manager
-close-all operation.
+`REDOCK` is anchor-first, so a persisted original anchor wins over the normal home/MAIN fallback only
+while the dock tree still matches. `CLOSE_CONTENT` enters the legacy editor/window cleanup path.
+None of these is a generic manager close-all operation, and custom product windows reject `REDOCK`.
 
 `CloseConfirmation` offers Save/Discard/Cancel, suppresses Save for locked documents, avoids prompting
 for a modified document when another clone remains open, and aborts close when saving fails. See
 [`CloseConfirmation`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CloseConfirmation.java).
 
-## 19.9 `ContentStateStore` is not wired into the shell
+## 19.9 Custom-window content state and action context
+
+A `WindowContent` is not a generic `Content`; it has its own host lifecycle and persistence hook:
+
+```java
+public interface WindowContent extends AutoCloseable {
+    Node root();
+    Lookup lookup();
+    WindowContentState saveState();
+    @Override default void close() {}
+}
+```
+
+`lookup()` is read when the custom window's content becomes active. A live lookup can follow later
+selection changes; an **empty** lookup is a follower, so it does not blank the previous
+selection-bearing global context. The shell publishes the active custom content as
+[`ActiveComponent.LookupComponent`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ActiveComponent.java),
+the sealed variant for arbitrary product content that is neither a view nor an editor tab. On window
+focus it publishes `new LookupComponent(content.lookup())`; on `WINDOW_HIDDEN` it republishes the
+current pane only when this custom component is still the active one, so a background close does not
+pull the context away from another focused window. `NbfxGlobalContextProvider` treats a non-empty
+lookup as the new selection and an empty one as “keep the last selection,” and it adds the active
+`WindowId` and `DockGroupId` to the global action lookup (see
+[chapter 21](21-threading-focus-and-accessibility.md)).
+
+### `saveState()` capture and restoration
+
+`CustomWindow` itself does not call `saveState()`. During shell session capture,
+`SessionRestorer.captureSession` asks the window manager to `captureCustomWindows`, which reads every
+live custom window's `WindowContentState`. The payload and optional `LayoutNode` are stored in the
+custom-window sidecar in `AppState` using fixed-length hashed keys, generation-tagged chunks and
+strict reads. Capture is best effort:
+
+- a throwing/null `saveState()` keeps the previous good payload and logs;
+- an oversized payload or layout falls back to the previous persistable value;
+- unresolved persisted descriptors are retained, so a temporarily missing provider does not delete a
+  window;
+- only an explicit non-`HIDE` close (for example `CLOSE_CONTENT`) removes the descriptor.
+
+Restoration goes through `CustomWindowProvider`: the provider recreates content for the stable id and
+receives a `WindowContentState` whose payload and layout may be stale, independently saved, or
+`null`. The shell merges persisted visibility and the safe option fields (title, decoration, close
+policy, resizability, remembered bounds) before the first show. Hidden windows are recreated without
+being shown. `WindowContentState.layout` is opaque to the shell; a content implementation can
+round-trip a `LayoutNode` with `LayoutXml.readNode`/`writeNode` if it wants to persist its own subtree.
+
+This custom-window payload path is distinct from generic `ContentStateStore`/`ContentFactory`; the
+latter is still not used by the shell for generic content.
+
+## 19.10 `ContentStateStore` is not wired into the shell
 
 [`ContentStateStore`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/ContentStateStore.java)
 is a public class in an implementation package, not a public API-module service.
@@ -410,9 +464,11 @@ is a public class in an implementation package, not a public API-module service.
 The only construction outside the class is in
 [`ContentStateStoreTest`](../../../nbfx-platform/nbfx.platform.content/test/unit/src/org/netbeans/modules/nbfx/platform/content/ContentStateStoreTest.java),
 using its package-visible preferences-node constructor. `ShellApplication` has no store field and no
-save/load calls. Ordering, group membership, and window placement remain window-state concerns.
+save/load calls for generic content. Custom-window `WindowContentState` payloads use the separate
+`AppState` descriptor path described in section 19.9. Ordering, group membership, and window placement
+remain window-state concerns.
 
-## 19.10 Copyable generic-content example
+## 19.11 Copyable generic-content example
 
 This compiles against the current generic API. It demonstrates lifecycle ownership only; opening the
 content does **not** create a tab. Run `open`/`close` on the FX thread when the node is part of a live
@@ -478,9 +534,8 @@ ContentManager manager = shellLookup.lookup(ContentManager.class);
 NoteContent note = new NoteContent("draft-1");
 manager.open(note);                       // No tab is created.
 manager.find(note.id()).orElseThrow();    // Identity lookup.
-manager.close(note);                      // Vetoed while modified.
 note.markModified();
-manager.close(note);                      // Still vetoed.
+manager.close(note);                      // Vetoed while modified.
 note.markSaved();
 manager.close(note);                      // Calls close(), then dispose().
 ```
@@ -489,16 +544,19 @@ For a view, prefer `ViewProvider` + `ViewManager.show`; for a file editor, prefe
 `ContentManager`. There is no current generic-public-API operation that turns an arbitrary
 `ContentManager.open(content)` call into a docked tab.
 
-## 19.11 Threading, accessibility, and errors
+## 19.12 Threading, accessibility, and errors
 
 - **Threading — Implemented/Partial:** shell calls occur on the FX thread. `DefaultContentManager` is
   synchronized for headless tests, but it does not marshal calls or JavaFX-property notifications to
   FX. A live-shell product must call it on FX. `ContentStateStore` is synchronized and JavaFX-free at
-  its own code level.
+  its own code level. Custom-window `WindowContent.saveState()`/`lookup()` and provider `restore(...)`
+  are called on FX during capture/restore.
 - **Accessibility — Partial:** content supplies its node, localized title, and lookup. The shell does
   not assign an accessible role/name to arbitrary content or synchronize generic active content with
-  assistive technology. View/editor tabs use JavaFX control semantics; product content remains
-  responsible for its own accessible name, role, keyboard traversal, and state.
+  assistive technology. A custom window's content also owns its own accessible names/roles; the
+  `LookupComponent` bridge changes the action context, not the accessibility tree. View/editor tabs use
+  JavaFX control semantics; product content remains responsible for its own accessible name, role,
+  keyboard traversal, and state.
 - **Errors:** null `open` throws `NullPointerException`; null/unknown/stale close is a no-op; a close
   veto is silent. `canClose()` runs before any state mutation, so an exception from it propagates with
   the open set and active value unchanged. After the veto passes, removal/active advancement happen
@@ -508,7 +566,7 @@ For a view, prefer `ViewProvider` + `ViewManager.show`; for a file editor, prefe
 - **Ownership:** hosts detach; the manager closes/disposes. The current adapters delegate final view
   or editor resource ownership, so their own `dispose()` methods are intentionally no-ops.
 
-## 19.12 Source and test map
+## 19.13 Source and test map
 
 ### Implementing source
 
@@ -521,6 +579,11 @@ For a view, prefer `ViewProvider` + `ViewManager.show`; for a file editor, prefe
   [`ContentRequirements`](../../../nbfx-platform/nbfx.api.content/src/org/netbeans/api/nbfx/content/ContentRequirements.java)
 - [`DefaultContentManager`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/DefaultContentManager.java),
   [`ContentStateStore`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/ContentStateStore.java)
+- [`WindowContent`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowContent.java),
+  [`WindowContentState`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowContentState.java),
+  [`CustomWindowProvider`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/CustomWindowProvider.java),
+  [`CustomWindowRestoration`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/CustomWindowRestoration.java),
+  [`ActiveComponent`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ActiveComponent.java)
 - [`ViewContent`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewContent.java),
   [`ViewProvider`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ViewProvider.java),
   [`ViewTabs`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ViewTabs.java)
@@ -531,7 +594,11 @@ For a view, prefer `ViewProvider` + `ViewManager.show`; for a file editor, prefe
   [`NbfxTabPane`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java)
   (deferred close and fallbacks)
 - [`ContentManagerService`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ContentManagerService.java),
-  [`DefaultWindowManager`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java),
+  [`DefaultWindowManager`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java)
+  (`captureCustomWindows`/`restoreCustomWindows`/`wireCustomActiveComponent`),
+  [`CustomWindow`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java),
+  [`AppState`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java)
+  (custom-window descriptors),
   [`FloatingWindow`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FloatingWindow.java),
   [`WindowClosePolicy`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowClosePolicy.java)
 
@@ -546,17 +613,27 @@ For a view, prefer `ViewProvider` + `ViewManager.show`; for a file editor, prefe
   [`EditorContentLifecycleTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/EditorContentLifecycleTest.java)
 - [`WindowManagerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java)
   covers floating `HIDE` and `REDOCK` close policies.
+- [`CustomWindowStateTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java)
+  covers custom payload/layout round-trips, generations, pruning and session-option overrides.
+- [`SessionRestorerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java)
+  covers hidden restore, identity reservation, anchor-first redock and restored focus fallback.
+- [`NbfxGlobalContextProviderTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java)
+  covers `LookupComponent`, empty-lookup retention, and active window/group in the global context.
 
-## 19.13 Current vs target
+## 19.14 Current vs target
 
 The [target content reference](../../reference/cjap-shell-ui.md#11-content-and-documents) keeps the
 same `Content`/`ContentManager` names but adds source routing and expects view/editor documents to
 share a fully synchronized lifecycle. The baseline has the vocabulary, one per-shell manager, and
 tab adapters; it does not have generic source handling, factory-driven recreation, manager-driven
-selection, automatic content-state persistence, or a manager close-all phase.
+selection, automatic generic-content-state persistence, or a manager close-all phase. Custom-window
+content is the exception: its opaque `WindowContentState` is captured by the shell/session, persisted
+in `AppState`, and recreated through `CustomWindowProvider`. That does not wire `ContentStateStore` or
+`ContentFactory` into the generic manager.
 
 The [ADR persistence decision](../../architecture/adr-0001-cjap-shell-ui.md#13-review-resolution-persistence-ownership)
 explicitly separates window order/placement from per-content payloads. That separation is reflected
-in `ContentStateStore`, but the shell integration is still **Target only**.
+in both `ContentStateStore` and the custom-window descriptor path, but only the custom-window shell
+integration is implemented; generic `ContentStateStore` integration remains **Target only**.
 
 Next: [20. Drag and drop](20-drag-and-drop.md).

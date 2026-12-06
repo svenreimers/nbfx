@@ -20,7 +20,7 @@
 -->
 # 13. Main, custom, and multiwindow handles
 
-**Baseline:** `60143d8f59` (C4-3e).
+**Baseline:** `9146a8487d` (C3-5q).
 **Audience:** product developers creating custom windows and maintainers working on enumeration, close, or persistence.
 
 ## 13.1 Status at a glance
@@ -30,14 +30,18 @@
 | Main-window `DockWindow` adapter | **Implemented** | `windows()` exposes the live main stage first when the dock area is attached to a stage. |
 | Floating-window handles and enumeration | **Implemented** | Hidden windows remain live; closed/stale handles are removed. |
 | Custom `DockWindow` over `WindowContent` | **Implemented** | Arbitrary unparented JavaFX content can be hosted in a stage. |
+| Exactly-once custom content host close | **Partial** | A closed guard and `finally` removal implement the intent, but coverage remains a boolean-flag close, not repeated/native/programmatic races. |
 | `windows()` order | **Implemented** | Main, then floating creation order, then custom creation order. |
-| Exactly-once custom content host close | **Partial** | A closed guard and `finally` removal implement the intent, but the test covers one close and a boolean flag, not repeated/native/programmatic close races. |
 | Duplicate custom ids and attached-root rejection | **Implemented** | Duplicate ids are checked within the custom-window map; roots with a scene or parent are rejected. |
-| Remembered custom bounds (`AppState`, C3-2r) | **Implemented** | Opt-in bounds save on hide/close, restore by stable `WindowId`, and off-screen fallback. |
-| Complete multiwindow persistence/chrome | **Partial** | No `SessionState` restore, per-window shell frame/profile composition, or full content-state round-trip. |
-| `WindowClosePolicy` for custom windows | **Implemented** | HIDE keeps the window live; CLOSE_CONTENT uses dispose-once/stage close; REDOCK is rejected at creation. MAIN has no policy dispatch/cascade. |
-| Close-policy persistence and owner-window cascade | **Target only** | `closePolicy` is not persisted and MAIN close does not apply it to owned windows. |
-| `FocusController` | **Target only** | No controller separates OS activation, logical selection, and keyboard focus. |
+| Remembered custom bounds and safe options | **Implemented** | Bounds, visibility, profile, title, decoration, close policy and resizability persist by stable `WindowId`, with off-screen fallback. |
+| Custom content/layout restoration | **Implemented** | `CustomWindowProvider` restores fresh content from an opaque `WindowContentState` payload plus layout; safe options and visibility are merged before show. |
+| Missing or ambiguous custom provider | **Implemented** | The window is skipped for this launch and its descriptor/payload is retained for a later launch. |
+| Complete multiwindow persistence | **Implemented** | Session schema 2 persists MAIN/floating/custom visibility, safe options and stable ids; sidecars keep tab/layout/content payloads. Session entries override sidecar options. |
+| Per-window declarative shell frames/regions | **Target only** | Custom windows have effective profile/decoration and action context, but no per-window `ShellFrame` or region host. |
+| `WindowClosePolicy` for custom windows | **Implemented** | HIDE keeps the window live; CLOSE_CONTENT uses dispose-once/stage close; REDOCK is rejected at creation and sanitized out of persisted state. MAIN still has no policy cascade. |
+| Close-policy persistence and owner-window cascade | **Partial** | Custom/floating close policy is persisted; MAIN close still does not apply it to owned windows. |
+| `FocusController` and active-window context | **Implemented** | Active window/group, open-window list, custom `LookupComponent` context, and window cycling exist. |
+| Hide/close window commands | **Implemented** | Window-menu commands act on the active non-MAIN window through its `DockWindow` close/hide policy. |
 
 See [floating and redocking](12-floating-and-redocking.md) for floating-specific lifecycle and [window state and persistence](07-window-state-and-persistence.md) for the legacy state system.
 
@@ -89,6 +93,21 @@ DockWindow createCustomWindow(WindowId id, WindowOptions options,
                               WindowContent content);
 ```
 
+Session restoration adds two SPI contracts:
+
+```java
+public interface CustomWindowProvider {
+    boolean supports(WindowId id);
+    CustomWindowRestoration restore(WindowId id, WindowContentState state);
+}
+
+public record CustomWindowRestoration(WindowOptions options, WindowContent content) {
+    // options.kind must be CUSTOM; closePolicy must not be REDOCK
+}
+```
+
+At most one provider may support a given id. `state` carries the last best-effort `WindowContentState` payload and layout; both may be stale or absent, so implementations must tolerate that. The returned content root must be unattached. The shell owns the returned content's host lifecycle; domain content close remains product-owned. Providers run on the JavaFX Application Thread.
+
 ## 13.3 Window enumeration model
 
 Source: [`DefaultWindowManager.windows()`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java).
@@ -128,6 +147,9 @@ Important limits:
 - Closing a custom window removes it; recreating the same id later appends it at the end of custom order.
 - Stale floating entries are pruned when their pane is no longer tracked.
 - Custom ids are checked only against other **custom** ids. A custom id equal to the main or a floating window id is not rejected by this implementation, so global cross-kind id uniqueness is not guaranteed.
+- `ActiveWindowContext.openWindows()` is a separate, read-only, MAIN-first observable list of live window ids. It is refreshed whenever the manager's window set changes, always keeps at least MAIN, and drives Next/Previous Window. `windows()` remains the way to obtain handles.
+
+Window identities are stable: MAIN is `nbfx:window.main`, a floating window derives its id from its stable detached `DockGroupId`, and a custom window keeps the product-supplied `WindowId`. Restored detached group ids are reserved at startup and re-used only when still available.
 
 ## 13.4 Main-window adapter
 
@@ -196,28 +218,31 @@ flowchart TD
 2. `options.kind() == WindowKind.CUSTOM`.
 3. `options.closePolicy() != WindowClosePolicy.REDOCK`; otherwise `IllegalArgumentException("Custom windows cannot redock content")`.
 4. No existing live custom entry with the same id.
-5. Optional remembered bounds when `rememberBounds` is true and an `AppState` is present; the effective options retain `closePolicy`.
-6. Construction of `CustomWindow`, which requires a non-null root with both `root.getScene() == null` and `root.getParent() == null`.
+5. Resolve the effective profile/decoration once through the same runtime adapter as floating windows: explicit profile → content hint → product default for `CUSTOM` (neutral `presentation`) → policy fallback → neutral; explicit decoration wins, else spec decoration, else `NATIVE`.
+6. Read the sidecar descriptor (`AppState.CustomWindowState`) for visibility and, when `rememberBounds` is true, remembered bounds. A missing descriptor means visible.
+7. Construct `CustomWindow`, which requires a non-null root with both `root.getScene() == null` and `root.getParent() == null`.
 
 The root is mounted as follows:
 
 - If it is already a `Parent`, it becomes the scene root directly.
 - Otherwise it is wrapped in a `StackPane`.
 - The scene gets the tab-pane stylesheet and legacy `NbfxTheme.apply(scene)`.
-- The shared stage configurator applies owner, modality, title, decoration, icon, resizability, x, and y before show.
-- The handle is inserted into the custom map, then shown.
+- The shared stage configurator applies owner, modality, title, decoration, icon, resizability, x, and y before show. Custom windows do not use `DetachedWindowChrome`; they may legitimately have no dock area.
+- The handle is inserted into the custom map, focus/active-component wiring is installed, the window list is refreshed, and the stage is shown only when the sidecar says visible. Creation clears undo/redo history.
 
 A null root throws `NullPointerException`; an attached root throws `IllegalArgumentException`. Close does not detach the root from its old scene, so reusing the same `WindowContent` root after close may still fail the attached-root check unless the product detaches it.
 
 ### 13.5.2 Hide versus close
 
-- `hide()` hides the stage, saves remembered bounds when enabled, and leaves the content/handle live.
+- `hide()` hides the stage, saves remembered bounds when enabled, and leaves the content/handle live. The persisted descriptor records `visible=false`, so the next launch restores it hidden without showing or stealing focus.
 - `show()` uses `WindowActivation.show` (`show`, `toFront`, `requestFocus`) on the same stage; after CLOSE_CONTENT disposal it throws `IllegalStateException`.
 - With `WindowClosePolicy.HIDE`, direct `close()` simply hides. A native close request is consumed and hides as well—no confirmation or content close occurs, and the handle remains enumerated/re-showable.
 - With `WindowClosePolicy.CLOSE_CONTENT`, direct `close()` clears the stage close-request handler, calls `dispose()`, then closes the stage. A native close request calls `dispose()` and JavaFX performs normal stage closing.
-- `dispose()` sets `closed=true` before calling `content.close()`, saves bounds, and removes the handle in a `finally` block.
+- `dispose()` sets `closed=true` before calling `content.close()`, saves bounds, and removes the handle in a `finally` block. Manager removal also prunes the persisted descriptor so a closed window cannot resurrect.
 - Therefore CLOSE_CONTENT invokes `content.close()` at most once per handle even if close is repeated or native/programmatic paths race on the FX thread.
 - If `content.close()` throws, the exception propagates, but manager removal still happens. In the programmatic CLOSE_CONTENT path, the subsequent `stage.close()` is not reached because `dispose()` threw.
+
+The Window-menu `Hide Window` and `Close Window` commands act on the active custom/floating window through the same `DockWindow.hide()`/`close()` methods, so a custom `HIDE` policy makes `Close Window` hide rather than dispose. Both commands are disabled while the active window is MAIN.
 
 Duplicate-id rejection applies to hidden windows too. Once close/dispose removes the entry, the id can be reused with a fresh unattached root.
 
@@ -231,69 +256,97 @@ A product implementation should:
 - use `close()` to release resources owned by the **window host integration** (subscriptions, renderers, adapters);
 - separately arrange content-manager close/dispose for domain content.
 
-The custom adapter does not call `saveState()` automatically. `CustomWindow.state()` reports shell geometry/profile only; it does not merge `content.saveState().payload()`. It also does not publish the custom content lookup into a shell-wide action/focus context.
+The custom adapter captures `content.saveState()` during session capture, not on every hide. `CustomWindow.state()` reports shell geometry and the effective profile only; it does not embed the opaque payload. The manager persists the last successful payload/layout in the custom sidecar and, on restore, passes it to the provider as `WindowContentState(windowId, layout, payload)`.
 
-`WindowOptions.profile` is stored but not resolved into a custom `ShellFrame`. `CustomWindow.state().profileId()` reports an explicit profile's `id()` (legacy profiles default to `main`), but no profile-specific regions/chrome are mounted.
+While a custom stage is focused, the shell publishes its `WindowContent.lookup()` as an `ActiveComponent.LookupComponent`, so the global action context follows custom content as well as editors/views. On hiding, the previous selection-bearing component is restored. `NbfxGlobalContextProvider` adds the active `WindowId`/`DockGroupId` to that global context, enabling window-scoped actions. `ShellCommandsProvider` only consumes `ActiveWindowContext` for command enablement and hide/close/cycle callbacks; it does not add context entries.
 
-## 13.7 Remembered custom bounds (C3-2r)
+`WindowOptions.profile` is now resolved to the effective profile before the custom stage is shown; it drives `state().profileId()` and the effective decoration. No profile-specific regions or `ShellFrame` are mounted yet.
 
-Sources: [`AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java), [`CustomWindowTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java).
+## 13.7 Custom-window persistence and provider restoration
 
-`AppState` is a **Legacy** implementation-owned preferences store, not the target `WindowStateStore`. Its default node is `org/netbeans/modules/nbfx/session`; tests can inject another `Preferences` node. `ShellApplication` passes its `AppState` to `DefaultWindowManager`.
+Sources: [`AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java), [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java), [`CustomWindowStateTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java), [`SessionRestorer.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorer.java).
 
-Relevant current methods:
+Two persistence layers cooperate:
+
+1. **Session schema 2** (`ViewStateStore`/`SessionState`) stores every live window's stable id/kind, `WindowState`, visibility and safe options (title, decoration, close policy, resizable, rememberBounds). It is the all-window source of truth when present.
+2. **`AppState` sidecar** stores the custom-window descriptor and content sidecars: visibility, geometry, rememberBounds, profile id, title, decoration, close policy, resizability, opaque `WindowContentState` payload and layout. It also keeps descriptors for provider-unresolved windows.
+
+On restore, the session entry overrides the sidecar's geometry and safe options when the corresponding fields are present. The sidecar remains authoritative for the opaque payload/layout. Entries written before options were persisted keep the sidecar visibility instead of defaulting to visible.
+
+### 13.7.1 Sidecar representation
+
+`AppState.CustomWindowState` is:
 
 ```java
-public AppState();
-public AppState(Preferences prefs);
-public WindowBounds customWindowBounds(WindowId id);
-public void saveCustomWindowBounds(WindowId id, double x, double y,
-                                   double width, double height);
-public record WindowBounds(double x, double y, double width, double height,
-                           boolean maximized) {}
-// Package-private helper used by the manager:
-static double[] clampBounds(double x, double y, double width, double height);
+public record CustomWindowState(WindowId id, boolean visible, WindowBounds bounds,
+        boolean rememberBounds, String profileId, String title,
+        WindowDecoration decoration, WindowClosePolicy closePolicy,
+        Boolean resizable, Map<String, String> contentState, LayoutNode layout) {}
 ```
 
-### 13.7.1 Restore algorithm
+The descriptor is stored under a fixed-length hashed key derived from the stable `WindowId`, with the raw id in a companion `.id` key. Payloads and layouts are chunked and generation-tagged, so long ids and large payloads round-trip without colliding. Reads are strict: malformed size/fields skip only that descriptor; an unreadable snapshot is preserved rather than treated as “no windows.” A persisted `REDOCK` close policy is sanitized to null/product default because custom windows cannot redock.
 
-When `options.rememberBounds()` is true and `appState != null`:
+`captureCustomWindows` writes only live custom handles, calls `content.saveState()` when available, falls back to the previous payload/layout on failure, and re-adds still-unresolved descriptors so temporary provider failures do not delete saved windows. Explicit close removes the descriptor and its payload/layout sidecars. A closed window cannot be resurrected by legacy bounds.
 
-1. Look up bounds by the exact stable `WindowId`.
-2. Stored width/height must both be finite and positive; otherwise ignore the record.
-3. Stored x/y may be unknown (`NaN`).
-4. Clamp/validate placement with `AppState.clampBounds`.
-5. If x or y is NaN, or the rectangle does not intersect any screen's visual bounds, center the window on the primary screen.
-6. Use the resulting x/y/width/height instead of constructor/default placement and size.
-7. Preserve every other option; `rememberBounds` remains true.
+### 13.7.2 Remembered bounds
 
-The preferences key is:
+When `options.rememberBounds()` is true and the sidecar/session has bounds, `AppState.clampBounds` applies:
 
-```text
-custom.window.<URL-safe Base64 without padding of UTF-8 WindowId.value()>
+1. Width/height that are missing, non-finite or non-positive are replaced by the detached defaults (`900 × 650`), capped by the screen-union size.
+2. Finite positive sizes are retained but **shrunk to the screen-union width/height** when oversized.
+3. x/y that are non-finite, or a rectangle that intersects no screen, are repositioned.
+4. Repositioning first centers the window on the union of all screen visual bounds.
+5. If that union-centered rectangle still intersects no screen, it centers on the primary screen's visual bounds.
+6. Use the resulting x/y/width/height instead of product defaults; retain every other option.
+
+`clampBounds` therefore both defaults invalid sizes and shrinks valid oversized ones; it does not preserve a window larger than the screen union. Invalid sidecar descriptors are skipped before this point; session geometry falls back per field. Bounds save on custom hide and dispose when `rememberBounds` is true. Width/height must be finite and positive to be written. Preferences are flushed immediately; flush failures are logged rather than preventing close. Maximized/iconic state is not stored for custom windows.
+
+### 13.7.3 Provider restoration algorithm
+
+```mermaid
+flowchart TD
+    A[read custom sidecar descriptors] --> B[session CUSTOM entry?]
+    B -- yes --> C[override geometry/safe options/visibility]
+    B -- no --> D[keep sidecar]
+    C --> E[find providers supporting id]
+    D --> E
+    E --> F{exactly one?}
+    F -- no --> G[skip; retain descriptor]
+    F -- yes --> H[provider.restore id + WindowContentState]
+    H --> I[merge product defaults with persisted options]
+    I --> J[resolve effective profile/decoration]
+    J --> K[construct + register + wire focus]
+    K --> L{visible?}
+    L -- yes --> M[show without explicit front/focus]
+    L -- no --> N[remain hidden; no show/activation]
+    M --> O[remove unresolved id]
+    N --> O
+    H -- failure --> P[close partial content/stage, retain descriptor]
 ```
 
-followed by `.x`, `.y`, `.width`, and `.height`.
+`restoreCustomWindows(appState, session)` has different ordering depending on the restore path:
 
-`clampBounds` does not shrink an oversized window to fit a screen. It substitutes legacy detached defaults (`900 × 650`) only for non-positive sizes; valid remembered sizes are retained, and an off-screen position is centered. “Visible” means intersection with at least one screen's visual bounds, not full containment.
+- **Normal deferred restore** (nonempty layout and a `ContentManager`): `openEditors` runs first; then, on a later FX pulse, `applyLayout(applySession(layout, session))`, `restoreViews`, `openStartupViews`, and finally `restoreCustomWindows`; `focusActivePane` runs last so the saved focus wins.
+- **Empty-layout or no-`ContentManager` path**: `openStartupViews`, then `restoreCustomWindows` immediately, then the completion callback with a `null` focused document.
 
-### 13.7.2 Save algorithm
+Within `restoreCustomWindows`:
 
-Bounds save on:
+1. Read all sidecar descriptors; on a snapshot-read failure, preserve them and stop.
+2. Track every descriptor id as unresolved.
+3. Merge the matching CUSTOM session entry (geometry/options/visibility) over the sidecar; an invalid entry falls back to the sidecar.
+4. Skip an id that is already live.
+5. Discover all `CustomWindowProvider`s and call `supports(id)` (exceptions from one provider are logged and skipped).
+6. Require exactly one supporter:
+   - none → skip and retain the descriptor;
+   - more than one → skip as ambiguous and retain the descriptor.
+7. Build `WindowContentState(id, sidecar.layout, sidecar.payload)` and call `provider.restore(id, state)`.
+8. Merge the returned product defaults with persisted safe options: persisted profile resolves through the registry, else the product profile; title/decoration/closePolicy/resizable/rememberBounds fall back per field; geometry uses remembered bounds when enabled.
+9. Resolve the effective profile/decoration once, construct `CustomWindow`, put it in the map, wire focus/active context and refresh the window list.
+10. Show only when persisted `visible` is true. Visible restores appear without an explicit front/focus request; hidden restores are neither shown nor activated.
+11. On success remove the id from the unresolved set. On failure, close the partially created stage/content, retain the descriptor, and log.
+12. Restoring a custom window clears undo/redo history.
 
-- `CustomWindow.hide()`;
-- `CustomWindow.dispose()` (native/programmatic close).
-
-The manager writes current stage x/y/width/height only when `rememberBounds` is true and `AppState` exists. Width/height must be finite and positive. Preferences are flushed immediately; flush failures are logged rather than preventing close.
-
-Not persisted by C3-2r:
-
-- maximized/iconic state (`WindowBounds.maximized` is false for custom records);
-- owner, modality, resizability, title, icon, decoration, chrome profile, or `closePolicy`;
-- custom `WindowContent.saveState()` payload;
-- open/closed window set, z-order, active window, or complete `SessionState`.
-
-Floating editor/view windows continue to use the existing detached-pane layout persistence, not this custom-bounds mechanism.
+The provider may receive stale payload and layout from different saves. It must return fresh unattached content and current product options; the shell owns the returned host lifecycle.
 
 ## 13.8 `WindowState` snapshots in this baseline
 
@@ -320,28 +373,28 @@ public record AreaState(String areaId, List<String> viewIds, String activeViewId
 - Collections are defensively copied.
 - Docked `AreaState` geometry is `NaN`; detached geometry is concrete.
 - `WindowState.empty()` uses NaN geometry, no areas/payloads/profile, and `maximized=false`.
-- Custom `state()` has no areas, current stage geometry, `maximized=false`, empty view state, and only the explicit profile id.
+- Custom `state()` has no areas, current stage geometry, `maximized=false`, empty view state, and the **effective** profile id.
 - Main/floating snapshots were described in chapters 12 and 13.4.
-- This is still the legacy whole-window-system-style snapshot, not the target one-window `WindowState` plus all-window `SessionState` model. `WindowSystem.snapshot()` does not exist in this baseline; the shell exposes `ShellApplication.snapshot()` returning `WindowState`.
+- `SessionState` is the all-window model: exactly one canonical MAIN entry, unique stable ids, optional active id, and per-window safe options. `WindowSink.snapshotSession()` captures it, `WindowSystem.save()` persists it through `ViewStateStore`, and `DefaultWindowSystem` preserves loaded non-MAIN entries until the sink reports them.
+- `WindowSystem` itself exposes lifecycle methods (`load`, `save`, `resetLayout`), not a `snapshot()`; the JavaFX sink supplies `snapshot()`/`snapshotSession()`.
 
 ## 13.9 Options and chrome boundaries
 
 The shared stage configurator applies `WindowOptions` to custom stages exactly as described for floating stages, with these important differences:
 
 - `kind` must be `CUSTOM`, not `FLOATING`.
-- `rememberBounds` is implemented through `AppState` for custom windows.
-- `closePolicy` may be `HIDE` or `CLOSE_CONTENT`; `REDOCK` is rejected before construction.
-- `WindowActivation.show` is best-effort native activation only. It does not establish logical content context or replace the target `FocusController`.
+- `rememberBounds` is implemented through `AppState`/session for custom windows.
+- `closePolicy` may be `HIDE` or `CLOSE_CONTENT`; `REDOCK` is rejected before construction and sanitized out of restored state.
+- The effective profile is resolved before show (explicit → content hint → product `CUSTOM` default/fallback → neutral `presentation`) and its decoration applies unless explicitly overridden.
+- `WindowActivation.show` is best-effort native activation; `FocusController`/`ActiveWindowContext` provide the logical active window/group separately.
 
 Still not implemented for custom windows:
 
-- `ShellChromeProfile` resolution and per-window declarative regions;
-- a runtime DOCK region or `ShellFrame` composition;
-- profile-specific decoration defaults (only explicit `decoration` is applied);
-- target `ChromeProfilePolicy` selection for custom windows;
-- per-window `ShellContext`, theme scope, or `FocusController`.
-
-A custom window with arbitrary content may legitimately have no dock area. That does not make it a profile-driven CJAP shell window yet.
+- a full per-window declarative `ShellFrame` or DOCK region host;
+- per-window `ShellContext`, theme scope, or region contribution mounting;
+- automatic product content factories beyond the explicit `CustomWindowProvider` SPI;
+- icon/owner/modality restoration (these remain product-owned and are not persisted);
+- MAIN close cascading its close policy to owned custom windows.
 
 ## 13.10 Example: product-owned custom window
 
@@ -408,20 +461,28 @@ Use a fresh unparented root for each creation. If the content itself is a generi
 Ownership invariants:
 
 - The manager owns handle registration/enumeration, not domain content.
-- The product owns `WindowContent` resources and must implement its host cleanup.
-- `AppState` owns only the narrow custom geometry record described above.
+- The product owns `WindowContent` resources and must implement its host cleanup; `CustomWindowProvider` recreates fresh content on restore.
+- `AppState` owns the custom descriptor/sidecars (safe options, visibility, geometry, opaque payload/layout); `ViewStateStore` session schema 2 owns the all-window snapshot and overrides sidecar safe options.
 - Main-window close does not dispatch `WindowClosePolicy` or cascade to floating/custom windows. Any broader shutdown behavior belongs to the shell shutdown lifecycle, not this adapter contract.
+- Hiding/closing the active window falls back logically to MAIN through `FocusController`; floating/custom windows remain live when hidden unless their close policy disposes/hides them.
 
 ## 13.12 Tests and source map
 
-- [`CustomWindowTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java) — create/enumerate/hide/show, duplicate id, attached root, one close with a boolean closed flag, custom HIDE, custom REDOCK rejection, and remembered bounds across managers; it does not exercise an exactly-once race.
-- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — main state merge, main-before-one-floating order, hidden-main retention, and floating HIDE/REDOCK close behavior; it does not prove multi-floating/custom ordering.
+- [`CustomWindowTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java) — create/enumerate/hide/show, duplicate id, attached root, one close with a boolean closed flag, custom HIDE, custom REDOCK rejection, hidden restore, and remembered bounds across managers.
+- [`CustomWindowStateTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java) — descriptor round-trip/pruning, safe options, opaque payload/layout, chunking/generations, malformed fallbacks, session override rules, unresolved retention, and snapshot-read failures.
+- [`SessionRestorerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java) — provider restore, visible/hidden restore, missing/ambiguous providers, failure cleanup, session-safe options, stable ids, and all-window restore.
+- [`ShellSessionSnapshotTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellSessionSnapshotTest.java) — all live windows, missing MAIN synthesis, duplicate/reserved filtering, active fallback, safe option capture.
+- [`ShellIdentityReservationTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellIdentityReservationTest.java) — reserved detached group ids and collision handling.
+- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — main state merge, main-before-floating order, hidden-main retention, floating close behavior.
+- [`ShellCommandsProviderTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java) — Hide/Close enablement for the active non-MAIN window, open-window list, cycling wrap.
+- [`FocusControllerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/FocusControllerTest.java) — active window/group and window fallback.
+- [`NbfxGlobalContextProviderTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProviderTest.java) — custom `LookupComponent` content drives the global action context; active window/group are carried.
 - [`DockWindowContractTest.java`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/DockWindowContractTest.java) — window-id grammar, opaque state copying, and the 11-argument `WindowOptions` default/null-policy contract.
 - [`WindowActivationTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowActivationTest.java) — `WindowActivation.show` shows and requests `toFront`; it does not verify native focus or logical context.
-- [`MainDockWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/MainDockWindow.java), [`CustomWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java), [`FloatingWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FloatingWindow.java), [`WindowActivation.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowActivation.java).
+- [`ViewStateStore`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/ViewStateStore.java), [`MainDockWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/MainDockWindow.java), [`CustomWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java), [`FloatingWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FloatingWindow.java), [`WindowActivation.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowActivation.java), [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java).
 
 ## 13.13 Current versus target
 
-The [target reference](../../reference/cjap-shell-ui.md#8-windows-and-chrome-profiles) expects one `DockRuntime` to coordinate MAIN/FLOATING/CUSTOM windows, per-window chrome profiles, explicit close policy, deterministic focus, and `WindowStateStore` ownership of `SessionState`. This baseline provides usable handles and a narrow custom-bounds preference, but not complete multiwindow restoration or chrome.
+The [target reference](../../reference/cjap-shell-ui.md#8-windows-and-chrome-profiles) expects one `DockRuntime` to coordinate MAIN/FLOATING/CUSTOM windows, per-window chrome profiles, explicit close policy, deterministic focus, and `WindowStateStore` ownership of `SessionState`. This baseline now restores custom windows through providers from opaque payload/layout plus session-safe options, persists stable ids/visibility/close policy, publishes active window/group and custom lookup context, and supports window hide/close/cycling.
 
-`WindowClosePolicy` is now **Implemented** for floating/custom stages: floating supports HIDE/REDOCK/CLOSE_CONTENT, while custom supports HIDE/CLOSE_CONTENT and rejects REDOCK. `FocusController`, MAIN policy cascade, and close-policy persistence remain **Target only**. Do not claim that remembered bounds, a profile id in `WindowState`, or `windows()` enumeration amounts to complete multiwindow persistence. See [current-to-target migration](27-current-to-target-migration.md).
+`WindowClosePolicy` is **Implemented** for floating/custom stages: floating supports HIDE/REDOCK/CLOSE_CONTENT, while custom supports HIDE/CLOSE_CONTENT and rejects REDOCK. `FocusController` and close-policy persistence now exist. Remaining target gaps are the full per-window declarative `ShellFrame`/region host, MAIN close-policy cascade, and product-owned icon/owner/modality restoration. Do not conflate the all-window session with a complete per-window shell composition. See [current-to-target migration](27-current-to-target-migration.md).

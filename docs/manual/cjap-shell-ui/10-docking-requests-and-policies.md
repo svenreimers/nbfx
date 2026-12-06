@@ -20,7 +20,7 @@
 -->
 # 10. Docking requests and policies
 
-**Baseline:** `60143d8f59` (C4-3e).
+**Baseline:** `9146a8487d` (C3-5q).
 **Audience:** contributors implementing programmatic docking, policy providers, and request-based UI commands.
 
 ## 10.1 Status at a glance
@@ -35,7 +35,9 @@
 | `NEW_WINDOW` | **Target only** | Structural validation rejects it as unsupported before normal manager policy evaluation. |
 | Transfer copy/link and modifier semantics | **Partial** | Fields are carried and visible to policies, but the runtime always moves and ignores modifiers. |
 | Production spec registration, `ViewArea.policyId` wiring, and `api.docking` placement | **Target only** | The adapter exists, but the shell does not discover specs from area metadata or move the contracts to `api.docking`. |
-| Pointer tab dragging through `DockPolicy` | **Target only** | Legacy pointer dragging calls `DockArea` directly; the request/policy pipeline is programmatic. |
+| Pointer tab dragging through `DockPolicy` | **Partial** | Pointer join/split/detach gestures use `WindowManager` when a `ContentId` and manager are available, and fall back to direct `DockArea`/pane calls otherwise. |
+| One-gesture undo for docking operations | **Implemented** | Successful move, attach, dock, redock, group move, float and pointer/keyboard gestures record reversible edits. Failures after partial mutation are still not rolled back. |
+| Source restorability preflight | **Implemented** | A single-tab source that would be emptied and has no reversible source state is rejected with `dock.source.unrestorable` before mutation. |
 
 See [WindowManager and identities](09-window-manager-and-identities.md) for handle lookup and [docking operations](11-docking-operations-and-pane-behavior.md) for the physical algorithms.
 
@@ -210,7 +212,9 @@ flowchart TD
     K --> L[Validate decision.placement again]
     L --> M{refined placement valid?}
     M -- no --> R5[return structural reason]
-    M -- yes --> N[return effective decision]
+    M -- yes --> N{"single-tab source would be emptied<br/>and source state is not reversible?"}
+    N -- yes --> R6[reject dock.source.unrestorable]
+    N -- no --> O[return effective decision]
 ```
 
 ### 10.4.1 Initial structural validation
@@ -242,6 +246,18 @@ Example: a request for `INTO_GROUP` with no target is rejected before policies r
 
 Revalidation does not rerun earlier policies against a rewritten request. Policies always see the original `DockRequest`; only the final decision placement is checked structurally.
 
+### 10.4.4 Source restorability preflight
+
+After the effective placement is structurally valid, `canDock` checks whether executing the gesture would empty a single-tab source pane. This uses the same source/target analysis as execution:
+
+- a group placement empties a source in a different group;
+- a split empties a source outside the area or when the source is the split target;
+- an edge empties a source outside the area.
+
+If the source has exactly one tab and `captureGroupSource` cannot describe a reversible source state, `canDock` rejects with `dock.source.unrestorable` instead of letting `dock` destroy an unrecoverable pane. A source is reversible when its pane is permanent, currently in the dock area, minimized, or a floating window. A detached/foreign single-tab pane with no registered floating stage is the common rejection case.
+
+The same reasoning drives `DefaultWindowManager.moveGroupForGesture`: a group move whose complete inverse cannot be recorded returns `GroupMoveResult.UNAVAILABLE` (no stable `ContentId`) or `GroupMoveResult.REJECTED` (source state unsupported) **before moving any tab**. The legacy direct `moveGroup` API delegates to this gesture path and therefore has the same no-mutation-on-rejection behavior.
+
 ## 10.5 `dock` execution algorithm
 
 `dock` calls `canDock` internally. Callers do not need to call both, and doing so evaluates policies twice.
@@ -264,7 +280,7 @@ new WindowOptions(WindowKind.FLOATING, null, null, null, null,
                   WindowClosePolicy.CLOSE_CONTENT);
 ```
 
-The implementation uses the 11-argument compatibility constructor, which now defaults to `CLOSE_CONTENT`; it does **not** choose the target's floating `REDOCK` default. See [floating close policies](12-floating-and-redocking.md#129-close-policies).
+The implementation uses the 11-argument compatibility constructor, which now defaults to `CLOSE_CONTENT`; it does **not** choose the target's floating `REDOCK` default. The resulting options are then passed through the effective floating-profile resolver described in [chapter 12](12-floating-and-redocking.md#123-floatcontent). See [floating close policies](12-floating-and-redocking.md#129-close-policies).
 
 ### 10.5.2 INTO_GROUP / TAB_STRIP
 
@@ -297,6 +313,25 @@ This produces stable before/after semantics for same-pane reordering as well as 
 
 The single-tab/self-target distinction, main-pane behavior, and geometry are detailed in [chapter 11](11-docking-operations-and-pane-behavior.md).
 
+### 10.5.5 Undo recording after a successful placement
+
+`dock` snapshots the content's `Location` (group, index, selection), whether the source had one tab, and a reversible `GroupSourceState` before `canDock`. After a successful `performDock`, it records at most one edit:
+
+| Executed placement / source state | Recorded edit |
+|---|---|
+| `FLOAT` | `floatContent` records the float itself (see below); `dock` does not add a second edit. |
+| Result emptied a non-permanent single-tab source | `recordCustomEdit` restores the captured pane, tabs, anchor/float/minimized state, and geometry. Redo re-runs the accepted request. |
+| Source group still exists and has a stable target | A normal content edit restores the previous group/index and selection; redo re-runs the accepted request. |
+| Source group is gone and cannot be rebuilt | Both undo and redo stacks are cleared. |
+| Single-tab pane relocated in-place by SPLIT/EDGE | Both stacks are cleared: the pane object/geometry relocation is not represented by a tab move edit. |
+| Rejected `canDock` | No edit and no mutation. |
+
+`floatContent`/`floatGroup` record their own edits after the stage has been created. A single-tab non-permanent source uses a group-source edit that recreates the source after its empty-pane disposal; a surviving source group uses a tab edit; an already-floating pane returns unchanged and records nothing. `redock(window, request)` records a whole-window edit after a successful group placement or split/edge placement, and an explicit `moveGroup`/context collapse records one group edit for all tabs.
+
+The undo stack is bounded to 100 edits. A new successful edit clears the redo stack; `canUndo`/`canRedo` prune the top edit when its applicability predicate is false. Selection is restored to the content that was selected before the gesture (`undoSelected`/`redoSelected`), with group placements selecting the moved content.
+
+Undo is **not** a low-level transaction. It is recorded only after the operation reports success; an exception thrown after some tabs, panes, or stages have already changed is not rolled back, and undo itself is best-effort. Closing a group/window, creating/removing a custom window, adopting a restored window, or a genuine geometry relocation may clear history rather than synthesize a questionable inverse.
+
 ## 10.6 Complete built-in reason keys
 
 These are all reason keys emitted by production docking code in this baseline. Policy-defined keys are additional and arbitrary.
@@ -306,6 +341,7 @@ These are all reason keys emitted by production docking code in this baseline. P
 | `dock.request.invalid` | `DefaultWindowManager` | Null request passed to `canDock`/`dock`; null request passed to `redock`. |
 | `dock.content.missing` | `DefaultWindowManager` | Content not open in `ContentManager`; open content has no resolvable tab; FLOAT cannot resolve a tab; FLOAT execution cannot find a resulting group; defensive empty-pane check during redock (normally the earlier representative check returns `dock.window.mismatch` for an empty pane). |
 | `dock.target.missing` | `DefaultWindowManager` | Missing/unknown target group or area pane; missing/foreign/self relative target; missing active area for split/edge; invalid split target; target/tab disappears between validation and execution. |
+| `dock.source.unrestorable` | `DefaultWindowManager` | Effective placement would empty a single-tab source pane whose state cannot be captured reversibly (not permanent, in-area, minimized, or floating). |
 | `dock.placement.unsupported` | `DefaultWindowManager` | `NEW_WINDOW`, null effective placement, or any placement outside the implemented branches. |
 | `dock.window.missing` | `DefaultWindowManager.redock` | Handle is not a `FloatingWindow`, belongs to another manager, has no stage, or its pane is no longer registered. |
 | `dock.window.mismatch` | `DefaultWindowManager.redock` | `request.content()` does not resolve to a tab in the floating window's pane. |
@@ -336,17 +372,21 @@ Do not infer behavior from the presence of a field or enum value:
 - Area capabilities, group capacity, group lifetime, and pure `ViewArea.policyId` are not consulted.
 - `DockPolicySpec` has no production registration/discovery path and is not selected through `ViewArea.policyId`; callers must construct/register a `DockPolicy` themselves.
 - Discovered executable policy registration is global, not scoped to a product/window/area.
-- The runtime does not provide one-gesture undo or rollback. A later exception after tabs/panes have moved is not automatically reversed.
+- Gesture undo covers successful `move`, `attach`, `dock`, `redock`, `moveGroup`, float/group-float and the managed pointer/keyboard paths. It does not make execution transactional: errors after mutation are still not automatically reversed, and direct `DockArea` calls, legacy pointer fallbacks, and external `DropRouter` handlers remain outside the edit history.
+- `dock.source.unrestorable` is a preflight rejection, not a post-execution repair. It protects only the single-tab source cases that would otherwise lose their last reversible representation.
 
-## 10.8 Pointer dragging is a separate path
+## 10.8 Pointer dragging: managed path with legacy fallback
 
-The request/policy pipeline is used by `WindowManager.canDock`/`dock` and `redock`. Legacy internal tab dragging in `NbfxTabPane` instead:
+Internal tab dragging still starts with `DockArea.dropTargetAt`, but `NbfxTabPane.applyTabDrop` now prefers the manager/policy path when it can identify the dragged content:
 
-1. Uses `DockArea.dropTargetAt` to choose join/split/area-edge geometry.
-2. Calls `NbfxTabPane.dock`, which relocates or extracts directly.
-3. Does not construct a `DockRequest` and does not consult `DockPolicy`.
+1. The drop geometry is chosen from the target pane/area as before.
+2. **Join** (`target == null`) resolves the content id. If `Docking.windowManager()` and the target `NbfxTabPane` are available, it computes the insertion index (adjusting same-pane forward moves), calls `select` when the drop is a no-op, otherwise calls `manager.attach(content, targetGroup, index)`. That records an undo edit and returns `true` even when the manager later rejects a target mismatch.
+3. **Split/edge** resolves the content id and source group. If the manager, content id, source `NbfxTabPane`, and target are available, it builds a `DockRequest` with `SPLIT_*`/`EDGE_*`, source group, target group or `MAIN` area, `MOVE`, and no modifiers, then calls `manager.dock(request)`. A rejected request returns `false` without falling back to direct mutation; an accepted one selects the content and is undoable.
+4. **Detach** first checks `PaneCapabilities.DETACHABLE`. With a `DefaultWindowManager` and content id it calls the manager's gesture float path (`floatContentAtForGesture`), which resolves options, creates the managed floating handle, and records undo. Otherwise it calls the legacy `NbfxTabPane.floatTab` directly.
+5. If no manager or stable content id is available, join/split use the legacy `applyDrop`/`dock(tab, target)` path. That path bypasses `DockPolicy`, undo, and `DockRequest` validation.
 
-External/domain drags use `DropRouter`/`DropHandler`, also a separate path. See [drag and drop](20-drag-and-drop.md). Therefore, registering a `DockPolicy` does not veto pointer tab dragging in this baseline.
+External/domain drags use `DropRouter`/`DropHandler`, still a separate path. See [drag and drop](20-drag-and-drop.md). Registering a `DockPolicy` therefore vetoes managed internal tab drops, but not the legacy fallback or external domain drops.
+
 
 ## 10.9 Example: a policy that rejects an unsupported mode
 
@@ -412,13 +452,17 @@ For an allowed request, `combined` refines the effective placement to `TAB_STRIP
 
 ## 10.11 Tests and source map
 
-- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — policy rejection, group/relative/split/edge/FLOAT execution, `NEW_WINDOW` rejection.
+- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — policy rejection, group/relative/split/edge/FLOAT execution, `NEW_WINDOW` rejection, and redock anchor/fallback behavior.
 - [`DockPolicyTest.java`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/DockPolicyTest.java) — all-of/any-of ordering, short-circuiting, refinement, empty composition, and `fromSpec` kind/area/placement/mode/cross-area/float predicates plus set copying.
-- [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java) — validation, policy loop, execution, reason keys.
+- [`DockUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java) — move/attach/split undo, one-edit group moves, non-restorable `dock.source.unrestorable`, root-only/minimized/floating source restoration, explicit redock undo, history invalidation, and rejected redo.
+- [`TabDropUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabDropUndoTest.java) — pointer join/split through the manager, pointer detach/group float, context New Group/Collapse manager paths, policy rejection without partial fallback, and stable editor content identity.
+- [`TabMoverUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/TabMoverUndoTest.java) — keyboard tab move and keyboard group join each record one undo edit.
+- [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java) — validation, policy loop, execution, undo recording, reason keys.
+- [`NbfxTabPane.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java) — managed pointer join/split/detach with legacy fallback.
 - [`DockArea.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DockArea.java) — split/relocate primitives used after acceptance.
 
 ## 10.12 Current versus target
 
-The [target reference](../../reference/cjap-shell-ui.md#7-docking-policy-and-transfer) places these contracts in `api.docking` and requires internal drags to pass through policy before drop handling. This baseline implements `DockPolicySpec` and `fromSpec` in `api.shell`, but with **empty sets meaning unrestricted**; that differs from the target's deny-all-empty-spec rule. No production spec registration or `ViewArea.policyId` wiring exists, and no discovered policies means structurally valid requests are allowed.
+The [target reference](../../reference/cjap-shell-ui.md#7-docking-policy-and-transfer) places these contracts in `api.docking` and requires internal drags to pass through policy before drop handling. This baseline now runs policy for managed pointer join/split/detach gestures and records successful gestures in the undo history, but still falls back to direct `DockArea`/`floatTab` calls when no manager or stable `ContentId` is available. `DockPolicySpec`/`fromSpec` remain in `api.shell`, with **empty sets meaning unrestricted**; there is still no production spec registration or `ViewArea.policyId` wiring, and no discovered policies means structurally valid requests are allowed.
 
-Also target-only: distinct `NEW_WINDOW` semantics, copy/link transfer behavior, capability/capacity enforcement, per-area policy resolution, pointer-policy integration, and gesture-scoped undo. See [current-to-target migration](27-current-to-target-migration.md).
+Also target-only: distinct `NEW_WINDOW` semantics, copy/link transfer behavior, per-area policy resolution, capability/capacity enforcement in every policy path, and fully transactional execution. See [current-to-target migration](27-current-to-target-migration.md).

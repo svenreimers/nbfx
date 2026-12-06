@@ -20,7 +20,7 @@
 -->
 # 25. Errors and troubleshooting
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 This chapter separates returned reason keys, thrown exceptions, logged-and-skipped metadata, and persistence fallback. Those are different failure contracts.
 
 ## 25.1 Diagnosis flow
@@ -35,7 +35,7 @@ flowchart TD
     D -->|No| G{Operation threw?}
     G -->|Yes| H[Check FX thread, lifecycle phase,<br/>window kind/ownership/root attachment]
     G -->|No| I{State or chrome missing after restart?}
-    I -->|Yes| J[Separate ViewStateStore, AppState/SessionRestorer,<br/>ContentStateStore, and layer-default sources]
+    I -->|Yes| J[Separate ViewStateStore schema 2/session,<br/>AppState/SessionRestorer sidecars, ContentStateStore,<br/>and layer-default sources]
     I -->|No| K[Inspect logger category and malformed layer entry]
     C --> L[Fix declaration/composition; rollback is automatic]
     F --> L
@@ -208,11 +208,22 @@ Sources: [`DefaultShellFrame.java`](../../../nbfx-platform/nbfx.platform.shell/s
 | Custom root null | `NullPointerException("content root")` |
 | Close floating handle owned by another manager | `IllegalArgumentException: Window belongs to another manager` |
 | Invalid window dimensions | `IllegalArgumentException: window dimensions must be finite and positive` |
+| `CustomWindowRestoration` null options/content | `NullPointerException("options")` / `NullPointerException("content")` |
+| Restoration options kind is not `CUSTOM` | `IllegalArgumentException: Custom windows require WindowKind.CUSTOM` |
+| Restoration options use `REDOCK` | `IllegalArgumentException: Custom windows cannot redock content` |
+| No provider supports a persisted custom id | Logged `Skipping custom window <id>: no provider`; startup continues, descriptor retained |
+| More than one provider supports an id | Logged `Skipping custom window <id>: ambiguous providers`; startup continues |
+| Provider `supports`/discovery throws | Logged and contained; the affected custom window is unresolved |
+| Provider `restore` returns null/invalid content or throws | Logged `Cannot restore custom window <id>`; any returned content is closed best-effort; descriptor retained |
+| Persisted custom session entry is invalid | Logged `Ignoring invalid session entry for <id>`; the sidecar value is used |
+| Persisted custom close policy is `REDOCK` | Ignored in favor of the sidecar/product close policy; custom windows cannot redock |
+
+Custom restore merges values in this order: the persisted session entry supplies window id/kind, geometry, visibility, and any non-null safe options (title, decoration, close policy, resizability, remembered bounds); the provider supplies current profile/icon/owner/modality/content defaults; the effective chrome profile/decoration is resolved before the first show. A pre-options session entry keeps the sidecar visibility. A missing session entry keeps the sidecar state. `rememberBounds=false` is not overridden by a session entry.
 
 `hide()` keeps a handle live. Close behavior is policy-dependent:
 
 - `HIDE` consumes the native floating/custom close request, hides the window, and leaves the handle managed and re-showable.
-- `REDOCK` is floating-only. It precomputes every tab's home or main fallback before moving anything. If any destination is missing or is the floating window itself, the method returns silently without moving tabs; on a native close request the event has already been consumed, so the window remains open with no error or reason key.
+- `REDOCK` is floating-only. It first tries the retained whole-group anchor when usable (same tree shape/leaves, both anchor leaves still present, pane not already docked/minimized/set aside) and reattaches the whole floating pane there. Only on the fallback path does it preflight every tab's home destination, falling back to MAIN; if any fallback destination is missing or is the floating window itself, the method returns silently without moving tabs. On a native close request the event has already been consumed, so the window remains open with no error or reason key. The per-tab preflight does **not** apply to a successful anchor reattach.
 - `CLOSE_CONTENT` is the 11-argument/default policy. Floating close uses the existing editor/view confirmation lifecycle. Custom close directly disposes `WindowContent`; it does not provide a uniform dirty-content veto.
 - Main-window close remains the existing stage/shutdown path and does not use `WindowClosePolicy`.
 
@@ -226,9 +237,9 @@ Sources: [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shel
 
 | Owner | Preferences path/data | What it owns | What it does not own |
 |---|---|---|---|
-| `ViewStateStore` | `org/netbeans/modules/nbfx/window`, schema `1` | Main geometry/maximized/profile, legacy `AreaState` order/active/detach geometry, view payload strings | Full dock tree, editor tabs, arbitrary content payloads, all windows |
-| `AppState` + `SessionRestorer` | `org/netbeans/modules/nbfx/session` | Toolbar arrangement, editor/view settings, introduced views, legacy pane/tab layout, minimized/maximized/detached layout, custom-window bounds, project tree state | Target `SessionState`/`ContentStateStore` contract |
-| `ContentStateStore` | `org/netbeans/modules/nbfx/content` | Opaque payload keyed by `ContentId` + instance key | Order, group membership, window placement; not wired into production shell |
+| `ViewStateStore` | `org/netbeans/modules/nbfx/window`, schema `2` (`1` is the retained legacy backup) | `SessionState` under `session/windows/<hashed-id>`: every window id/kind/visibility, main geometry/maximized/profile, legacy `AreaState` order/active/detach geometry, view payload strings, and safe session-window options (title, decoration, close policy, resizability, remembered bounds). The pre-session single-window snapshot remains the main-window backup. | Full dock tree/groups/dividers, editor tabs, arbitrary content payloads, provider-owned icons/owners/modality, monitor model |
+| `AppState` + `SessionRestorer` | `org/netbeans/modules/nbfx/session` | Toolbar arrangement, editor/view settings, introduced views, legacy pane/tab layout, minimized/maximized/detached layout, custom-window bounds + content sidecars (layout/payload), project tree state. `SessionRestorer` adopts/redocks detached panes and drives custom restore through providers. | `WindowStateStore` naming/ownership; target complete per-window group/content state |
+| `ContentStateStore` | `org/netbeans/modules/nbfx/content` | Opaque payload keyed by `ContentId` + instance key | Order, group membership, window placement; still not wired into production shell |
 | Layer registrations | `NbFx/...` | Defaults and declarative metadata | User changes |
 
 ### Persistence diagnosis flow
@@ -236,8 +247,8 @@ Sources: [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shel
 ```mermaid
 flowchart TD
     A[State is wrong after restart or reset] --> B{Which data is wrong?}
-    B -->|Main geometry / view-area order / profile| C[ViewStateStore<br/>org/netbeans/modules/nbfx/window]
-    B -->|Pane tree / editor tabs / minimized / detached| D[AppState + SessionRestorer<br/>org/netbeans/modules/nbfx/session]
+    B -->|Session/window state / main geometry / profile| C[ViewStateStore schema 2<br/>org/netbeans/modules/nbfx/window]
+    B -->|Pane tree / editor tabs / minimized / detached / custom sidecars| D[AppState + SessionRestorer<br/>org/netbeans/modules/nbfx/session]
     B -->|Opaque per-content payload| E[ContentStateStore<br/>org/netbeans/modules/nbfx/content]
     B -->|First-run declarations| F[NbFx layer defaults]
     C --> G{Readable and current?}
@@ -264,7 +275,14 @@ On load:
 7. Nonpositive persisted width/height fall back to defaults; `NaN` x/y fall back; maximized is copied.
 8. Missing/blank profile key means no recorded profile.
 
-The store catches `BackingStoreException` while enumerating areas/views and falls back to whatever was read. It does **not** catch every possible corruption: for example, a nonblank invalid profile token can fail when constructing `WindowState`, and malformed numeric preference values may propagate from `Preferences`.
+### Session invariants and fallback (schema 2)
+
+- A non-empty persisted session must contain exactly one MAIN entry with id `nbfx:window.main`. `SessionState` enforces unique ids, kind/id agreement, one MAIN, and an active id that names an entry. `saveSession` also rejects a non-empty session without MAIN with `IllegalArgumentException: A session with windows must contain the main window`.
+- Read-side is deliberately more forgiving than the record constructor: unreadable window entries are skipped, a missing active id falls back to MAIN (then the first window), a corrupt/partial `session.complete=false` session falls back to the retained legacy backup, and a malformed option value falls back to the default rather than aborting the session.
+- A `schema` value this build does not know (for example `99`) is **never rewritten**. The store logs `Ignoring unsupported window-state schema '<value>'; preserving it`, reads the retained legacy backup for this run, and refuses a later save with `Refusing to overwrite unsupported window-state schema '<value>'`.
+- An interrupted write removes `session.complete` first, then writes windows, the legacy backup, the completion marker, and finally `schema=2`; the next read treats an incomplete session as unreadable and falls back.
+- On the write side, unreported detached/custom windows are not dropped merely because a sink has not reported them yet; a window that was reported and later disappears is treated as closed. An empty first report does not wipe a stored session; after the post-restore baseline, an empty report is authoritative.
+- `resetLayout()` clears the store and reapplies layer defaults, but does not clear `AppState`/`SessionRestorer` sidecars or `ContentStateStore`.
 
 ### Shell geometry fallback
 
@@ -278,14 +296,18 @@ The store catches `BackingStoreException` while enumerating areas/views and fall
 - A registered view without a `ViewProvider` logs a warning.
 - An unregistered pane moves its tabs to editor/default-view fallback rather than dropping them.
 - An incompatible recorded dock tree logs a warning and stacks panes over the default shape.
+- A recorded redock anchor is used only when the target split shape still matches; otherwise the pane falls back to its content home/main destination.
+- Hidden restored windows are adopted without being shown; focus restore waits for a real fallback stage focus and a hidden persisted focus falls back to the main document.
 - No editor `ContentManager` logs `No ContentManager found; cannot restore the window layout`; platform-only startup views still open.
 - Missing/unknown view area can fall back to a pane through `ViewManager`.
+- Saved detached identities are reserved before product `prepare()` runs, so product-created panes cannot collide with a stored `DockGroupId`.
+- A persisted custom-window `REDOCK` policy is invalid for custom windows; restore ignores it and keeps the product/sidecar policy.
 
 ### Reset boundaries
 
 | Operation | Clears/applies | Does not clear |
 |---|---|---|
-| `WindowSystem.resetLayout()` | Clears `ViewStateStore`; applies layer-derived default areas/payloads | `AppState` session layout, toolbars, editor settings, custom bounds, `ContentStateStore` |
+| `WindowSystem.resetLayout()` | Clears `ViewStateStore` (session schema 2 and legacy backup); applies layer-derived default areas/payloads | `AppState` session layout, toolbars, editor settings, custom sidecars/bounds, `ContentStateStore` |
 | `DockRuntime.resetLayout()` | Applies declared/default `DockTree` if accepted | Persistence; method is explicitly incomplete |
 | `AppState.clearLegacyLayouts()` | Removes legacy layout keys under its layout node | Current session key is also a key there; callers must understand scope |
 | `ContentStateStore.clear()` | Removes all content payload child nodes | Window/layout state |
@@ -298,7 +320,97 @@ There is no single baseline “reset all UI state” operation.
 
 Sources: [`ViewStateStore.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/ViewStateStore.java), [`DefaultWindowSystem.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/DefaultWindowSystem.java), [`AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java), [`SessionRestorer.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorer.java), [`ContentStateStore.java`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/ContentStateStore.java), [`DockRuntime.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DockRuntime.java).
 
-## 25.9 Contribution, renderer, action, icon, status, and theme failures
+## 25.9 Session, focus, and undo failures
+
+### Session snapshot and restore
+
+| Failure | Behavior |
+|---|---|
+| Live window list omits MAIN | `snapshotSession()` synthesizes a MAIN entry from the main snapshot |
+| Non-canonical MAIN id | Logged and skipped; MAIN is synthesized |
+| Reserved `nbfx:window.main` on a non-MAIN window | Logged and skipped |
+| Duplicate window id | Logged; first occurrence kept |
+| Preferred active window no longer exists | Active falls back to `nbfx:window.main` |
+| Custom session entry invalid | Logged; sidecar values used |
+| Custom provider missing/ambiguous/failing | Custom window skipped, descriptor retained, startup continues |
+| Custom restore fails after content creation | Returned content closed best-effort; descriptor retained |
+
+`ActiveWindowContextService` clamps a null active window to MAIN and replaces an empty open-window list with `[MAIN]`; `openWindows()` is read-only.
+
+### Focus fallback
+
+`FocusController` is package-private. Its policy is:
+
+- start with MAIN active and no group;
+- a focused window becomes active and clears the previous group before publishing the new window;
+- hiding/closing the **active** window clears the group and falls back to MAIN;
+- hiding/closing a non-active window leaves the active window/group unchanged;
+- a pane/tab focus sets the active group; no active pane clears it;
+- teardown resets MAIN/no group and publishes `[MAIN]`.
+
+`NbfxGlobalContextProvider` republishes the proxy context when either the active window or active group changes, and adds the current `WindowId`/`DockGroupId` to a `ProxyLookup` over the active content's lookup. A removed focused docked pane triggers the same fallback path.
+
+### Undo/redo failures
+
+| Situation | Behavior |
+|---|---|
+| No applicable edit | `canUndo()`/`canRedo()` return false after pruning stale entries; `undo()`/`redo()` are no-ops |
+| Undo/redo precondition disappears | Entry is pruned; no exception |
+| Redo action returns false/rejects | Redo entry is discarded and the edit is **not** pushed back onto undo |
+| New edit after undo | Redo stack cleared |
+| `closeGroup`, `createCustomWindow`, or a non-recordable single-pane relocation | Undo and redo stacks cleared |
+| Split/edge redo after target group disposal | Redo re-executes the request and recreates the target group |
+| History growth | Capped at 100 edits per stack |
+
+No undo/redo failure is reported as a docking reason key; failures are silent no-ops or invalidated history by design.
+
+## 25.10 Window chrome, command, and layout-node failures
+
+### Window chrome/profile resolution
+
+`WindowChromeProfiles.effective` runs before floating/custom mutation and can fail the operation before any window is created:
+
+| Failure | Exception |
+|---|---|
+| Null options | `NullPointerException("options")` |
+| More than one `ProductProvider` | `IllegalStateException: Exactly one ProductProvider is allowed; found N` |
+| Product policy provider absent | `IllegalStateException: No ChromeProfilePolicyProvider for product policy <id>` |
+| More than one `ShellProfileHint` | `IllegalStateException: At most one ShellProfileHint is allowed; found N` |
+| Duplicate declared profile ids | `IllegalArgumentException: Duplicate shell profile id: <id>` |
+| Missing neutral fallback | `IllegalStateException: No neutral shell profile for <kind>` |
+
+Unknown hint/policy ids fall through rather than force a failure. A profile-resolution failure precedes the float/custom mutation, so the live window list is unchanged.
+
+### Shell command no-op and disabled cases
+
+| Command condition | Result |
+|---|---|
+| `MAXIMIZE_PANE` with no focused pane or no `MAXIMIZABLE` | Disabled; if invoked, silently does nothing |
+| `MINIMIZE_PANE` with no focused pane or no `MINIMIZABLE` | Disabled; if invoked, silently does nothing |
+| `RESTORE_MINIMIZED` with nothing minimized | Disabled |
+| `CLOSE_WINDOW`/`HIDE_WINDOW` when MAIN is active or no detached/custom window is active | Disabled; if invoked, no-op |
+| `NEXT_WINDOW`/`PREVIOUS_WINDOW` with fewer than two open windows | Disabled; cycle returns `null` and does nothing |
+| `ActiveWindowContext`/`WindowManager` absent during cycling | No-op |
+| Active window id not found among live windows | No-op |
+
+### Standalone layout-node errors
+
+| Failure | Result |
+|---|---|
+| Malformed XML/DTD/entity | `IOException` (`Invalid layout XML...`) |
+| Root not `<layout-node>` or wrong version | `IllegalArgumentException` at `/layout-node` or `/layout-node/@version` |
+| `slot` root | `IllegalArgumentException` at `/layout-node/slot[1]` |
+| Duplicate group ref or slot id | `IllegalArgumentException` at the second occurrence path |
+| Depth > 256 | `IllegalArgumentException` containing `maximum node depth` |
+| Node count > 10,000 | `IllegalArgumentException` containing `maximum node count` |
+| Input/output > 1,000,000 bytes | `IOException` containing `maximum size` |
+| `writeNode` with `Slot` root or invalid tree | `IllegalArgumentException`; nothing written |
+
+These are authoring/persistence errors, not layer-registration skips. See [annotations and layer schema](24-annotations-and-layer-schema.md#standalone-layout-node-snapshots-apilayout-11).
+
+Sources: [`FocusController.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FocusController.java), [`NbfxGlobalContextProvider.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxGlobalContextProvider.java), [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java), [`WindowChromeProfiles.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeProfiles.java), [`ShellCommandsProvider.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProvider.java), [`LayoutXml.java`](../../../nbfx-platform/nbfx.api.layout/src/org/netbeans/api/nbfx/layout/LayoutXml.java).
+
+## 25.11 Contribution, renderer, action, icon, status, and theme failures
 
 ### Region contents
 
@@ -355,7 +467,7 @@ The static theme install is idempotent. `dispose()` removes listeners and forget
 
 Sources: [`ShellRegionHostImpl.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ShellRegionHostImpl.java), [`ShellIconProvider.java`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ShellIconProvider.java), [`ViewTabs.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ViewTabs.java), [`ActionRegistryImpl.java`](../../../nbfx-platform/nbfx.platform.actions/src/org/netbeans/modules/nbfx/platform/actions/ActionRegistryImpl.java), [`StatusElementRegistry.java`](../../../nbfx-platform/nbfx.api.status/src/org/netbeans/api/nbfx/status/StatusElementRegistry.java), [`ThemeTokenRegistry.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeTokenRegistry.java), [`NbfxTheme.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/NbfxTheme.java).
 
-## 25.10 Layer and processor diagnostics
+## 25.12 Layer and processor diagnostics
 
 Use the generated layer and logger path to identify the owning declaration.
 
@@ -370,12 +482,19 @@ Use the generated layer and logger path to identify the owning declaration.
 | Action reference absent | Missing id/wrong type/bad token/hint | `Cannot read action reference ...` |
 | Legacy pane absent | Invalid role/kind/editor restriction | `Ignoring pane ...` / `Pane ...` warnings |
 | Window layout ignored | Malformed tree or unknown permanent roles | `Malformed window layout tree` / `Ignoring window layout ...` |
+| Custom window not restored | No/ambiguous/failing provider | `Skipping custom window ...` / `Cannot restore custom window ...` |
+| Session ignored | Incomplete or unreadable schema 2 | `Ignoring unreadable session state; falling back to the legacy backup` |
+| Future state ignored but preserved | Unknown schema | `Ignoring unsupported window-state schema ...` / `Refusing to overwrite ...` |
+| Pane command disabled | Declared/neutral capabilities lack it | Check `NbFx/WindowPanes/<id>` `capabilities` and `PaneCapabilities` defaults |
+| Undo unavailable | No applicable edit or history invalidated | Check whether the last operation was a non-recordable single-pane relocation or a close/create path that cleared history |
+| Active window/group wrong | Focus fallback or publisher state | Check `FocusController` logs and `ActiveWindowContext` values |
+| Standalone node rejected | Version/root/duplicate/limit/XML | Read the `IllegalArgumentException` XPath prefix or `IOException` message |
 | View startup tab absent | No provider service | `View <id> is registered but has no ViewProvider service` |
 | No place to show view | No pane for location/area | `No pane to show the view <id> in` |
 
 Annotation errors happen earlier and fail compilation; runtime skips cannot fix them. See the complete attribute tables in [annotations and layer schema](24-annotations-and-layer-schema.md).
 
-## 25.11 Useful diagnostics and commands
+## 25.13 Useful diagnostics and commands
 
 | Need | Command/source |
 |---|---|

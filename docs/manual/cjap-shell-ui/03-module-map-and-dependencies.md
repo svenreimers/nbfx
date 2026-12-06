@@ -28,8 +28,8 @@ transitive dependencies and not test dependencies.
 
 | Module | Target tier / current role | Direct nbfx dependencies relevant to the shell | Status |
 |---|---|---|---|
-| `nbfx.api.shell` | T2-FX public shell/window/chrome/shutdown API and `org.netbeans.spi.nbfx.shell` SPI | `api.actions`, `api.resources`, `api.layout`, `api.content`, `api.layer`, `api.views` | **Implemented**, but some contracts remain transitional. |
-| `nbfx.platform.shell` | T0 implementation/composition root | `api.layer`, `api.actions`, `api.layout`, `api.resources`, `api.product`, `api.editor`, `api.views`, `api.shell`, `platform.workspace`, `api.progress`, `platform.status`, `platform.launcher`, `api.status`, `platform.theme`, `platform.content`, `api.content` | **Implemented**; contains legacy static/session integration. |
+| `nbfx.api.shell` | T2-FX public shell/window/chrome/shutdown API and `org.netbeans.spi.nbfx.shell` SPI | `api.actions`, `api.resources`, `api.layout`, `api.content`, `api.layer`, `api.views` | **Implemented** (spec 1.25); some contracts remain transitional. |
+| `nbfx.platform.shell` | T0 implementation/composition root | `api.layer`, `api.actions`, `api.layout`, `api.resources`, `api.product`, `api.editor`, `api.views`, `api.shell`, `platform.workspace`, `api.progress`, `platform.status`, `platform.launcher`, `api.status`, `platform.theme`, `platform.content`, `api.content` | **Implemented** (requires `api.shell` 1.25); contains legacy static/session integration. |
 | `nbfx.platform.workspace` | T0 dock tree/area plus pure window-system orchestration | `api.editor`, `api.actions`, `api.views`, `api.shell`, `api.layer` | **Implemented**; this is not the target `platform.docking` split. |
 | `nbfx.platform.content` | T0 generic content manager/routing/store | `api.content`, `api.layer` | **Partial**; store is standalone. |
 | `nbfx.api.layout` | M pure layout/value/XML/annotation API | `api.resources`, `api.layer` | **Implemented**; not the live startup schema. |
@@ -44,12 +44,25 @@ transitive dependencies and not test dependencies.
 | `nbfx.platform.launcher` | Platform bootstrap and `AppProvider` selection | Upstream `core.startup`, modules, util, util.ui; ordering-only dependency on `defaults` | **Implemented**. |
 | `nbfx.platform.status` / `nbfx.api.status` | Status renderer/API used by the default frame | Platform status implementation and API | **Implemented** for current shell status needs. |
 
-At this baseline, `nbfx.api.shell` has specification version `1.16`
+At this baseline, `nbfx.api.shell` has specification version `1.25`
 ([manifest.mf](../../../nbfx-platform/nbfx.api.shell/manifest.mf)). `nbfx.platform.shell` declares a
-minimum `api.shell` dependency of `1.15`
-([project.xml](../../../nbfx-platform/nbfx.platform.shell/nbproject/project.xml)), matching the
-`WindowClosePolicy` API used by the implementation. `DockPolicySpec`/`fromSpec` are since `1.16` but
-are not yet wired into production shell code.
+minimum `api.shell` dependency of `1.25`
+([project.xml](../../../nbfx-platform/nbfx.platform.shell/nbproject/project.xml)). The shell also
+requires `api.actions` `2.6`, `api.layout` `1.1`, and `api.views` `1.11`. Workspace
+`platform.workspace` requires `api.shell` `1.22`, the first version whose
+`SessionWindowState` carries the safe per-window option components it persists. `DockPolicySpec`/
+`fromSpec` are since `1.16` but are still not wired into production shell code.
+
+Version landmarks relevant to this chapter:
+
+| API | Version | Landed surface |
+|---|---:|---|
+| `api.shell` | 1.20 | `SessionState`, `SessionWindowState` (identity/kind/state). |
+| `api.shell` | 1.22 | safe `SessionWindowState` options: visibility, title, decoration, close policy, resizability, remembered bounds. |
+| `api.shell` | 1.23 | `WindowPane.capabilities`. |
+| `api.shell` | 1.24 | `ActiveWindowContext` active window/group. |
+| `api.shell` | 1.25 | `ActiveWindowContext.openWindows()`. |
+| `api.actions` | 2.6 | window/pane command ids (`MAXIMIZE_PANE`, `MINIMIZE_PANE`, `RESTORE_MINIMIZED`, `CLOSE_WINDOW`, `HIDE_WINDOW`, `NEXT_WINDOW`, `PREVIOUS_WINDOW`). |
 
 Common external dependencies include the nbfx JavaFX wrapper library
 (`org.netbeans.libs.nbfx.javafx`), `org.openide.util`, `org.openide.util.lookup`, and, where the
@@ -190,14 +203,21 @@ org.netbeans.api.nbfx.shell
     ShellContext, ShellWindow, ShellProvider, ShellFrame, ShellRegionHost,
     ShellChromeProfile/ShellProfileSpec/ShellProfileResolver,
     WindowManager, DockWindow, WindowOptions, WindowClosePolicy, WindowContent,
+    CustomWindowProvider, CustomWindowRestoration, WindowContentState,
     DockPolicySpec, DockPolicy.fromSpec,
     WindowSystem, WindowSink, WindowState, AreaState,
+    SessionState, SessionWindowState, ActiveWindowContext,
     shutdown/*
+
+org.netbeans.spi.nbfx.shell
+  Declarative pane/host SPI:
+    WindowPane (7 components incl. capabilities), WindowPaneProvider,
+    WindowPaneHost, WindowPaneContext
 
 org.netbeans.api.nbfx.layout
   Pure CJAP layout model:
-    PaneRole, ViewArea, DockGroupSpec, LayoutSpec, LayoutNode,
-    LayoutBuilder, LayoutXml, registration annotations
+    PaneRole, ViewArea, ViewAreaCapability, DockGroupSpec, LayoutSpec, LayoutNode,
+    LayoutBuilder, LayoutXml (incl. readNode/writeNode), registration annotations
 
 org.netbeans.api.nbfx.content
   Generic content and transfer:
@@ -207,23 +227,36 @@ org.netbeans.api.nbfx.content
 org.netbeans.modules.nbfx.platform.shell
   Live composition and legacy shell:
     ShellApplication, DefaultWindowManager, DockRuntime, Docking,
-    WindowActivation, ExternalDrop, FileDragAndDrop.localFilesFrom,
-    NbfxTabPane, SlidingArea, AppState, SessionRestorer, frames/chrome
+    FocusController, ActiveWindowContextService, WindowChromeProfiles,
+    PaneCapabilities, DetachedWindowChrome, WindowActivation, ExternalDrop,
+    FileDragAndDrop.localFilesFrom, NbfxTabPane, SlidingArea,
+    AppState, SessionRestorer, frames/chrome
 
 org.netbeans.modules.nbfx.platform.workspace
   Dock tree/area and window-system orchestration:
     DockArea, DockTree, DockTrees, WindowLayoutRegistry,
-    DefaultWindowSystem, workspace.ViewStateStore
+    DefaultWindowSystem, workspace.ViewStateStore (schema 2 SessionState)
 
 org.netbeans.modules.nbfx.platform.content
   DefaultContentManager, DropRouter, ContentStateStore
 ```
+
+Public vs implementation: `SessionState`, `SessionWindowState`, `ActiveWindowContext`,
+`CustomWindowProvider` and `CustomWindowRestoration` are public API. `FocusController`,
+`WindowChromeProfiles`, `PaneCapabilities` and `DetachedWindowChrome` are package-private
+implementation types; products observe focus through `ActiveWindowContext`, not by importing them.
 
 Two especially important package splits remain:
 
 1. `PaneRole` exists in both `api.shell` and `api.layout`; the live shell uses the former.
 2. `ViewArea` exists in both `api.views` and `api.layout`; `WindowSystem` defaults use the former,
    while the pure CJAP layout API uses the latter.
+3. `ViewAreaCapability` is declared in `api.layout` but is also consumed by the live
+   `WindowPane.capabilities` set and `PaneCapabilities`; live enforcement does not imply the pure
+   `api.layout.ViewArea.capabilities` field drives the dock.
+4. `WindowState` is one window, `SessionWindowState` wraps one window plus options, and
+   `SessionState` adds the active id and the MAIN invariant; they are distinct records, not
+   aliases.
 
 ## Target module map and gaps
 
@@ -255,8 +288,9 @@ Target-only module boundaries not present at this baseline:
 | `platform.shell.default` | **Target only** | `DefaultShellFrame` and renderers are inside `platform.shell`. |
 | `platform.design` | **Target only** | Current CSS/control kit is not a separate design-system module. |
 | `api.plugins` / `platform.plugins` | **Target only** | NBM lookup/layer discovery exists; no target contribution ownership/invalidation module. |
-| `ShellRuntime` owner | **Target only** | `ShellApplication` plus global/static collaborators currently fills this role. |
-| `WindowStateStore` / `SessionState` | **Target only** | Workspace `ViewStateStore` plus shell `AppState` currently split persistence. |
+| `ShellRuntime` owner | **Target only** | `ShellApplication` plus global/static collaborators currently fills this role; `FocusController` and `ActiveWindowContext` are wired inside it. |
+| `WindowStateStore` | **Target only** | Workspace `ViewStateStore` now persists schema-2 `SessionState`, but the named public store/role is still absent; shell `AppState` keeps sidecars. |
+| `SessionState` | **Implemented** | Public `api.shell` records (1.20/1.22) and schema-2 workspace persistence; public `WindowSystem.snapshot()` is still absent. |
 
 The target also deletes `ShellBranding`, `ShellChromeProvider`, public `Docking`, public
 `AppState`/`SessionRestorer`, and editor-specific transitional surfaces after consumer migration.

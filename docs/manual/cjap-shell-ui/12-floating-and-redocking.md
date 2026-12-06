@@ -20,7 +20,7 @@
 -->
 # 12. Floating and redocking
 
-**Baseline:** `60143d8f59` (C4-3e).
+**Baseline:** `9146a8487d` (C3-5q).
 
 **Audience:** product code detaching content/groups and shell maintainers changing detached-window lifecycle.
 
@@ -34,10 +34,13 @@
 | `WindowActivation` for `DockWindow.show()` | **Implemented** | Main/floating/custom handles call `show`, `toFront`, and `requestFocus`; native focus remains best effort. |
 | Split/edge redock of a whole pane | **Implemented** | `DockArea.detach`/`dockDetached` preserve pane identity and group id. |
 | Options: owner, modality, title, size, resizable, decoration, icon | **Implemented** | Applied before the floating stage is shown. |
-| Chrome profiles for floating windows | **Target only** | `WindowOptions.profile` is retained for state reporting but not used to build a floating shell frame. |
-| `WindowOptions.rememberBounds` for floating windows | **Target only** | Ignored by `FloatingWindow`; legacy detached-pane layout persistence is separate. |
-| Close-policy persistence, MAIN policy cascade, and `FocusController` | **Target only** | `closePolicy` is not persisted, MAIN does not dispatch/cascade, and no three-fact focus controller exists. |
-| Complete multiwindow session restore | **Target only** | No `SessionState`/`WindowStateStore` restore recreates all windows. |
+| Chrome profiles for floating windows | **Partial** | Effective profile is resolved once before show, drives detached bars/decoration, and is reported in window state; a full per-window `ShellFrame`/region host is still target-only. |
+| `WindowOptions.rememberBounds` for floating windows | **Target only** | Still ignored by `FloatingWindow`; detached-pane session persistence is separate and unconditional. |
+| Close policy, decoration, resizable and visibility persistence | **Implemented** | Persisted in the pane sidecar and overridden by session schema 2 entries; applied before the restored stage is shown. |
+| Original whole-group REDOCK anchor | **Implemented** | Close-policy REDOCK reattaches at the retained original split/share when the **live** tree/leaf identity still matches; restored anchors use the exact recorded shape plus leaf indexes, then fall back to per-tab homes/MAIN. |
+| Undo of float/group float/split-edge/group redock | **Implemented** | Successful gestures record reversible edits; low-level failures are still not transactional. |
+| `FocusController` and `ActiveWindowContext` | **Implemented** | Active window/group and the open-window list are published; stage activation remains best effort. |
+| Complete multiwindow session restore | **Implemented** | MAIN, detached and custom windows restore with stable ids; per-window declarative shells remain target-only. |
 
 See [requests and policies](10-docking-requests-and-policies.md) for explicit request acceptance and [main/custom handles](13-main-custom-and-multiwindow-handles.md) for enumeration and custom-window policy behavior.
 
@@ -97,38 +100,50 @@ Source: [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell
 
 Algorithm:
 
-1. Require non-null content and options; options kind must be `FLOATING`.
+1. Require non-null options (null throws `NullPointerException`) and `WindowKind.FLOATING`; null content is not rejected here. It reaches the tab lookup in step 3 and throws `IllegalArgumentException("Content is not docked")`.
 2. Compute default x/y independently: use the explicit owner, else the current main-area window, else no owner; a finite coordinate gets `+40`, otherwise the fallback is `100`.
 3. Resolve the content to an existing tab; failure throws `IllegalArgumentException("Content is not docked")`.
 4. If the tab is already in a floating pane:
    - reuse the registered handle, or register the legacy floating pane with `defaultFloatingOptions()` if necessary;
-   - call `existing.show()`, which now uses `WindowActivation`;
+   - call `existing.show()`, which uses `WindowActivation`;
    - return it;
-   - **do not reapply the newly supplied options or close policy**.
-5. Otherwise call `NbfxTabPane.floatTab`:
-   - create a new `DETACHED` `NbfxTabPane`, therefore a new `nbfx:detached.N` group;
+   - **do not re-resolve the profile, reapply options/decoration, or record an undo edit**.
+5. Otherwise resolve the effective window options **once**, before mutation and before the stage is shown:
+   - start from the supplied `WindowOptions`;
+   - resolve a `ShellProfileHint` from the content lookup;
+   - resolve the product policy from the shell service lookup;
+   - apply `ShellProfileResolver` precedence: explicit profile → hint → product default for `FLOATING` → policy fallback → neutral `floating-editor`;
+   - decoration is the explicit option override, else the selected spec decoration, else `NATIVE`.
+6. Capture the source location and, for a non-permanent single-tab source, a reversible `GroupSourceState` before mutation.
+7. Call `NbfxTabPane.floatTab`:
+   - create a new `DETACHED` `NbfxTabPane`, therefore a new stable `nbfx:detached.N` group;
    - choose editor kind when the tab has an `EditorDocument`, otherwise copy the source pane kind;
    - remove the same tab from its source and attach it to the new pane;
-   - configure and show a new stage at the requested initial bounds.
-6. Register and return a `FloatingWindow` with the checked options.
+   - configure and show a new stage at the requested initial bounds with the effective profile/decoration.
+8. Register and return a `FloatingWindow` with the effective options, then record undo:
+   - a non-permanent single-tab source records a group-source edit that can recreate the source after disposal;
+   - a surviving source group records a tab edit;
+   - if neither inverse is representable, undo/redo history is cleared.
 
-The `Tab`, content node, editor document/view, and content-manager entry are preserved. Initial floating creation still uses the legacy direct `stage.show()` path; the activation helper is used when the public handle is shown again. The source pane's normal emptiness cleanup runs afterward.
+The `Tab`, content node, editor document/view, and content-manager entry are preserved. Initial floating creation still uses the direct `stage.show()` path; the activation helper is used when the public handle is shown again. Session restore passes `visible=false` to keep a hidden window unshown and non-activating. The source pane's normal emptiness cleanup runs afterward.
 
 ## 12.4 `floatGroup`
 
 Algorithm:
 
-1. Require non-null group/options and `WindowKind.FLOATING`.
-2. Resolve the group to an `NbfxTabPane`; unknown group throws `IllegalArgumentException`.
+1. Require non-null options (null throws `NullPointerException`) and `WindowKind.FLOATING`; a null group is not rejected here.
+2. Resolve the group to an `NbfxTabPane`; null or unknown group throws `IllegalArgumentException("Unknown dock group: " + group)` (so a null group reports `Unknown dock group: null`).
 3. Reject `PaneRole.MAIN` with `IllegalArgumentException("The main pane cannot be floated")`.
-4. If already floating, reuse/register/show the handle through `WindowActivation`; new options/policy are not reapplied. An unregistered legacy floating pane is registered with default `CLOSE_CONTENT` options.
-5. Require the pane to be currently contained in the active `DockArea`. Hidden, minimized, set-aside, detached, or foreign panes fail with `IllegalArgumentException("Dock group is not in the dock area: ...")`.
-6. Call `area.detach(pane)`, which rejects main, sole, non-contained, and set-aside panes and returns the former anchor.
-7. Show the **same pane object** in a new stage and register a `FloatingWindow` with that anchor and the checked options.
+4. If already floating, reuse/register/show the handle through `WindowActivation`; new options/policy are not reapplied and no edit is recorded. An unregistered legacy floating pane is registered with default `CLOSE_CONTENT` options.
+5. Resolve the effective profile/decoration once before detaching, from the selected tab's content lookup and the product policy; an explicit profile still wins over a content hint.
+6. Require the pane to be currently contained in the active `DockArea`. Hidden, minimized, set-aside, detached, or foreign panes fail with `IllegalArgumentException("Dock group is not in the dock area: ...")`.
+7. Call `area.detach(pane)`, which rejects main, sole, non-contained, and set-aside panes and returns the former anchor.
+8. Show the **same pane object** in a new stage, register a `FloatingWindow` with that anchor and the effective options, and record a whole-group float edit when the anchor is usable. Undo closes the floating window and reattaches the pane at the captured anchor; redo floats the same group again.
+9. If no anchor is available, history is cleared rather than recording an inverse that cannot restore the geometry.
 
-The pane role, kind, group id, tabs, content, and selected close policy are preserved. There is no explicit nonempty check in `floatGroup`; a temporarily retained empty docked pane can reach this path. The pointer context-menu float-group action does require a nonempty pane.
+The pane role, kind, group id, tabs, content, selected close policy, and effective chrome profile are preserved. There is no explicit nonempty check in `floatGroup`; a temporarily retained empty docked pane can reach this path. The pointer context-menu float-group action does require a nonempty pane.
 
-Although the handle stores the detach anchor, public `redock(window, request)` uses the request's target, not that remembered anchor. Legacy context-menu Dock uses a separate home resolver.
+The handle stores the live detach anchor **and** the dock-tree shape/leaf snapshot taken at detach. Restored handles instead re-resolve sidecar leaf indexes against the rebuilt recorded shape, then register the resulting live anchor. Close-policy REDOCK uses that anchor as its first choice; explicit `redock(window, request)` still uses the request's target.
 
 ## 12.5 `DockPlacement.FLOAT`
 
@@ -140,32 +155,35 @@ new WindowOptions(WindowKind.FLOATING, null, null, null, null,
                   WindowClosePolicy.CLOSE_CONTENT);
 ```
 
-The implementation uses the 11-argument constructor, whose new compatibility default is `CLOSE_CONTENT`. The result group is the content's new/existing floating group. Policies may reject FLOAT or refine another placement to FLOAT. `DockModifier.FLOAT` alone does nothing. `NEW_WINDOW` remains unsupported.
+The implementation uses the 11-argument constructor, whose compatibility default is `CLOSE_CONTENT`. That object is then passed through the same effective-profile resolution as `floatContent`: content hint, product policy, and neutral `floating-editor` can supply the profile and decoration, and the resolved values are retained by the handle and reported by `state()`. The result group is the content's new/existing floating group. Policies may reject FLOAT or refine another placement to FLOAT. `DockModifier.FLOAT` alone does nothing. `NEW_WINDOW` remains unsupported.
 
 ## 12.6 Floating state machine
 
 ```mermaid
 stateDiagram-v2
     [*] --> Docked
-    Docked --> FloatingShown: floatContent / floatGroup / FLOAT
+    Docked --> FloatingShown: floatContent / floatGroup / FLOAT (resolve effective profile; record undo)
     FloatingShown --> Hidden: hide or HIDE close
-    Hidden --> FloatingShown: show or re-float existing pane
+    Hidden --> FloatingShown: show or re-float existing pane (no restyle, no new edit)
     FloatingShown --> ClosePolicy: handle.close or native close
     Hidden --> ClosePolicy: handle.close or native close
     state ClosePolicy <<choice>>
     ClosePolicy --> Hidden: HIDE
     ClosePolicy --> RedockOnClose: REDOCK
     ClosePolicy --> LegacyClose: CLOSE_CONTENT
-    LegacyClose --> CloseConfirmation: hidden stage is re-shown
+    LegacyClose --> CloseConfirmation: hidden stage uses no-show cleanup
     CloseConfirmation --> FloatingShown: cancel / save failure
     CloseConfirmation --> Closed: confirmed
-    RedockOnClose --> Docked: destinations resolved and tabs moved
+    RedockOnClose --> Docked: original anchor usable
+    RedockOnClose --> Docked: per-tab homes / MAIN fallback
     RedockOnClose --> FloatingShown: no destination while shown
     RedockOnClose --> Hidden: no destination while hidden
     Closed --> [*]
 ```
 
-“Live” is not the same as “showing.” Hidden floating windows remain registered in `windows()` and retain their pane/tabs. Closed handles are invalidated and removed. A rejected explicit `redock(...)` returns to the prior shown/hidden state; close-policy REDOCK has no rejection result and can leave the window live when no destinations exist.
+“Live” is not the same as “showing.” Hidden floating windows remain registered in `windows()` and retain their pane/tabs. Restored hidden windows are populated/adopted without `show()` or activation. A rejected explicit `redock(...)` returns to the prior shown/hidden state; close-policy REDOCK has no rejection result and can leave the window live when no destination exists.
+
+Successful float, group float, split/edge redock, group redock and pointer detach gestures are undoable. Already-floating calls are activation-only and do not restyle or add history.
 
 ## 12.7 `FloatingWindow` handle behavior
 
@@ -183,31 +201,33 @@ Source: [`FloatingWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/o
 | `show()` | Calls `WindowActivation.show`: `stage.show()`, `stage.toFront()`, `stage.requestFocus()`. Throws `IllegalStateException` after the handle is closed. |
 | `hide()` | Hides without closing; no-op after closed. |
 | `close()` | Dispatches through the owner's `WindowClosePolicy` switch; repeated close after closure is a no-op. |
-| `state()` | One detached `AreaState` plus geometry. View ids are captured; editor tabs are not represented in `AreaState.viewIds`. `profileId` is the explicit `options.profile().id()` when present, otherwise null. |
+| `state()` | One detached `AreaState` plus geometry. View ids are captured; editor tabs are not represented in `AreaState.viewIds`. `profileId` is the **effective** profile id resolved before show (explicit, hint, policy or neutral), not just an explicitly supplied option. |
 
-`WindowActivation` is a native stage activation helper, not a `FocusController`. It does not guarantee OS focus, logical active content, or action-context correctness.
+The handle retains the effective `WindowOptions` (profile, decoration, close policy, resizable, size, title, icon, owner, modality). `rememberBounds` is retained but still not consulted by the floating-window implementation. `WindowActivation` is a native stage activation helper; logical active window/group tracking is provided separately by `FocusController`/`ActiveWindowContext`.
 
 ## 12.8 Stage construction and options
 
 Sources: [`NbfxTabPane.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPane.java), [`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java).
 
-A floating stage uses a `BorderPane` whose center is the pane. If a `WindowEnvironment` supplies detached bars, they are mounted at the top and owned/disposed with the window. The scene is created at the requested width/height. The stage tracks the selected tab title (file name for file-backed editor tabs) and installs navigator-reveal/project-switch shortcuts.
+A floating stage uses a `BorderPane` whose center is the pane. If a `WindowEnvironment` supplies detached bars, they are mounted at the top and owned/disposed with the window. The environment receives the **effective** `ShellChromeProfile` before the stage is shown, so detached bars follow the selected floating/product profile rather than always behaving as `main`. The scene is created at the requested width/height. The stage tracks the selected tab title (file name for file-backed editor tabs) and installs navigator-reveal/project-switch shortcuts.
 
 | Option | Floating behavior |
 |---|---|
 | `kind` | Must be `FLOATING`; otherwise `IllegalArgumentException`. |
-| `profile` | Not resolved into chrome; an explicit profile id is reported by `FloatingWindow.state()`. |
+| `profile` | Resolved to the effective profile once, before mutation/show; drives detached bars, decoration default, and `state().profileId()`. Full per-window shell frames/regions are not built. |
 | `title` | Applied when nonblank before show; later tab selection changes update the stage title. |
 | `icon` | Loaded through `Lookup.getDefault().lookup(ClassLoader.class)` using `ResourceRef.path()`. `ResourceRef.module()` is not used here. Missing resource logs a warning; invalid image logs a warning; the default icon remains. |
 | `owner` | Applied with `Stage.initOwner` when non-null. Used for default placement even when no implicit owner is set. |
 | `modal` | `WINDOW_MODAL` with an owner, otherwise `APPLICATION_MODAL`. |
 | `width`/`height` | Initial scene size. |
-| `resizable` | Applied with `Stage.setResizable`. |
-| `rememberBounds` | **Ignored for floating windows.** Legacy detached-pane persistence is owned elsewhere. |
-| `decoration` | Non-null `NATIVE`/`UNDECORATED` is applied before show. Null leaves the stage's default decorated style. |
-| `closePolicy` | Stored on the handle and used for direct/native close dispatch; not persisted. |
+| `resizable` | Applied with `Stage.setResizable`; also controls whether the undecorated chrome installs a resize grip. |
+| `rememberBounds` | **Ignored for floating windows.** Detached-pane session persistence saves stage bounds independently. |
+| `decoration` | Explicit `NATIVE`/`UNDECORATED` overrides the selected profile decoration. Null uses the profile spec decoration, then `NATIVE`. |
+| `closePolicy` | Stored on the handle, used for direct/native close dispatch, and persisted in the sidecar/session. |
 
-Default x/y calculation does **not** call `initOwner` implicitly. Icon and decoration are applied before the initial direct `stage.show()`.
+For an `UNDECORATED` floating stage, the configurator installs `DetachedWindowChrome`: a draggable title bar bound to the stage title, a close button that fires `WINDOW_CLOSE_REQUEST`, and optional right/bottom resize grips when `resizable=true`. A restored `UNDECORATED` window gets the same chrome before it is shown.
+
+Default x/y calculation does **not** call `initOwner` implicitly. Icon and decoration are applied before the initial direct `stage.show()`. Hidden restore creates and configures the stage without calling `show()`.
 
 ## 12.9 Close policies
 
@@ -242,30 +262,37 @@ For `WindowClosePolicy.REDOCK`:
 - A native close request is consumed, then `owner.closeFloatingWindow(this)` invokes `redockFloatingOnClose`.
 - Direct `DockWindow.close()` invokes the same helper directly.
 - This path **bypasses `DockPolicy`, `canDock`, `DockRequest`, and dirty-editor confirmation**. It is not the same operation as explicit `redock(window, request)`.
+- Success is an explicit return value, not `Stage.isShowing()`: a hidden window can redock without being shown.
 
 Algorithm for a nonempty pane:
 
 1. Snapshot tabs in source order and remember the selected tab.
-2. Compute fallback: active `DockArea.mainPane()`, else the registered `MAIN`-role pane.
-3. Resolve **every** destination before moving anything. For each tab, use `NbfxTabPane.homeOf(tab)` only when the result is registered and is not the source floating pane; otherwise use fallback.
-4. Different tabs may therefore go to different homes. A registered home may be another managed pane; the helper does not require it to be the main area.
-5. If any tab has no destination, return silently without closing or moving. A native close request has already been consumed, so it does not fall through to legacy close.
-6. Move tabs to their destinations in source order, appending to each target.
-7. Close the floating stage with content preservation, mark the handle closed, unregister the source pane when its role is `DETACHED` or `DOCKED`, and remove the handle from the manager map.
-8. Select/front the previously selected tab; normal selection queues content focus.
+2. If the handle has a retained whole-group anchor, first try the **original anchor**:
+   - the anchor must be non-null and not a join anchor;
+   - a dock-tree shape and leaf snapshot must have been retained at detach/adoption;
+   - for a **live** handle, the live area's leaves must still identity-match that snapshot, `DockTrees.sameShape(liveTree, anchorShape)` must hold, and both anchor leaves must still be contained in the area;
+   - for a **restored** handle, the sidecar stores leaf **indexes** plus the recorded shape. They are resolved only when the persisted dock tree rebuilt that exact recorded shape; there is no cross-session identity or reorder comparison.
+3. When the anchor is usable, preserve-close the floating stage, `area.reattach(samePane, anchor)`, mark the pane docked, and reselect the remembered tab. The pane object, tabs, role/identity and group id are retained. A hidden/background close selects without activation; a visible focused close selects and fronts normally.
+4. Otherwise use the fallback destination algorithm:
+   - fallback is the active `DockArea.mainPane()`, else the registered `MAIN`-role pane;
+   - resolve **every** destination before moving anything; each tab uses `NbfxTabPane.homeOf(tab)` only when registered and not the floating source, else fallback;
+   - if any tab has no destination, return silently without closing or moving; a native close request has already been consumed.
+5. In the fallback branch, move tabs to their destinations in source order, appending to each target, preserve-close the stage, mark the handle closed, unregister the source pane when its role is `DETACHED` or `DOCKED`, remove the handle from the map, and reselect the remembered tab.
 
-For an empty pane, the helper preserve-closes the stage, marks the handle closed, and removes it from the map; it does not perform the nonempty-path unregister step.
+For an empty pane, the helper preserve-closes the stage, marks the handle closed, unregisters the source pane when its role is `DETACHED` or `DOCKED`, and removes it from the map.
 
-This is not transactional. Destination resolution is preflighted, but a low-level move failure after earlier tabs have moved is not rolled back.
+The retained anchor and tree shape are written into the detached-pane sidecar so an original split/share survives restart. On restore, `SessionRestorer` resolves the stored leaf **indexes** only after the persisted dock tree has been rebuilt into the exact recorded shape; partial or restructured trees invalidate the anchor and deterministically use the home/MAIN fallback. Same-shape-but-reordered leaves are **not** detected across the restart because the restored anchor is index-based. Once adopted, the handle's live anchor references the current leaves and later close-policy REDOCK applies the live identity/shape check above. Session geometry/options/visibility override the sidecar, but the sidecar remains authoritative for the anchor.
+
+This is not transactional. Destination resolution is preflighted, but a low-level move/reattach failure after earlier mutations is not rolled back.
 
 ### 12.9.3 CLOSE_CONTENT
 
 `CLOSE_CONTENT` retains the legacy close path:
 
-1. Direct close calls `closeFloatingPane(pane, false)`. Native close reaches the pane's existing close-request handler.
-2. If the stage is hidden, it is synchronously re-shown so confirmation and hidden cleanup run reliably.
-3. The close handler confirms all editor documents in the pane. Cancel consumes the event, clears the closing marker, and leaves the window/handle live.
-4. On confirmation, `WINDOW_HIDDEN` processing runs in this order:
+1. Direct close calls `closeFloatingPane(pane, false, false)`; a native close request on a showing stage reaches the pane's existing close-request handler.
+2. A hidden stage is **not** re-shown. When it is hidden and a close-cleanup runnable is registered, `closeFloatingPane` runs that cleanup directly, then closes the stage. A showing stage follows the normal visible close path and runs cleanup from `WINDOW_HIDDEN`.
+3. A native/showing close confirms all editor documents through the pane's close-request handler; programmatic close has already run the manager's confirmation. Cancel consumes the event, clears the closing marker, and leaves the window/handle live.
+4. On confirmation, `WINDOW_HIDDEN`/no-show processing runs in this order:
    - the manager's `WINDOW_HIDDEN` **event filter** marks the handle closed and removes it from the floating map;
    - the pane's `setOnHidden` handler removes the non-primary pane from tracked panes and clears `lastFocusedPane`/`activePane` references;
    - scoped detached commands and disposable bars are disposed;
@@ -279,20 +306,20 @@ Removing the last tab schedules a close on the next FX pulse. If a drag is activ
 
 ### 12.9.5 Redock cleanup mode
 
-`closeFloatingPane(pane, true)` is the internal transfer cleanup:
+`closeFloatingPane(pane, true, false)` is the internal transfer cleanup used by the manager:
 
 - sets `PRESERVE_CONTENT_ON_HIDE`;
 - removes the stage close-request handler, bypassing dirty confirmation;
-- re-shows a hidden stage and closes it;
+- uses the no-show path: a hidden stage runs its registered cleanup directly and closes without being shown; a showing stage closes normally;
 - releases stage resources without unregistering the pane/documents because the caller has already moved the pane or tabs.
 
-Both close-policy REDOCK and explicit `redock(...)` use this preservation mode after placement.
+Both close-policy REDOCK and explicit `redock(...)` use this preservation mode after placement. (`closeFloatingPane(pane, true)` is a compatibility overload that passes `showIfHidden=true`, but the manager's redock/close paths pass `false`.)
 
 ## 12.10 Explicit `redock` validation and algorithms
 
 Source: [`DefaultWindowManager.redockWindow`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java).
 
-Explicit `redock` is request-based and **does** run `canDock`; close-policy REDOCK does not. Validation order:
+Explicit `redock` is request-based and **does** run `canDock`; close-policy REDOCK does not. It ignores the remembered whole-group anchor and uses the request target. Validation order:
 
 1. Handle must be an owned `FloatingWindow`; otherwise `dock.window.missing`.
 2. Stage must exist and pane remain registered; otherwise `dock.window.missing`.
@@ -300,6 +327,8 @@ Explicit `redock` is request-based and **does** run `canDock`; close-policy REDO
 4. `request.content()` must resolve to a tab in that exact floating pane; otherwise `dock.window.mismatch`.
 5. Defensive empty-pane check → `dock.content.missing` (normally the representative check returns mismatch first for an empty pane).
 6. Run `canDock`, including policies and refined-placement revalidation.
+
+After success, a split/edge redock records an edit that floats the same group again at the old geometry; a group placement records an edit that restores the same floating pane and all tabs. A rejected redock records nothing. Both branches reselect via `selectTabAndMoveToFront`, so explicit redock always activates/fronts the destination (unlike the hidden/background close-policy path).
 
 ### 12.10.1 Redock INTO_GROUP / TAB_STRIP / BEFORE / AFTER
 
@@ -331,10 +360,11 @@ No tabs are extracted and no group id changes. The stored detach anchor is not c
 
 | Operation | Failure |
 |---|---|
-| Null content/group/options | `NullPointerException`. |
+| Null options | `NullPointerException`. |
 | Options kind not `FLOATING` | `IllegalArgumentException`. |
+| Null content | `IllegalArgumentException("Content is not docked")` from `floatContent`. |
 | Content open but not dockable | `IllegalArgumentException` from `floatContent`. |
-| Unknown/main/non-area group | `IllegalArgumentException`. |
+| Null/unknown/main/non-area group | `IllegalArgumentException` (`Unknown dock group: null` for a null group). |
 | Custom `REDOCK` policy | Rejected by `createCustomWindow`; see chapter 13. |
 | `show()` after close/redock | `IllegalStateException`. |
 | Wrong manager/non-floating/stale explicit-redock handle | Rejected `dock.window.missing`. |
@@ -376,28 +406,38 @@ WindowOptions options = new WindowOptions(
         WindowClosePolicy.REDOCK);
 
 DockWindow floating = windows.floatContent(contentId, options);
-floating.close(); // per-tab homeOf/fallback redock; no DockPolicy/canDock/confirmation
+floating.close(); // original whole-group anchor first; per-tab homeOf/MAIN fallback; no DockPolicy/confirmation
 ```
 
-## 12.13 Focus, ownership, and persistence limits
+## 12.13 Focus, ownership, and persistence
 
 - Content ownership never changes during float/redock. The content manager remains the close/dispose owner.
-- Public handle `show()` now requests native activation through `WindowActivation`; initial floating creation still directly shows the stage.
-- Close-policy and explicit redock remember/reselect the previous tab. Normal selection fronts the destination stage and queues content focus.
-- No `FocusController` separates OS activation, logical selection, and keyboard focus; native focus requests are best effort.
-- Detached bars/scoped commands are disposed on actual close, not plain hide.
-- `FloatingWindow.state()` is a snapshot, not a restored `SessionState`; it includes view ids/selection/geometry and an explicit profile id, but not complete editor/content order or opaque payloads.
-- `WindowClosePolicy` is not persisted. Legacy `AppState`/session layout persistence may remember detached panes, but `WindowOptions.rememberBounds` does not control it and there is no complete multiwindow restore.
+- `FocusController` tracks the active window and group from real stage focus; `ActiveWindowContext` publishes `activeWindow`, `activeGroup`, and the read-only MAIN-first `openWindows` list. `WindowActivation` remains best-effort OS activation.
+- Public handle `show()` requests native activation; initial floating creation still directly shows the stage. Hidden restore never shows the stage or publishes its selection as active.
+- Close-policy REDOCK remembers/reselects the previous tab and suppresses destination activation when the floating window was hidden/background. Explicit `redock(window, request)` remembers/reselects too, but always uses `selectTabAndMoveToFront`, so it **does** front/activate the destination even when the floating window was hidden.
+- Detached bars receive the effective floating profile and are disposed on actual close, not plain hide. The IDE's detached chrome narrows that profile with its legacy reduced menus/toolbars rather than replacing its id with `main`.
+- `FloatingWindow.state()` is a snapshot, not the complete persisted session entry. It reports the effective profile id, view ids/selection and geometry; the session/sidecar additionally persist close policy, decoration, resizable, visibility and the whole-group redock anchor.
+- `WindowClosePolicy`, decoration, profile id, resizability and visibility **are** persisted for detached panes. Session schema 2 options override the sidecar, while the sidecar keeps tabs, content and the redock anchor.
+- `WindowOptions.rememberBounds` is still **ignored for floating windows**. Detached-pane bounds are persisted by the window session regardless of that flag.
+- A full per-window declarative `ShellFrame`/region host for floating windows is still target-only; the implemented profile effect is decoration, bars and state metadata.
+- Custom windows cannot use `WindowClosePolicy.REDOCK`; creation/restoration rejects it.
 
 ## 12.14 Tests and source map
 
-- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — FLOAT requests, content/group float, hide/show/close, floating HIDE and REDOCK close behavior, group/edge explicit redock, options/icon/decoration, main-first enumeration.
+- [`WindowManagerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowManagerTest.java) — FLOAT requests, content/group float, hide/show/close, floating HIDE and REDOCK close behavior, original-anchor redock, partial/restructured/reordered fallback, hidden no-activation fallback, and main-first enumeration.
+- [`WindowChromeRuntimeTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java) — effective float profile resolution before show, undo/redo retention, detached bars receiving the profile, mixed groups, content hints, custom windows, and failure-before-mutation.
+- [`WindowChromeProfilesTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeProfilesTest.java) — explicit/hint/product/neutral effective options and ambiguity failure.
+- [`SessionRestorerTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java) — detached profile/options/visibility/anchor restore, session overrides, hidden restore, stable ids.
+- [`DockUndoTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java) — float/group-float/split-edge/group redock undo, source restoration, and invalidation.
+- [`AppStateLayoutTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java) — sidecar floating options, redock anchors, pruning/remapping.
 - [`WindowActivationTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowActivationTest.java) — show and `toFront`; no native-focus/logical-context assertion.
 - [`DockWindowContractTest.java`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/DockWindowContractTest.java) — 11-argument options default to `CLOSE_CONTENT`; null close policy is rejected.
-- [`NbfxTabPaneFloatTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPaneFloatTest.java) — source kind, preserved registration, double-show rejection, normal close unregister.
+- [`NbfxTabPaneFloatTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPaneFloatTest.java) — source kind, preserved registration, hidden detached configuration, profile before show, double-show rejection, normal close unregister.
 - [`DockAreaTest.java`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockAreaTest.java) — detach/redock geometry and invalid pane/target rejection.
-- [`FloatingWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FloatingWindow.java), [`CustomWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java), [`WindowActivation.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowActivation.java), [`AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java).
+- [`FloatingWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/FloatingWindow.java), [`CustomWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java), [`WindowActivation.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/WindowActivation.java), [`DetachedWindowChrome.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DetachedWindowChrome.java), [`AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java).
 
 ## 12.15 Current versus target
 
-`WindowClosePolicy` is now **Implemented** for floating windows, but internal FLOAT defaults to `CLOSE_CONTENT`, not the target's default `REDOCK`. Close-policy REDOCK is a direct home-based transfer, not the target's policy-aware `DockRequest` path, and it is not persisted. MAIN policy cascade and `FocusController` remain **Target only**, as do per-window profile-driven chrome and complete session persistence.
+`WindowClosePolicy` is **Implemented** for floating windows, and profile/decoration/close policy/resizability/visibility and the original redock anchor are persisted. Close-policy REDOCK prefers the original whole-group anchor when the live tree/leaf identity still matches (restored anchors are index-based against the exact recorded shape), then uses per-tab home/MAIN fallback. `FocusController`/`ActiveWindowContext` and complete MAIN/detached/custom session restore now exist.
+
+Remaining target gaps: internal FLOAT still defaults to `CLOSE_CONTENT` rather than `REDOCK`; close-policy REDOCK remains a direct transfer rather than a policy-aware `DockRequest`; MAIN close does not cascade its close policy to owned windows; `WindowOptions.rememberBounds` is still ignored for floating; and floating windows get effective profile decoration/bars but not a full per-window `ShellFrame`/region host. See [current-to-target migration](27-current-to-target-migration.md).

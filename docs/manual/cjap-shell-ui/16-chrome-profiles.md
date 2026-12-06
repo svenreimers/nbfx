@@ -20,7 +20,7 @@
 -->
 # 16 — Chrome profiles
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 
 | Area | Status |
 |---|---|
@@ -28,10 +28,11 @@
 | Declarative `ShellProfileSpec`, registry, annotations and neutral profiles | **Implemented** |
 | Pure explicit → hint → product default → policy fallback → neutral resolver | **Implemented** |
 | Main-window publication, decoration and profile-aware action reads | **Implemented** |
-| Product policy discovery through `Product`/`ChromeProfilePolicyProvider` | **Implemented** for main-window startup |
-| Optional `WindowState.profileId` persistence | **Implemented** |
-| `WindowOptions.closePolicy` values for floating/custom stages | **Implemented**; lifecycle is covered in [chapter 12](12-floating-and-redocking.md) and [chapter 13](13-main-custom-and-multiwindow-handles.md) |
-| Per-window profile-driven frames for floating/custom windows and restore-time frame selection | **Target only** |
+| Product policy discovery through `Product`/`ChromeProfilePolicyProvider` | **Implemented** for MAIN and secondary windows |
+| Optional `WindowState.profileId` persistence and restored MAIN selection | **Implemented** |
+| Secondary FLOATING/CUSTOM profile selection, decoration and detached bars | **Implemented** |
+| `WindowOptions.closePolicy` values and persistence for floating/custom stages | **Implemented**; lifecycle is covered in [chapter 12](12-floating-and-redocking.md) and [chapter 13](13-main-custom-and-multiwindow-handles.md) |
+| Full per-window declarative `ShellFrame`/region composition | **Target only** |
 
 Related chapters: [frame contract](14-shell-provider-and-frame-contract.md),
 [region/profile intersection](15-shell-regions-and-contributions.md),
@@ -192,7 +193,7 @@ carries the stable policy id; it does not carry a live policy or shell object.
 4. Zero matching providers returns `Optional.empty()`.
 5. More than one matching provider throws `IllegalStateException`; priority/superseding is unsupported.
 
-### Product presence at main startup
+### Product presence at startup and secondary-window creation
 
 `ShellApplication.selectMainProfile` permits a neutral application with **zero** `ProductProvider`
 services. If a product is present:
@@ -202,10 +203,12 @@ services. If a product is present:
 - the product's `chromeProfilePolicyId` must resolve to exactly one matching policy provider;
 - a missing matching policy fails startup rather than silently using neutral defaults.
 
-Policy resolution happens before explicit/hint precedence is evaluated. Therefore an explicit profile
-does not bypass a missing or duplicate product policy. Calling `ProductProvider.resolve(Lookup.EMPTY)`
-directly still fails because that API requires exactly one product; it is the shell's optional-product
-startup logic that permits zero.
+The same `WindowChromeProfiles.productPolicy` adapter is used when resolving a secondary
+FLOATING/CUSTOM window, so a present product must supply a valid policy there too. Policy resolution
+happens before explicit/hint precedence is evaluated. Therefore an explicit profile does not bypass a
+missing or duplicate product policy. Calling `ProductProvider.resolve(Lookup.EMPTY)` directly still
+fails because that API requires exactly one product; it is the shell's optional-product runtime logic
+that permits zero.
 
 `Product.shellId()`, `layoutId()`, `themePolicyId()`, icons and style are not used to select the
 `ShellProvider` in this baseline.
@@ -269,11 +272,20 @@ next source. An explicit profile object is authoritative and need not appear in 
 ids in the supplied declared list are rejected before selection. A missing neutral fallback fails only
 when selection reaches that fallback.
 
+MAIN startup inserts the **restored** persisted profile as an explicit selection only after an
+explicit startup profile and a declared startup hint have failed to win, and before product policy.
+Unknown/malformed restored ids fall through normally. Secondary FLOATING/CUSTOM windows call the same
+pure resolver with the live `WindowOptions`; their explicit `options.profile()` is authoritative, then
+the content lookup's `ShellProfileHint`, then product policy default/fallback, then the neutral map.
+
 Decoration precedence is:
 
 1. explicit `WindowOptions.decoration()`;
 2. selected `ShellProfileSpec.decoration()`;
 3. `NATIVE` (including legacy predicate profiles).
+
+For secondary windows, the resolved decoration is written back into the effective `WindowOptions`
+used for stage configuration and `WindowState.profileId()` reports the selected effective id.
 
 ### `WindowOptions`
 
@@ -308,11 +320,11 @@ public record WindowOptions(
 
 `kind` and `closePolicy` are nonnull; a null policy throws `NullPointerException`. Width/height must be
 finite and strictly positive. The compatibility constructor defaults to `CLOSE_CONTENT`, not the
-target's floating `REDOCK` default. `closePolicy` controls stage close behavior, not chrome selection,
-and is not persisted in `WindowState` or custom bounds.
+target's floating `REDOCK` default. `closePolicy` controls stage close behavior, not chrome selection;
+it is persisted for floating/custom windows in the session and sidecars (custom `REDOCK` is sanitized
+out because custom windows cannot redock content).
 
-For `DockPlacement.FLOAT`, `DefaultWindowManager` currently uses the 11-argument constructor, so its
-effective options are:
+For `DockPlacement.FLOAT`, `DefaultWindowManager` creates the 11-argument options:
 
 ```java
 new WindowOptions(WindowKind.FLOATING, null, null, null, null,
@@ -320,9 +332,10 @@ new WindowOptions(WindowKind.FLOATING, null, null, null, null,
         WindowClosePolicy.CLOSE_CONTENT);
 ```
 
-That default supplies geometry/options and the legacy close behavior, but the window manager does not
-run `ShellProfileResolver` for it. Re-floating an already floating pane activates the existing handle
-without reapplying newly supplied options or close policy.
+Those raw defaults are then run through `WindowChromeProfiles.effective`, so the stored handle receives
+the resolved floating profile and decoration while keeping the `CLOSE_CONTENT` close policy. Re-floating
+an already floating pane activates the existing handle without re-resolving the profile, restyling it,
+or adding an undo edit.
 
 ## 16.6 Region/profile intersection
 
@@ -346,50 +359,75 @@ flowchart LR
 - Legacy `includeRegion` defaults to `true`; a legacy profile can override it.
 - DOCK remains runtime-owned but must survive both filters for the main frame to start.
 
-## 16.7 Main-window application algorithm
+## 16.7 MAIN startup and secondary-window application
 
-**Implemented for MAIN only.** The declarative default/custom frame path does the following:
+### 16.7.1 MAIN: restored profile before frame creation
 
-1. Resolve at most one explicit `ShellChromeProfile` and at most one `ShellProfileHint` from the
+The declarative default/custom frame path does the following:
+
+1. Read `ViewStateStore.loadProfileId()` narrowly **before** profile publication, decoration, and
+   `ShellProvider`/frame creation. Malformed persisted tokens are ignored without discarding the rest
+   of the state.
+2. Resolve at most one explicit `ShellChromeProfile` and at most one `ShellProfileHint` from the
    startup shell lookup. More than one of either type fails. Having one of each is allowed; explicit
    wins.
-2. Resolve optional product/policy as described above.
-3. Call `ShellProfileResolver.resolve(WindowKind.MAIN, explicit, hint, policy,
-   ShellProfileRegistry.discover())`.
-4. Save `selection.profile().id()` as the main shell's `profileId`.
-5. Apply `selection.decoration()` to the stage before it is shown.
-6. Publish the selected profile in the frame lookup before creating the runtime host or calling the
+3. Resolve optional product/policy as described above.
+4. Choose the restored declared profile only when no explicit profile and no valid declared hint won.
+   The pure resolver then applies: explicit/restored → hint → product default → policy fallback →
+   neutral `main`.
+5. Save `selection.profile().id()` as the main shell's `profileId`.
+6. Apply `selection.decoration()` to the stage before it is shown.
+7. Publish the selected profile in the frame lookup before creating the runtime host or calling the
    provider.
-7. Construct the host, publish it and the shared toolbar container, then create the frame.
-8. Build menu/toolbar content with `ActionLayerReader.readForProfile(..., profile.id())` plus legacy
+8. Construct the host, publish it and the shared toolbar container, then create the frame.
+9. Build menu/toolbar content with `ActionLayerReader.readForProfile(..., profile.id())` plus legacy
    predicates.
-9. Merge the selected profile id into `ActionContextMetadata` for direct shell-region action refs.
+10. Merge the selected profile id into `ActionContextMetadata` for direct shell-region action refs.
 
 `NATIVE` maps to `StageStyle.DECORATED`; `UNDECORATED` maps to `StageStyle.UNDECORATED`. The helper
 calls `Stage.initStyle` only when the current style differs. JavaFX requires this before the stage is
-shown. Main startup has no `WindowOptions` object, so its decoration comes from the selected spec or
-`NATIVE`, not a main-window `WindowOptions.decoration()` override.
+shown. Because the restored id is read before frame creation, a persisted MAIN profile no longer
+causes a decorated/undecorated flash or a post-creation style change.
 
-### Main-only limits
+### 16.7.2 FLOATING/CUSTOM: resolve once before show
 
-The pure resolver accepts `WindowKind.FLOATING` and `CUSTOM`, but the live window manager does not
-use it to build those windows:
+`WindowChromeProfiles.effective(options, contentLookup, serviceLookup)` is the shared runtime adapter
+for non-MAIN windows:
 
-- `floatContent`/`floatGroup` apply explicit window options and decoration, but do not select a
-  declarative profile or create a profile-driven `ShellFrame`;
-- `createCustomWindow` hosts arbitrary `WindowContent` directly; `options.profile()` is not resolved
-  into chrome;
-- content/group `ShellProfileHint` values are not automatically harvested during float/custom window
-  creation;
-- `FloatingWindow.state()` records `options.profile().id()` only when an explicit profile object was supplied; it does not resolve a hint/policy/default;
-- `CustomWindow.state()` records `options.profile().id()` only when an explicit profile object was
-  supplied; it does not resolve a hint/policy/default;
-- the current detached IDE chrome is a separate legacy predicate path whose inherited `id()` is
-  `"main"`, so action refs restricted to `floating-editor` do not match it merely because the window is
-  floating.
+1. Reject null options.
+2. Find at most one `ShellProfileHint` in the content lookup; more than one fails.
+3. Resolve the optional product policy from the service lookup.
+4. Call `ShellProfileResolver.resolve(options, hint, policy, ShellProfileRegistry.discover())`.
+5. Return a new `WindowOptions` with the selected profile, resolved decoration, and the original
+   title/icon/owner/modal/size/resizable/rememberBounds/closePolicy.
 
-Thus the resolver's multi-kind API is **Implemented**, while per-window runtime profile application
-is **Target only** beyond MAIN.
+The window manager calls this **once**, before detaching/mutating anything and before `Stage.show()`:
+
+- `floatContent` uses the content's lookup;
+- `floatGroup` uses the selected tab's content lookup;
+- `createCustomWindow` uses `WindowContent.lookup()`.
+
+Neutral defaults are `floating-editor` + `NATIVE` for FLOATING and `presentation` + `UNDECORATED` for
+CUSTOM. Explicit profile/decoration and content hints retain documented precedence. The effective
+profile is retained in `FloatingWindow`/`CustomWindow` state and passed to detached bars. Session
+restore resolves before the restored stage is shown. Already-floating calls do not re-resolve or
+restyle the stage, and the effective profile/close policy are persisted for the next session.
+
+### 16.7.3 Secondary-window limits
+
+Secondary windows now get profile selection, decoration and detached bars, but still not a complete
+per-window declarative shell:
+
+- `FloatingWindow`/`CustomWindow` do not instantiate a per-window `ShellFrame`;
+- no per-window `ShellRegionHost` or DOCK region is mounted for them;
+- custom windows have no detached bars path;
+- the IDE's detached chrome intersects the selected profile with its legacy reduced surface, so its
+  stable id is the selected floating/product id rather than `main`;
+- `WindowOptions.rememberBounds` remains ignored for floating windows;
+- MAIN close does not cascade to owned windows.
+
+Thus the resolver's multi-kind API and runtime profile application are **Implemented**, while full
+per-window declarative frame composition is **Target only**.
 
 ## 16.8 Action filtering by profile
 
@@ -407,12 +445,18 @@ The selected profile id affects action placement independently of command enable
   use profile-only reads and do not evaluate those dimensions;
 - malformed nonblank profile query tokens are rejected, while malformed layer refs are logged/skipped.
 
+Detached floating windows now build menus/toolbars with the **selected effective profile id** and its
+legacy predicates, instead of inheriting `main`. The IDE narrows that selected profile with its
+reduced File/Edit/View/Window/Help surface; action refs restricted to `floating-editor` (or a product
+floating profile) can therefore match a floating IDE window. Custom windows still have no detached
+bars or per-window region host in this baseline.
+
 Command resolution and scoped disposal are separate steps; see
 [chapter 17](17-actions-menus-toolbars-and-ribbons.md).
 
-## 16.9 `profileId` persistence and its limits
+## 16.9 `profileId` persistence and restore
 
-`WindowState` now has:
+`WindowState` has:
 
 ```java
 public record WindowState(
@@ -430,19 +474,20 @@ A nonnull `profileId` must be an atomic token; null means not recorded. The olde
 source-compatible and writes no profile.
 
 `ViewStateStore` persists the value under the `profile` preference key at
-`org/netbeans/modules/nbfx/window`:
+`org/netbeans/modules/nbfx/window`, including inside session schema 2's per-window node:
 
 - saving a nonnull id writes it; saving null removes the key;
 - a missing or blank key loads as null (pre-profile format);
 - `DefaultWindowSystem.merge` keeps a nonnull persisted id, otherwise takes the id from defaults;
-- the main shell snapshot includes the selected declarative profile id; the legacy subclass path
-  leaves it null;
-- `MainDockWindow.state()` exposes the shell snapshot, including `profileId`.
+- `loadProfileId()` reads the MAIN id narrowly before the frame is created;
+- the main shell snapshot and `MainDockWindow.state()` expose the selected id;
+- floating/custom snapshots expose the **effective** profile id, not only an explicitly supplied one;
+- the detached-pane sidecar stores the effective floating profile and session schema 2 overrides it;
+- the custom sidecar also stores the effective profile, with session options taking precedence.
 
-**Limit:** this is state round-trip only. Startup selects the main profile before `WindowSystem.load`
-and does not feed the loaded `WindowState.profileId()` back into frame selection. There is no complete
-`SessionState`/multi-window restore in this baseline. Persisting an id must not be read as “the next
-window was created with that profile.”
+At MAIN startup, a restored declared id is inserted between a valid startup hint and product policy.
+Unknown ids fall through without failing. This is now a real frame-selection input, not just a state
+round-trip. For secondary windows, the id is resolved and applied once before the stage is shown.
 
 ## 16.10 Examples
 
@@ -558,14 +603,14 @@ participate in declarative region/action filtering under id `compact`.
 | Target reference | Baseline |
 |---|---|
 | Neutral and declarative profiles with region allow-lists | **Implemented.** |
-| Explicit → hint → product default → policy fallback → neutral precedence | **Implemented** in the pure resolver and MAIN startup. |
+| Explicit → hint → product default → policy fallback → neutral precedence | **Implemented** in the pure resolver, MAIN startup (with restored id) and secondary FLOATING/CUSTOM windows. |
 | Mandatory named product policy for a present product | **Implemented.** No product uses neutral defaults. |
-| Selected profile published before provider/frame creation | **Implemented** for MAIN. |
-| Native/undecorated applied before showing | **Implemented** for MAIN; explicit options decoration works for floating/custom stages. |
-| `WindowClosePolicy` on floating/custom stages | **Implemented.** MAIN has no policy dispatch/cascade, and close policy is not persisted. |
-| MAIN/FLOATING/CUSTOM each select different chrome | **Target only.** Runtime selection/frame composition is MAIN-only. |
-| Content/group hints automatically choose floating/custom chrome | **Target only.** The hint capability and startup lookup input exist. |
-| Restored `WindowState.profileId` selects the next frame before creation | **Target only.** Only state round-trip exists. |
+| Selected profile published before provider/frame creation | **Implemented** for MAIN; secondary windows resolve and apply before show. |
+| Native/undecorated applied before showing | **Implemented** for MAIN and for floating/custom stages, including undecorated floating chrome. |
+| `WindowClosePolicy` on floating/custom stages | **Implemented.** Custom rejects REDOCK; MAIN still has no policy cascade. Close policy is persisted. |
+| MAIN/FLOATING/CUSTOM each select different chrome | **Partial.** Each kind selects an effective profile and decoration; floating windows get profile-aware detached bars, but full per-window `ShellFrame`/region composition is target-only. |
+| Content/group hints automatically choose floating/custom chrome | **Implemented.** Content lookup hints feed the one-time secondary resolution. |
+| Restored `WindowState.profileId` selects the next frame before creation | **Implemented** for MAIN; secondary ids restore through sidecar/session options. |
 | Legacy predicate profiles | **Legacy**, intentionally still valid in this baseline. |
 
 ## 16.14 Sources and tests
@@ -600,6 +645,11 @@ participate in declarative region/action filtering under id `compact`.
 - [`ChromeProfilePolicyProviderTest`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/ChromeProfilePolicyProviderTest.java)
 - [`ShellProfileSelectionTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellProfileSelectionTest.java)
 - [`ShellProfileStartupTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellProfileStartupTest.java)
+- [`WindowChromeProfilesTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeProfilesTest.java) — explicit/hint/product/neutral effective options and ambiguity failures.
+- [`WindowChromeRuntimeTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowChromeRuntimeTest.java) — one-time float resolution, undo/redo retention, detached bars, mixed groups, custom windows, failure before mutation.
+- [`NbfxTabPaneFloatTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/NbfxTabPaneFloatTest.java) — detached bars receive the profile before configuration/show.
+- [`SessionRestorerTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java) — restored detached/custom profile/options and session override.
+- [`ShellProfileSelectionTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellProfileSelectionTest.java)
 - [`FxWindowSystemTest`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java)
 - [`CustomWindowTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java)
 - [`DockWindowContractTest`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/DockWindowContractTest.java) — 11-argument `WindowOptions` defaults to `CLOSE_CONTENT`; null close policy is rejected.

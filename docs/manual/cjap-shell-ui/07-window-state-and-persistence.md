@@ -20,41 +20,48 @@
 -->
 # 7. Window state and persistence
 
+**Baseline:** `9146a8487d` (C3-5q).
+
 ## Behavior summary
 
-Persistence at this baseline is split across four unrelated owners plus one standalone store:
+Persistence at this baseline is split across three functioning owners plus one standalone store:
 
-1. workspace `ViewStateStore` persists the `WindowSystem`'s single `WindowState`;
-2. shell `AppState` persists the legacy pane/tab layout, toolbar/editor settings, introduced views,
-   project-tree hooks, and remembered custom-window bounds;
-3. `SessionRestorer` captures and restores that legacy layout against live JavaFX panes/tabs;
-4. shell `ViewStateStore` is only an SPI for per-project navigator tree writes; and
-5. `ContentStateStore` stores opaque generic-content payloads but is not wired into shell lifecycle.
+1. workspace `ViewStateStore` persists a schema-2 `SessionState` in preferences, with the legacy
+   single-window snapshot retained as a MAIN backup;
+2. shell `AppState` persists the pane/tab layout sidecar, detached `WINDOW_OPTIONS`/`GROUP_ID`/
+   redock anchor, toolbar/editor settings, introduced views, project-tree hooks, custom-window
+   descriptors/payload/layout and remembered custom bounds;
+3. `SessionRestorer` captures and restores that sidecar against live JavaFX panes/tabs and applies
+   optional session-entry overrides; and
+4. `ContentStateStore` stores opaque generic-content payloads but is not wired into shell lifecycle.
 
-Status: **Implemented** for each existing store's current behavior;
-**Partial** for integrated window/content persistence and profile restore;
-**Legacy** for `AppState`/`SessionRestorer`;
-**Target only** for `SessionState`, `WindowStateStore`, and a unified migration/session transaction.
+Status: **Implemented** for schema-2 session save/load/migration, sidecar save/restore, restored
+MAIN profile, detached/custom window restore and post-restore baseline; **Partial** for a single
+atomic session transaction and generic-content persistence; **Legacy** for the `AppState` pane/tab
+serialization; **Target only** for a public type named `WindowStateStore` and a public
+`WindowSystem.snapshot()`.
 
 ## Ownership map
 
 ```mermaid
 flowchart TD
     subgraph SHELL["ShellApplication / SessionRestorer (FX thread)"]
-        SA["ShellApplication<br/>WindowSink"]
+        SA["ShellApplication<br/>WindowSink + snapshotSession"]
+        FC["FocusController<br/>active window id"]
         SR["SessionRestorer"]
-        AS["AppState<br/>org/netbeans/modules/nbfx/session"]
+        AS["AppState<br/>layout + custom sidecars"]
+        SA --> FC
         SA --> SR
-        SR -->|"legacy layout capture/restore"| AS
-        SA -->|"toolbar/settings snapshot; custom bounds"| AS
+        SR -->|"pane/tab + custom capture/restore"| AS
+        SA -->|"toolbar/settings; custom bounds"| AS
     end
 
     subgraph WS["WindowSystem (global service; FX-thread contract)"]
         WSI["DefaultWindowSystem"]
-        SINK["WindowSink.snapshot / apply"]
-        VS["workspace.ViewStateStore<br/>org/netbeans/modules/nbfx/window"]
+        SINK["WindowSink.snapshotSession / apply"]
+        VS["workspace.ViewStateStore<br/>schema=2 SessionState"]
         WSI --> SINK
-        WSI -->|"load / save / clear"| VS
+        WSI -->|"loadSession / saveSession / clear"| VS
         SA -.->|"implements"| SINK
     end
 
@@ -74,31 +81,31 @@ flowchart TD
         IDE --> AS
     end
 
-    TARGET["Target only: WindowStateStore + SessionState"]:::target
-    VS -. "not equivalent" .-> TARGET
-    AS -. "not equivalent" .-> TARGET
-
-    classDef target stroke-dasharray: 5 5;
+    VS -. "schema-2 session (no JavaFX)" .-> SR
+    AS -. "sidecar: tabs/anchors/content" .-> SR
+    SR -. "provider restore" .-> CWP["CustomWindowProvider"]
 ```
 
-The two stores named `ViewStateStore` are different types in different modules. Neither is the
-target `WindowStateStore`.
+The two stores named `ViewStateStore` are different types in different modules. The workspace one
+is the schema-2 session owner; the shell one is the per-project navigator SPI.
 
 ## Current state vocabularies
 
 | Type | Fields / purpose | Persistence status |
 |---|---|---|
-| `api.shell.WindowState` | `areas`, main x/y/width/height, maximized, view payload map, profile id | Written/read by workspace `ViewStateStore`. |
-| `api.shell.AreaState` | Area id, view ids/order, active view, optional detach geometry, detached flag | Nested in `WindowState`. |
+| `api.shell.WindowState` | One window: `areas`, main x/y/width/height, maximized, view payload map, profile id | Written/read as the state of a `SessionWindowState`. |
+| `api.shell.AreaState` | Area id, view ids/order, active view, optional detach geometry, detached flag | Nested in one window's `WindowState`. |
+| `api.shell.SessionState` | Active `WindowId` plus all `SessionWindowState`s; exactly one canonical MAIN | Written/read by schema-2 workspace `ViewStateStore`. |
+| `api.shell.SessionWindowState` | Window id, `WindowKind`, `WindowState`, visible, title, decoration, close policy, resizable, rememberBounds | One schema-2 `session/windows/<hash>` entry. |
 | `AppState.Layout` | Legacy panes, focused pane index, `DockTree`, maximized pane index | Serialized by `AppState`; restored by `SessionRestorer`. |
-| `AppState.PaneLayout` | Role, optional detached bounds, tabs/order/active index, minimized anchor, pane kind | One serialized pane line. |
-| `AppState.TabEntry` | Editor/view kind, stable id, editor scroll/caret, optional editor split | One tab field in a pane line. |
+| `AppState.PaneLayout` | Role, bounds, tabs/order/active index, minimized anchor, pane kind, detached options, detached group id | One serialized pane line. |
+| `AppState.PaneLayout.FloatingOptions` | Profile id, decoration, close policy, resizable, visible, optional redock anchor | Marked `WINDOW_OPTIONS` field on a detached pane line. |
+| `AppState.CustomWindowState` | Id, visibility, bounds, rememberBounds, safe options, opaque payload, `LayoutNode` layout | One generation/chunk set in `AppState`. |
 | `api.content.ContentState` | `ContentId`, non-blank instance key, opaque string payload map | Written/read by standalone `ContentStateStore`. |
-| `api.shell.WindowContentState` | Window id, optional `LayoutNode`, opaque payload | Returned by `WindowContent.saveState()`; not automatically written anywhere. |
-| `DockWindow.state()` | Per-handle `WindowState` snapshot | Read-only snapshot; not a session store. |
-| `SessionState` | All windows plus active window | **Target only**; no source type exists. |
+| `api.shell.WindowContentState` | Window id, optional `LayoutNode`, opaque payload | Returned by `WindowContent.saveState()`; custom windows persist it through `AppState`. |
+| `DockWindow.state()` | Per-handle `WindowState` snapshot | Aggregated by `ShellApplication.snapshotSession()`. |
 
-## 1. Workspace `ViewStateStore` — `WindowSystem` state
+## 1. Workspace `ViewStateStore` — schema-2 `SessionState`
 
 Source: [`platform.workspace/.../ViewStateStore.java`](../../../nbfx-platform/nbfx.platform.workspace/src/org/netbeans/modules/nbfx/platform/workspace/ViewStateStore.java).
 
@@ -107,564 +114,406 @@ Source: [`platform.workspace/.../ViewStateStore.java`](../../../nbfx-platform/nb
 ```java
 public final class ViewStateStore {
     public ViewStateStore()
+    public ViewStateStore(Preferences prefs)
     public boolean hasState()
+    public Optional<String> loadProfileId()
     public Optional<WindowState> load()
+    public Optional<SessionState> loadSession()
     public void save(WindowState state)
+    public void saveSession(SessionState session)
     public void clear()
 }
 ```
 
-The test constructor taking a `Preferences` node is package-private. The default preferences node
-is:
+The default preferences node is:
 
 ```text
 org/netbeans/modules/nbfx/window
 ```
 
-This class is implementation/friend code, not a public product API.
+This class is implementation/friend code, not a public product API. Storing a single
+`WindowState` still works: `save(state)` wraps it with `SessionState.of(state)` and `load()` returns
+the MAIN entry's state.
 
 ### Stored schema
 
 | Preferences location | Keys / meaning |
 |---|---|
-| Root node | `schema` marker (`"1"` on save), `x`, `y`, `width`, `height`, `maximized`, optional `profile` |
-| `areas/<areaId>` | `order` (comma-separated view ids), optional `active`, `detached`; when detached: `x`, `y`, `width`, `height` |
-| `views/<viewId>` | Direct key named by view id; value is the opaque per-view string payload |
+| Root | `schema` (`"1"` legacy or `"2"` session), `session.complete` boolean, `session.active` window id |
+| Root (legacy backup) | `x`, `y`, `width`, `height`, `maximized`, optional `profile`, `areas/*`, `views/*` |
+| `session/windows/<hash>` | `id`, `kind`, `visible`, optional `title`, `decoration`, `closePolicy`, `resizable`, `rememberBounds`, plus that window's own geometry, profile, `areas/*`, `views/*` |
+| `<window>/areas/<areaId>` | `order` (comma-separated view ids), optional `active`, `detached`; when detached: `x`, `y`, `width`, `height`. Also under the root for the legacy backup. |
+| `<window>/views/<viewId>` | Direct key named by view id; value is the opaque per-view string payload. Also under the root for the legacy backup. |
 
-The `schema` value is only a presence marker. `load()` does not validate its value or use it to
-select a schema version.
+`<hash>` is lowercase SHA-256 hex of the stable `WindowId` value, so long/non-filesystem ids cannot
+collide with preference node rules. The MAIN window is always `nbfx:window.main`; its schema-2
+entry is also mirrored into the root legacy keys as the backup.
 
-### Load behavior
+### Write ordering and invariants
 
-`hasState()` is true whenever the root `schema` key is non-null. With no marker, `load()` returns
-`Optional.empty()`.
+`saveSession(session)`:
 
-With a marker:
+1. refuses to overwrite a schema that is neither `"1"` nor `"2"` and returns without writing;
+2. requires a non-empty session to contain MAIN;
+3. removes `session.complete` first, so an interrupted write reads as incomplete rather than
+   exposing a partial session;
+4. removes stale `session/windows/*` children;
+5. writes windows in stable id order, each in its own child node; a window that throws while
+   writing is skipped and its node removed;
+6. rewrites the legacy MAIN backup from the MAIN entry, or clears it when the session has no MAIN;
+7. writes or removes `session.active`;
+8. writes `session.complete=true`; and
+9. writes `schema="2"` last.
 
-- area child names are read in preferences enumeration order;
-- `order` is split on commas and capped at 1024 entries; there is no escaping for commas in ids;
-- an active id not in the order is replaced by the first id, or null for an empty area;
-- detached defaults to false and detach geometry defaults to NaN;
-- view payload keys are copied as strings;
-- missing/blank profile loads as null;
-- a `BackingStoreException` aborts the remainder of that section but retains entries already read;
-  the area list or payload map is empty only if no entry was read before the failure; main geometry
-  is still read;
-- malformed numeric preference values are handled by `Preferences.getDouble` defaults;
-- the method returns a present `WindowState` even when sections are empty.
+The method is idempotent and replaces the previous snapshot; it does not explicitly flush and is not
+synchronized. The completion marker plus last schema flip is what makes crash recovery
+deterministic.
 
-Pruning of unknown areas/views and fallback to layer defaults happens in `DefaultWindowSystem.merge`,
-not in this store.
+### Read, migration and unsupported schemas
 
-### Save behavior
+`loadSession()`:
 
-`save` writes `schema="1"`, root geometry/maximized/profile, all area fields, and all view payloads.
-A null profile removes the old key. Detached geometry is written only for detached areas.
+- returns empty when no `schema` key exists;
+- for schema `"2"`, requires `session.complete` and both session nodes, then reads window children
+  in sorted order;
+- skips children without `id`/`kind`, invalid ids/kinds or duplicate ids;
+- sorts the resulting windows by id;
+- rejects a non-empty session with no MAIN (falls back to the backup);
+- falls back from a missing/invalid active id to MAIN, then the first window in id order;
+- falls back to the legacy backup when schema 2 is incomplete or invalid;
+- for schema `"1"`, wraps the legacy `WindowState` as the canonical MAIN entry, calls
+  `saveSession(...)`, and retains the legacy keys as the backup; and
+- for an unknown future schema, reads only the retained legacy backup, logs, and never rewrites the
+  future data.
 
-The method is content-idempotent but not one-shot: repeated calls perform writes again. It does not
-explicitly call `Preferences.flush()` and is not synchronized.
+`load()` is exactly `loadSession().flatMap(SessionState::main).map(SessionWindowState::state)`.
 
-Two implementation details matter:
+`loadProfileId()` is a narrow validated read used before frame creation. For a complete schema-2
+session it reads the MAIN child's `profile`; otherwise it reads the root backup profile. A malformed
+profile token is sanitized to `null` and logged; it does not abort the read or discard the rest of
+the state.
 
-- stale **view** keys are removed by iterating `viewsNode.keys()`;
-- stale **area child nodes** are intended to be removed, but the code also iterates
-  `areasNode.keys()` and then calls `areasNode.node(stale).removeNode()`. Because area data lives in
-  child nodes rather than direct keys, this does not reliably enumerate stale area children. The
-  window-system merge drops stale areas on read, but the old child data may remain.
+### Corruption and fallback
 
-### Clear behavior
+| Condition | Read result |
+|---|---|
+| No `schema` key | Empty; layer/default MAIN applies. |
+| Complete, valid schema 2 | `SessionState` with MAIN and any readable extra windows. |
+| Missing `session.complete` / missing session nodes | Falls back to the legacy backup. |
+| Invalid duplicate/unreadable window child | That entry is skipped; the rest is kept. |
+| No MAIN among non-empty windows | Session rejected; backup/defaults apply. |
+| Missing/invalid `session.active` | MAIN, then first window in identity order. |
+| Missing option key | Product/default value (`visible=true`, null title/decoration/close policy/resizable/rememberBounds). |
+| Invalid decoration/close policy | Parsed as `null`; the per-window fallback applies. |
+| Title over 1024 chars or containing NUL | Truncated/cleaned before write. |
+| Unknown future schema | Backup-only read; save refuses to overwrite. |
+| `BackingStoreException` while enumerating | Empty/unreadable section; defaults/backup apply. |
 
-`clear()` removes the `areas` and `views` child nodes and all root state keys, including `schema`.
-All operations are inside one `try`; a `BackingStoreException` aborts the remaining operations and
-is logged/swallowed as best effort. In particular, removing an already-absent child can prevent
-later root-key removal on preferences implementations that throw for absent nodes.
+`clear()` removes `session`, both legacy child nodes, all root geometry/profile keys,
+`session.active`, `session.complete` and `schema`. It is best-effort and does not touch `AppState`
+sidecars or `ContentStateStore`.
 
-## 2. `AppState` — legacy shell/session state
+## 2. `AppState` — shell sidecars
 
 Source: [`platform.shell/.../AppState.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/AppState.java).
 
-### API and location
-
-`AppState` is an internal/friend implementation class with a public Java constructor for tests and
-shell code. Its stable preferences node is:
+`AppState` is an internal/friend implementation class. Its stable preferences node is:
 
 ```text
 org/netbeans/modules/nbfx/session
 ```
 
-Important methods:
+It writes toolbar/editor settings, introduced views, project-tree expansion/selection, the pane/tab
+layout sidecar, custom-window descriptors/payloads/layouts, and remembered custom bounds. It does
+not write the schema-2 session.
 
-```java
-public void save()
-public WindowBounds persistedWindowBounds()
-public WindowBounds customWindowBounds(WindowId id)
-public void saveCustomWindowBounds(WindowId id, double x, double y, double width, double height)
-public Set<String> getIntroducedViews()
-public void setIntroducedViews(Set<String> ids)
-public List<String> getExpandedNodes(String projectPath)
-public void setExpandedNodes(String projectPath, List<String> nodes)
-public String getSelectedNode(String projectPath)
-public void setSelectedNode(String projectPath, String nodeId)
-```
+### Legacy pane/tab layout and detached sidecars
 
-Layout access is package-private except for the legacy migration helpers:
-
-```java
-Layout getSessionLayout()
-void setSessionLayout(Layout layout)
-public boolean hasSessionLayout()
-public boolean hasLegacyLayouts()
-public Layout readLegacyLayout(String projectPath)
-public void clearLegacyLayouts()
-public void migrateSessionLayout(Layout layout)
-```
-
-### What `save()` writes
-
-`AppState.save()` uses a one-shot `AtomicBoolean saved`; only the first call writes. It persists:
-
-- `toolbars.arrangement` when a toolbar snapshot exists;
-- `toolbars.hidden` when a hidden-toolbar snapshot exists;
-- `view.showLineNumbers` (default true);
-- `view.showBreadcrumbs` (default true); and
-- flushes preferences.
-
-It does **not** write the pane layout, custom bounds, project-tree state, main geometry, or generic
-content payloads. Those have separate write paths. Because `saved` is never reset, later changes
-after the first `save()` are not written by another `save()` call; the flag is set before writing,
-so a failed first write is not retried by `save()` either. The JVM shutdown hook installed at
-startup calls this same method, so it is a safety net only if `stop()` has not already saved.
-
-Toolbar and editor-setting values are kept in volatile snapshots updated on the FX thread, so
-`save()` can run from the shutdown-hook thread without touching live scene nodes.
-
-### Main-window geometry is legacy read-only state
-
-Keys `window.x`, `window.y`, `window.width`, `window.height`, and `window.maximized` remain readable
-through `persistedWindowBounds()`. The default size is `1200 × 800`; invalid non-positive stored
-sizes fall back to that size.
-
-Current `save()` does not write these keys. `ShellApplication.apply(WindowState)` reads them only
-when the window-system state has no positive width, providing a migration fallback for old
-userdirs. New main geometry is owned by workspace `ViewStateStore`.
-
-### Introduced views
-
-`views.introduced` is a newline-separated set of startup view ids. `SessionRestorer` uses it to
-distinguish a newly shipped default view from one the user deliberately closed. Writes flush
-immediately. An empty set removes the key.
-
-### Project-tree state
-
-Tree expansion/selection live under:
-
-```text
-tree.expanded/<hex project-path hash>
-tree.selected/<hex project-path hash>
-```
-
-Values include the project path as a guard line, then expanded-node ids or the selected-node id.
-Hash collisions are handled by checking the guard line. Writes flush immediately.
-
-The base shell's `viewStateStore()` returns the no-op shell `ViewStateStore.NONE`. The IDE supplies
-`ProjectState`, which reads/writes these `AppState` methods and also owns recent/open/selected
-project metadata in the same preferences node.
-
-### Legacy layout format
-
-The full legacy layout is stored as one text value at:
+The full layout is stored as one text value at:
 
 ```text
 layout/session
 ```
 
-`AppState.Layout` contains:
-
-- every captured `PaneLayout` in capture order;
-- `focusedIndex` (`-1` when unknown);
-- optional `DockTree dock` (null means stack docked panes in default arrangement);
-- `maximizedIndex` (`-1` for none).
-
-The first line is:
+The first line contains the guard, focused index, formatted `DockTree` and maximized index. Each
+later line serializes one `PaneLayout`:
 
 ```text
-<guard>\t<focusedIndex>\t<formattedDockTree>\t<maximizedIndex>
+ROLE[#KIND][@side@size@anchorLeaf@anchorSide@share@anchorPane@anchorFar]\t
+x\ty\twidth\theight\tactiveIndex[\tWINDOW_OPTIONS...][\tGROUP_ID...]\ttab...
 ```
 
-The session guard is empty. Each later line serializes one pane:
+For a `DETACHED` pane, two optional marked fields immediately follow the active index and precede
+the tabs:
 
-- role name, optionally `#EDITOR` when kind differs from the role default;
-- optional minimized state encoded as `@side@size@anchorLeaf@anchorSide@share@anchorPane@anchorFar`;
-- x, y, width, height, active tab index;
-- tab fields separated by tabs; editor/view kind, id, top paragraph, caret paragraph, caret column;
-- optional editor-split orientation and second-editor view position, separated by carriage returns.
+- `WINDOW_OPTIONS\t<profileId>\t<decoration>\t<closePolicy>\t<resizable>\t<visible>[\t<leafIndex>\t<farLeafIndex>\t<side>\t<share>]`
+- `GROUP_ID\t<DockGroupId>`
 
-Editor tab ids are absolute file paths. View tab ids are provider ids. Detached panes carry stage
-bounds; docked/minimized panes normally carry NaN bounds.
+Details:
 
-Parsing is tolerant:
+- `WINDOW_OPTIONS` is recognized by its marker, not by position alone; old readers skip unknown
+  tab-like fields, and legacy lines without it remain readable.
+- Missing/malformed profile ids become `null`; ids containing whitespace, control characters or a
+  comma are rejected.
+- Missing/malformed decoration becomes `null`; missing/malformed close policy becomes
+  `CLOSE_CONTENT`; missing/malformed resizable/visible default to `true`.
+- A redock anchor is read only when the field has exactly the expected ten parts and its indices,
+  side and share are valid (`0 < share < 1`). Otherwise the anchor is `null` and close falls back to
+  the home/MAIN path.
+- `GROUP_ID` records the physical detached pane identity. Legacy/malformed/duplicate/colliding ids
+  allocate a fresh id during restore; saved ids are reserved before startup shaping.
+- Detached editor kind is inferred only for an all-editor legacy group; mixed legacy groups keep the
+  view default.
+- Minimized panes use the older `@side@size@anchorLeaf@anchorSide@share@anchorPane@anchorFar`
+  encoding and the same restoring anchors.
+- Editor tab ids are absolute file paths; view tab ids are provider ids. Tabs with no stable id are
+  skipped, and active indexes are only upper-clamped.
 
-- blank/malformed pane lines are skipped;
-- role names must match `\\w+`;
-- unknown enum values generally produce null/default fields;
-- malformed tab fields are skipped;
-- active indexes are only upper-clamped with `Math.min(parsedIndex, tabs.size() - 1)`; negative
-  values (including values below `-1`) are preserved and later interpreted as no active tab;
-- a non-permanent pane with no tabs is dropped;
-- a layout with no readable panes becomes `Layout.EMPTY`;
-- old `NAVIGATOR` tab kind is accepted as `VIEW`;
-- older lines without focus/tree/maximized/minimized fields remain readable.
+Capture writes the layout with nothing maximized, prunes skipped leaves from the dock tree, and
+writes it immediately. It does not capture `ContentState` payloads, generic content order, or a
+target active-window id; those are session/focus concerns.
 
-The pure CJAP `LayoutSpec`/`LayoutNode` XML format is not used here. `DockTree` is an implementation
-type and is serialized with `DockTrees.format/parse`.
+### Custom-window descriptors, payloads and layouts
 
-### Legacy migration
-
-Legacy per-project layout keys are hexadecimal project-path hashes under the `layout` node, with a
-`global` fallback. The IDE's `ProjectState.migrateLegacySession` performs a one-time conversion when
-there is no session layout and legacy state/flag exists:
-
-1. choose the last legacy project;
-2. read its layout or the global legacy layout;
-3. clear all legacy layout keys;
-4. write the result as `layout/session`;
-5. migrate open/selected project metadata.
-
-This is a real legacy migration, but it does not retain the target's required backup and is not a
-general versioned `SessionState` migration. Clearing old keys precedes writing the new value, so a
-write failure can leave no layout copy.
-
-## 3. `SessionRestorer` — live capture and restore
-
-Source: [`platform.shell/.../SessionRestorer.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorer.java).
-
-This class is FX-thread-bound and reaches global lookup, tabs, panes, stages, files, and
-`Platform.runLater`. It is not a pure persistence API.
-
-### Capture
+`AppState.CustomWindowState` is now:
 
 ```java
-public void captureSession(Collection<File> projects,
-        Collection<? extends ViewStateProvider> providers)
+public record CustomWindowState(
+        WindowId id, boolean visible, WindowBounds bounds, boolean rememberBounds,
+        String profileId, String title, WindowDecoration decoration,
+        WindowClosePolicy closePolicy, Boolean resizable,
+        Map<String, String> contentState, LayoutNode layout) {}
 ```
 
-Order:
+The descriptor key is a fixed-length, URL-safe Base64 SHA-256 hash of the window id:
 
-1. for each non-null project, resolve its `FileObject`, gather expanded/selected paths from the
-   supplied view-state providers, and write through the shell `ViewStateStore` supplier;
-2. capture the live pane/tab layout.
-
-`captureLayout()`:
-
-1. temporarily restores a maximized pane so the persisted tree is the underlying layout; it does
-   not re-maximize after capture;
-2. iterates `NbfxTabPane.panesByRole()`;
-3. skips the sliding host pane and detached panes with no stage;
-4. captures each pane's tabs in order and selected tab; minimized panes use the sliding area's
-   borrowed tab list/selection;
-5. skips non-permanent panes with no persistable tab;
-6. records editor absolute path, scroll/caret, and split state; records view provider ids; skips
-   tabs with no stable id;
-7. records detached stage geometry;
-8. prunes skipped leaves from the dock tree;
-9. records minimized side/size/anchor, focused pane index, and maximized pane index; and
-10. writes `AppState.setSessionLayout(...)` immediately.
-
-It does not capture custom windows, `WindowContentState`, `ContentState`, decoration, chrome profile,
-or a target active-window id. Existing view tabs are captured by stable view id without consulting
-`ViewSpec.persistenceType()` here; in particular, this legacy path does not apply the window
-system's `NEVER` filter to an already-open view tab.
-
-### Restore
-
-```java
-public Layout startupLayout()
-public void restoreSession(Consumer<EditorDocument> done)
+```text
+custom.window.<base64url(sha256(id))>.session
+custom.window.<base64url(sha256(id))>.id
+custom.window.<base64url(sha256(id))>.payload.<8-hex-generation>.<chunk>
+custom.window.<base64url(sha256(id))>.layout.<8-hex-generation>.<chunk>
 ```
 
-`startupLayout()` returns the saved layout with editor tabs removed and remaps minimized/tree
-anchors. The IDE uses this to introduce first-run views before projects load.
+The legacy bounds-only key `custom.window.<base64url(id)>` and an older
+`custom.window.<base64url(id)>.session` descriptor remain readable.
 
-`restoreSession(null)` is deferred from base startup. Its behavior:
+Writes:
 
-1. read `AppState.getSessionLayout()`;
-2. if empty, open not-yet-introduced startup views and invoke `done(null)`;
-3. if non-empty but no legacy global `ContentManager` exists, log, open startup views, and stop;
-4. de-duplicate editor paths and call `ContentManager.openFile(...)`; missing files are skipped;
-5. queue an FX runnable to apply the layout after editor tabs attach;
-6. shape the dock area from the recorded tree, or build a fallback tree with permanent panes and
-   stacked docked panes;
-7. resolve view tabs through the supplied factory and editor tabs/clones through the content
-   manager;
-8. recreate detached panes with `AppState.clampBounds(...)`;
-9. move/select tabs, recreate minimized panes and anchors, close unplaced registered view tabs,
-   introduce new startup defaults, restore maximized state, and restore focus;
-10. restore editor scroll/caret and split state; and
-11. invoke `done(focusedDocument)` on the FX thread.
+- call `WindowContent.saveState()` while the live window/content still exists;
+- persist the opaque payload map and the optional `LayoutNode` returned by `saveState()`;
+- assign a monotonically increasing generation from `custom.window.generation`;
+- write payload and layout chunks first, then the `.id` key and the `.session` descriptor that names
+  the generation and chunk counts;
+- switch to the new generation only after complete writes, so a failed write leaves the previous
+  good descriptor/payload readable;
+- preserve the previous payload/layout when a content `saveState()` fails;
+- bound payloads to 4000-character chunks and 10,000 chunks, and layouts to 1,000,000 bytes;
+- drop an unusable/oversized layout while preserving the rest of the descriptor;
+- prune descriptors/chunks for closed windows and preserve unresolved descriptors whose provider
+  was missing; and
+- treat a strict descriptor snapshot read failure as “snapshot unavailable” and skip pruning rather
+  than silently deleting the user's windows.
 
-If a pane role no longer exists, its tabs move to the main editor pane or default view pane instead
-of being dropped. Dynamic views with no `ViewSpec` are not closed by `closeUnplacedViewTabs`.
-Reapplying an unchanged layout reuses tabs and avoids moving tabs already at the requested index.
+Layouts are encoded with `LayoutXml.writeNode`/`readNode`; malformed or oversized XML becomes
+`null` without losing the descriptor's other fields. `AppState` does not interpret the layout; it
+passes it unchanged to the custom provider.
 
-This is a rich **legacy session-like restore** for main/detached panes, views, and editors. It is
-not full target session restore: there is no `SessionState`, custom-window recreation, generic
-content-factory restore, per-window profile/decoration restore, or unified active-window identity.
-
-## 4. Remembered custom-window bounds (C3-2r)
-
-Sources:
-[`WindowOptions.java`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/WindowOptions.java),
-[`DefaultWindowManager.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/DefaultWindowManager.java),
-[`CustomWindow.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/CustomWindow.java).
-
-`WindowOptions` is a record with twelve canonical components, ending in `closePolicy`:
-
-```java
-public record WindowOptions(
-        WindowKind kind,
-        ShellChromeProfile profile,
-        String title,
-        ResourceRef icon,
-        Window owner,
-        boolean modal,
-        double width,
-        double height,
-        boolean resizable,
-        boolean rememberBounds,
-        WindowDecoration decoration,
-        WindowClosePolicy closePolicy) {}
-```
-
-The eleven-argument compatibility constructor omits `closePolicy` and defaults it to
-`WindowClosePolicy.CLOSE_CONTENT`. There is still no no-argument constructor or default factory.
-`kind` and `closePolicy` must be non-null, and dimensions must be finite and positive. The built-in
-floating default options use the compatibility constructor, so their policy is `CLOSE_CONTENT`
-(not the target's eventual default floating `REDOCK`) and `rememberBounds=false`.
-
-`WindowClosePolicy` has three values: `HIDE` keeps the window/content live and managed; `REDOCK`
-moves floating content back into the main window and is invalid for custom windows; `CLOSE_CONTENT`
-uses the normal close lifecycle. The policy is an in-memory `WindowOptions` value only: the shell
-does not persist it in `WindowState`, `AppState`, or workspace `ViewStateStore`, and no shell path
-writes it to `ContentStateStore`. A later launch must supply the policy again when recreating a
-window.
-
-For `WindowManager.createCustomWindow(...)`:
-
-1. require `WindowKind.CUSTOM`, non-null arguments, a unique live `WindowId`, and an unattached
-   content root;
-2. if `rememberBounds` is true and `AppState` exists, look up bounds by stable id;
-3. invalid/missing stored width/height yields no remembered bounds;
-4. valid bounds are passed through `AppState.clampBounds`:
-   - non-positive size falls back to `900 × 650`;
-   - NaN x/y or a rectangle not intersecting any screen centers on the primary screen's visual
-     bounds;
-   - otherwise x/y/size are preserved;
-5. constructor default width/height are replaced by the effective remembered size;
-6. the custom window is shown immediately.
-
-The preferences key is:
+Bounds-only keys remain at:
 
 ```text
 custom.window.<base64url(WindowId.value())>
 ```
 
-with `.x`, `.y`, `.width`, and `.height` suffixes. Encoding is URL-safe Base64 without padding over
-UTF-8. `customWindowBounds` accepts NaN x/y, rejects non-finite/non-positive width/height, and always
-returns `maximized=false`.
+with `.x`, `.y`, `.width`, `.height`. New descriptor-backed bounds use the same safe clamp rules:
+non-positive size falls back to `900 × 650`, and NaN/off-screen positions center on a screen.
+`saveCustomWindowBounds` validates and flushes immediately; descriptor writes use a full generation
+switch instead of a single-key flush.
 
-Bounds save on both `hide()` and `close()`/native close disposal when `rememberBounds` is true.
-`AppState.saveCustomWindowBounds` validates size and flushes immediately. Closing a window that was
-hidden can write the same bounds twice. Bounds are not removed on close.
+`createCustomWindow` reconciles the descriptor:
 
-This persists **geometry only**. It does not recreate a closed custom window at next launch, restore
-its `WindowContent.saveState()` payload, or remember maximized/custom profile/decoration state.
+- applies saved visibility before the first show;
+- uses saved geometry only when both the persisted and current options have `rememberBounds`;
+- ignores stale bounds for a caller that opted out of remembered bounds;
+- removes the descriptor on explicit close; and
+- prunes ids that are no longer live at the next capture.
 
-## 5. Standalone `ContentStateStore`
+### Other `AppState` values
 
-Source: [`platform.content/.../ContentStateStore.java`](../../../nbfx-platform/nbfx.platform.content/src/org/netbeans/modules/nbfx/platform/content/ContentStateStore.java).
+- `toolbars.arrangement`, `toolbars.hidden`, `view.showLineNumbers`, `view.showBreadcrumbs`
+  (one-shot `save()`; no layout/custom/session writes).
+- `views.introduced` — startup views the user has seen; lets a persisted layout keep a closed view
+  closed while still introducing new defaults.
+- `tree.expanded/<hex project-path hash>` and `tree.selected/<hex project-path hash>` — project tree
+  state with a guard line for collisions.
+- `layout/session` and the custom-window keys described above.
 
-### API and location
+## 3. What is session vs sidecar
 
-```java
-public final class ContentStateStore {
-    public ContentStateStore()
-    public synchronized void save(ContentState state)
-    public synchronized Optional<ContentState> load(ContentId id, String instanceKey)
-    public synchronized List<ContentState> loadAll()
-    public synchronized void remove(ContentId id, String instanceKey)
-    public synchronized void clear()
-}
-```
+| Data | Owner at this baseline |
+|---|---|
+| Window id/kind, active window | `SessionState` (schema 2). |
+| Per-window geometry, profile, view-tab ids/order, active view and view payloads | `SessionWindowState.state()` (schema 2), from `DockWindow.state()`. |
+| Visibility, title, decoration, close policy, resizability, remembered bounds | `SessionWindowState` safe options (schema 2), with sidecar fallback. |
+| Pane tree/dividers, full legacy tab order, editor paths/caret/split | `AppState` `layout/session`. |
+| Detached group id, redock anchor, per-stage visibility/profile/decoration/close policy/resizable | `AppState` marked pane fields, with session overrides. |
+| Custom-window content payload and `LayoutNode` | `AppState` descriptor/generation chunks. |
+| Generic content payloads | `ContentStateStore`, standalone and not wired. |
+| Icons, owners, modality | Product-owned; not persisted. |
+| Undo/redo history | Memory only; not persisted. |
 
-Default preferences node:
+The session is layout/geometry/options-level. It stores view-tab ids and the active view per area
+for MAIN/FLOATING (via `DockWindow.state()`); it never stores editor `Tab` objects, the full legacy
+tab order or editor caret/split state, content payloads, redock anchors, JavaFX windows, icons or
+owners.
 
-```text
-org/netbeans/modules/nbfx/content
-```
+## 4. Restore flow
 
-`ContentState` requires a non-null `ContentId`, a non-null/non-blank instance key, and a defensively
-copied non-null payload map.
+### MAIN startup
 
-### Keying and encoding
+1. `ShellApplication.start` reserves persisted detached ids.
+2. It reads `stateStore.loadProfileId()` and selects the MAIN profile before frame creation.
+3. `WindowSystem.load()` reads `loadSession()`, merges only MAIN over layer defaults, and applies
+   main geometry through the sink.
+4. `SessionRestorer.restoreSession(callback, session)` restores the sidecar.
 
-Each entry is a child node named by lowercase SHA-256 hex of:
+### Detached windows
 
-```text
-ContentId.value() + '\u0000' + instanceKey
-```
-
-The child stores:
-
-- `id`: canonical `namespace:name`;
-- `instance`: instance key;
-- `payload`: newline-separated `base64url(key)=base64url(value)` entries, without padding.
-
-The store never interprets payload keys/values and never stores order, group, or window placement.
-Saving the same id/instance replaces its payload. Different instance keys stay distinct.
-
-### Error behavior
-
-- null ids/instance keys/state throw `NullPointerException`/`IllegalArgumentException` according to
-  the value contract;
-- missing nodes load as empty;
-- missing id/instance, blank instance, or invalid `ContentId` loads as empty;
-- malformed encoded lines without `=` are skipped; duplicate decoded keys use the last value;
-- invalid Base64 in a payload is **not caught** by `read`, so `IllegalArgumentException` can escape
-  despite the general “unreadable” documentation;
-- `loadAll()` catches `BackingStoreException` while enumerating children, but a decoding exception
-  from one child can abort the whole call;
-- `remove`/`clear` treat `BackingStoreException` as best effort;
-- methods are synchronized, but there is no explicit flush, schema version, or migration.
-
-### Integration gap
-
-No production code constructs or calls `ContentStateStore`; only its unit test does.
-`DefaultContentManager.close()` calls `content.close()` then `content.dispose()` without first
-calling `saveState()` or saving it. Shell capture/shutdown never enumerates generic content state.
-The current `EditorContent` and `ViewContent` adapters also return empty `ContentState` payloads;
-editor path/caret/split data is carried only by the separate legacy `AppState` layout. The store is
-therefore **Implemented** as a standalone component and **Partial** as CJAP persistence.
-
-## 6. `DockWindow` snapshots are not persistence
-
-`WindowManager.windows()` currently returns the main window first (when its area has a scene), then
-live floating windows, then live custom windows. Each handle can produce state, but no shell path
-aggregates or stores those states.
-
-| Handle | `state()` behavior | `content().saveState()` behavior |
-|---|---|---|
-| Main | One docked `AreaState` per live dock leaf keyed by group id (`detached=false`, NaN area geometry); only non-blank view ids are listed, so editor tabs are omitted. Main-window geometry/profile/view payload come from the shell state supplier. | `WindowContentState.empty(mainId, layout())`; no payload. |
-| Floating | One detached area keyed by group id with view ids/active and stage geometry; profile id comes from `WindowOptions.profile()` when present. | Payload contains `selectedTab` as a string; layout is one group. |
-| Custom | Empty areas, stage geometry, `maximized=false`, profile id from options. | Implemented by product content; the shell does not call it during state capture. |
-
-`WindowContentState` and `ContentState` are different contracts. Neither `DockWindow.state()` nor
-`WindowContent.saveState()` implicitly writes preferences.
-
-## Startup persistence data flow
+1. The sidecar layout's dock tree is rebuilt. Redock-anchor indices were computed and pruned at
+   capture time; startup does **not** prune or remap them.
+2. `reserveDetachedGroupIds(...)` runs again before replacement panes are created.
+3. `applySession(layout, session)` maps a FLOATING entry by expected `WindowId` or by area/group id
+   and overrides finite geometry plus profile/decoration/close policy/resizability/visibility.
+4. A missing session entry keeps the sidecar values. A pre-options entry keeps sidecar
+   visibility/options while finite session geometry still applies.
+5. Restore resolves the saved `GROUP_ID` (first usable occurrence wins), recreates tabs/selection,
+   restores minimization, and uses a stored redock anchor only when the exact recorded tree shape
+   was reproduced (otherwise it forgets the anchor), then adopts the pane into `WindowManager`.
+6. Hidden windows are configured/adopted without showing or activating them; a persisted focus
+   target that is hidden falls back to MAIN.
 
 ```mermaid
 sequenceDiagram
     participant S as ShellApplication
-    participant W as WindowSystem
-    participant V as workspace.ViewStateStore
-    participant A as AppState
+    participant V as ViewStateStore
     participant R as SessionRestorer
-    participant D as DockRuntime / panes
+    participant A as AppState
+    participant M as DefaultWindowManager
+    participant P as CustomWindowProvider
 
-    S->>W: setSink(this); init(); load()
-    W->>V: load()
-    V-->>W: Optional<WindowState>
-    W->>W: merge over ViewRegistry defaults
-    W->>S: apply(WindowState)
-    Note over S: current sink applies main geometry only
-    S->>S: show; publish shell; UiReady
-    S->>R: Platform.runLater(restoreSession)
+    S->>V: loadSession()
+    V-->>S: SessionState (MAIN + FLOATING + CUSTOM)
+    S->>R: restoreSession(callback, session)
     R->>A: getSessionLayout()
-    alt empty legacy layout
-        R->>R: openStartupViews()
-    else non-empty layout
-        R->>R: open editor paths through legacy ContentManager
-        R->>D: queued layout apply / detached windows / focus
-    end
-    R-->>S: restoreSession returns (layout apply may still be queued)
-    S->>D: completeStartupLayout()
+    R->>R: reserve ids; applySession(layout, session)
+    R->>R: recreate panes/tabs/anchors/visibility
+    R->>M: adopt restored detached panes
+    R->>M: restoreCustomWindows(appState, session)
+    M->>A: customWindowStates()
+    M->>P: restore(id, payload + layout)
+    P-->>M: CustomWindowRestoration
+    M->>M: merge session options, show if visible
+    R-->>S: callback(document) after focus resolves
+    S->>S: captureSessionBaseline()
 ```
 
-Profile selection has already happened before `WindowSystem.load()`. The persisted
-`WindowState.profileId()` therefore does not select the frame at this baseline. Similarly, when
-the legacy layout is empty, `SessionRestorer.openStartupViews()` considers `openAtStartup` only;
-`WindowSystem` defaults also consider `navigator`, but the current shell sink does not apply those
-default area tabs.
+### Custom windows
 
-## Shutdown persistence data flow
+`DefaultWindowManager.restoreCustomWindows`:
 
-```mermaid
-flowchart LR
-    Q["requestQuit confirmed"] --> C["captureSession"]
-    C --> L["SessionRestorer → AppState layout/session"]
-    C --> W["WindowSystem.save"]
-    W --> SN["ShellApplication.snapshot<br/>geometry + profile; empty areas/payloads"]
-    SN --> VS["workspace.ViewStateStore"]
-    W --> P["async ShutdownCoordinator"]
-    P --> X["Platform.exit"]
-    X --> ST["Application.stop"]
-    ST --> C2["captureSession only if not already captured"]
-    C2 --> W2["WindowSystem.save again if SHOWN"]
-    W2 --> AS["AppState.save<br/>toolbars + editor settings"]
-    AS --> CL["shell resource cleanup"]
-```
+1. reads descriptors; a read failure preserves the stored session;
+2. applies the CUSTOM session entry over the sidecar (geometry, visibility, profile, title,
+   decoration, close policy, resizability, remembered bounds);
+3. skips an id that is already live;
+4. selects exactly one `CustomWindowProvider` whose `supports(id)` is true;
+5. skips missing/ambiguous providers and retains the descriptor as unresolved;
+6. passes a `WindowContentState(id, layout, payload)` unchanged to the provider;
+7. merges persisted options over the provider's current defaults, resolves the effective profile,
+   creates the stage, and shows only a visible window;
+8. closes the returned content and stage if a post-provider step fails; and
+9. keeps unresolved descriptors across later captures.
 
-Custom bounds follow an event-driven path instead: hide/close → `DefaultWindowManager` →
-`AppState.saveCustomWindowBounds` → immediate preferences flush. `ContentStateStore` has no arrow
-from this flow.
+A `REDOCK` close policy is never applied to a custom window; the sidecar/product default is kept.
 
-## Defaults, corruption, and missing data
+### Baseline
+
+After the restore callback runs, `captureSessionBaseline()` marks all restored window ids as
+reported. A restored window closed before the next regular save is therefore treated as closed and
+is not retained as “not yet reported.” See [WindowSystem lifecycle](06-window-system-lifecycle.md).
+
+## 5. Defaults, corruption, and missing data
 
 | Data | Missing/corrupt behavior |
 |---|---|
-| Workspace `WindowState` | No schema → defaults. A failed section read retains entries read before the `BackingStoreException`, then merge applies per-field/area/view fallback. Stale areas/views → pruned by `DefaultWindowSystem`. |
-| Main geometry | Width not `> 0` in merged state → shell sink uses legacy `AppState` bounds for all geometry/maximization, ultimately `1200 × 800` when none are stored. Height alone does not trigger fallback. NaN x/y → stage default position. Off-screen x/y → not applied. |
-| Profile id | Missing/blank preference → null. An invalid nonblank token throws `IllegalArgumentException` during `WindowState` construction. Startup selects profile from current lookup/policy, not persisted id. |
+| Session schema | No schema → defaults. Incomplete schema 2 → legacy backup. Unknown future schema → backup-only read, never rewritten. |
+| Session window entry | Unreadable/duplicate entry skipped; a session with no MAIN is rejected. |
+| Active window | Fallback to MAIN, then first window in identity order. |
+| Safe options | Missing/malformed value → product/default (`visible=true`, other options `null`). |
+| Main geometry | Width not `> 0` in merged MAIN → legacy `AppState` bounds, ultimately `1200 × 800`. NaN x/y → default position. Off-screen → not applied. |
+| Profile id | Missing/blank/invalid → `null`; startup falls through to hint/product/policy/neutral. |
 | Legacy layout | Missing/blank/malformed-to-empty → `Layout.EMPTY`; startup views open. Individual bad pane/tab lines are skipped. |
+| `WINDOW_OPTIONS` | Missing/malformed fields fall back per field; malformed anchors are dropped. |
+| `GROUP_ID` | Missing/malformed/duplicate/colliding → fresh detached id. |
+| Detached bounds | NaN/off-screen → centering; invalid size → `900 × 650`. |
+| Custom descriptor | Malformed fields fall back individually; a missing provider keeps the descriptor unresolved. |
+| Custom payload | Oversized/failed save keeps the previous good payload; strict read failure skips pruning. |
+| Custom layout | Malformed/oversized → `null`, descriptor preserved; encode failure keeps the previous layout. |
 | Editor file | Missing path/file is logged/skipped during restore. |
 | Pane role | Missing live target → tabs move to editor/default-view fallback. |
 | Recorded dock tree | Tree not accepted or leaf/pane mismatch → warning and fallback tree. |
-| Detached bounds | NaN x/y or off-screen → center on primary visual bounds; NaN/non-positive size → `900 × 650`. |
-| Custom bounds | Missing/invalid size → constructor defaults. Off-screen saved position → centered on restore. |
 | Content payload | Missing/missing metadata → empty. Invalid Base64 can throw rather than fall back. |
-| Monitor removal | Main/custom/detached geometry uses intersection/centering checks; there is no target diagnostic/backup system. |
 
-## Threading, ownership, and disposal
+## 6. Reset scope
+
+`WindowSystem.resetLayout()`:
+
+- clears the workspace schema-2 session, the legacy backup, the completion marker and the active id;
+- clears in-memory preserved-window/active state;
+- reapplies the MAIN layer defaults through the sink; and
+- leaves `AppState` sidecars, custom descriptors/payloads, remembered custom bounds and
+  `ContentStateStore` untouched.
+
+A subsequent shell capture rewrites the sidecars and custom descriptors for whatever is live. The
+focus controller is only reset on shell `stop()`, not by `resetLayout()`.
+
+## 7. Threading, ownership, and disposal
 
 | Concern | Rule |
 |---|---|
-| `WindowSystem` store access | Called by the FX-thread lifecycle; workspace `ViewStateStore` itself is not synchronized. |
-| `SessionRestorer` | FX thread only; capture while windows still show; restore may queue further FX work. |
-| `AppState.save()` | Safe off FX thread because it reads volatile snapshots; one-shot per instance. |
-| Layout/custom/tree writes | `AppState` methods flush immediately and are called from FX-thread shell/product code in current paths. |
+| `WindowSystem` store access | Called by the FX-thread lifecycle; `ViewStateStore` itself is not synchronized. |
+| `SessionRestorer` | FX thread only; capture while windows still show; restore may queue further FX work and invokes its callback once after focus resolves. |
+| `AppState.save()` | Safe off the FX thread because it reads volatile snapshots; one-shot per instance. |
+| Layout/custom/tree writes | Flush immediately and are called from FX-thread shell/product code in current paths. Custom descriptor writes switch generations only after complete chunks. |
 | `ContentStateStore` | Synchronized and JavaFX-free; safe for explicit caller use from any thread. |
-| Content state lifetime | `Content.saveState()` is documented as callable before disposal, but current manager/shutdown does not call it automatically. |
+| Content state lifetime | `Content.saveState()` is documented as callable before disposal; the custom-window capture calls it, generic content manager/shutdown does not. |
 | Store ownership | No store closes content, windows, or scene nodes. No shell resource is disposed by a persistence write. |
-| Transactions | There is no transaction spanning workspace state, legacy layout, custom bounds, content payloads, and shutdown participants. |
+| Transactions | No transaction spans the schema-2 session, legacy pane/tab sidecar, custom descriptors, generic content payloads and shutdown participants. |
+| Undo history | Bounded in memory; new structural edits/`closeGroup` clear it; it is not persisted or restored. |
 
-## Test evidence
+## 8. Test evidence
 
 - [FxWindowSystemTest](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/FxWindowSystemTest.java)
-  covers window-state defaults/merge/round-trip/profile/corruption/reset.
+  covers schema-2 multi-window round-trip, safe options, legacy migration, backup fallback,
+  unsupported-schema refusal, active-id fallback, retention, empty-report and baseline behavior.
+- [ShellSessionSnapshotTest](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellSessionSnapshotTest.java)
+  covers the shell's all-live-window report, MAIN synthesis, id filtering and safe options.
 - [AppStateLayoutTest](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateLayoutTest.java)
-  covers minimized-pane serialization, anchors, editor kind, old formats, and anchor remapping.
+  covers pane serialization, minimized anchors, editor kind and old formats.
 - [SessionRestorerTest](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java)
-  covers fallback of view tabs from a removed pane role. It does not cover a full session round-trip.
+  covers detached session geometry/options, stable ids/anchors and fallback of view tabs from a
+  removed pane role. It does not cover a full editor round-trip.
+- [CustomWindowStateTest](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java)
+  covers descriptor pruning, safe options/payload, hashed long ids, generation switching, layout
+  round-trip/oversize/malformed fallback, session overrides, unresolved descriptors and strict-read
+  preservation.
 - [CustomWindowTest](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowTest.java)
-  covers remembered custom bounds across manager instances.
+  covers provider restore, remembered bounds and custom close/hide behavior.
 - [ContentStateStoreTest](../../../nbfx-platform/nbfx.platform.content/test/unit/src/org/netbeans/modules/nbfx/platform/content/ContentStateStoreTest.java)
-  covers opaque payload round-trip, instance separation, replacement, and clear.
+  covers opaque payload round-trip, instance separation, replacement and clear.
 
-No direct test was found for a complete `ShellApplication` capture/save/stop/restart cycle, full
-`SessionRestorer` round-trip, workspace `ViewStateStore.clear()` edge cases, or shutdown integration
-with `ContentStateStore`.
+No direct test was found for a complete `ShellApplication` capture/save/stop/restart cycle, a full
+`SessionRestorer` editor round-trip, or shutdown integration with `ContentStateStore`.
 
-## Current versus target
+## 9. Current versus target
 
 The [target persistence contract](../../reference/cjap-shell-ui.md#19-persistence) requires:
 
@@ -672,13 +521,15 @@ The [target persistence contract](../../reference/cjap-shell-ui.md#19-persistenc
 - `WindowState` containing groups/tree/dividers/content order/active/geometry/profile/decoration;
 - `ContentStateStore` owning only per-content payloads;
 - no JavaFX types persisted;
-- one-time migration with backup, deterministic corruption fallback, and diagnostics; and
+- one-time migration with backup, deterministic corruption fallback and diagnostics; and
 - `DockWindow.state()` plus `WindowSystem.snapshot()` as the capture surface.
 
-The baseline has per-window snapshot methods and a standalone content store, but no `SessionState`
-aggregation, no public `WindowSystem.snapshot()`, no `WindowStateStore`, legacy JavaFX-coupled
-layout serialization, and no backup-bearing unified migration. Remembered custom bounds are a
-real C3-2r feature, not evidence of full custom-window/session restoration.
+The baseline now has schema-2 `SessionState` persistence, a completion marker, one-time migration
+with a retained backup, unsupported-schema preservation, safe per-window options, detached/custom
+restore and a session-aware sink. The remaining gaps are the named public `WindowStateStore` and
+public `WindowSystem.snapshot()`, a single atomic transaction across session and sidecars, content
+payload persistence through `ContentStateStore`, persisted undo history, and removal of the legacy
+`AppState` pane/tab serialization.
 
 Related: [startup](04-appshell-startup.md), [shutdown](05-appshell-shutdown.md),
 [WindowSystem lifecycle](06-window-system-lifecycle.md), and

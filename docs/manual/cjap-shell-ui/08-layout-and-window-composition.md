@@ -20,7 +20,7 @@
 -->
 # 8. Layout and window composition
 
-**Baseline:** `60143d8f59` (C4-3e).
+**Baseline:** `9146a8487d` (C3-5q).
 **Audience:** product developers, shell maintainers, and contributors declaring panes or layouts.
 
 ## 8.1 Status at a glance
@@ -30,16 +30,22 @@
 | Registered panes, view areas, first-run `DockTree`, `WindowComposition`, `DockArea`, and `SlidingArea` | **Implemented** | These are the models the live shell actually builds and mutates. |
 | Per-shell `DockRuntime` ownership | **Implemented** | A runtime owns its area, slides, composition, and lookup snapshots. |
 | Static `Docking` facade | **Legacy** | It delegates to the most recently created runtime; new product code should not depend on it. |
-| `org.netbeans.spi.nbfx.shell.WindowPane*` | **Legacy** | The SPI remains, but its host is still the shell's internal `NbfxTabPane`. |
+| `org.netbeans.spi.nbfx.shell.WindowPane*` | **Legacy** | The SPI remains, but its host is still the shell's internal `NbfxTabPane`. The `WindowPane` record now carries live pane capabilities. |
 | Pure `api.layout.LayoutSpec` builder, XML, annotations, and registry | **Implemented** | Immutable, content-free layouts can be authored and discovered. |
+| Standalone `LayoutNode` XML snapshots (`readNode`/`writeNode`) | **Implemented** | Registry-independent, bounded node snapshots used by custom-window layout sidecars. |
 | Consumption of `LayoutSpec` by the live dock runtime | **Target only** | `DockRuntime` does **not** read `LayoutRegistry` or build itself from `LayoutSpec`. |
 | `DockPolicySpec` and `DockPolicy.fromSpec` in `api.shell` | **Implemented** | Immutable declarative policy data and an executable adapter exist and are tested. |
+| Live pane capabilities (`WindowPane.capabilities` + `PaneCapabilities`) | **Implemented** | Declared or neutral role/kind sets gate maximize/minimize/detach/group-close affordances and pane-header buttons. |
 | `ViewArea.policyId`/`DockGroupSpec.policyId` resolution, automatic production wiring, pointer-drag integration, and `api.docking` placement | **Target only** | The ids are metadata only; no production code resolves them into `DockPolicySpec`, and pointer drags do not automatically run the spec adapter. |
-| Target area capabilities, presentations, and empty policies affecting live panes | **Target only** | The pure metadata exists, but the live pane runtime does not enforce it. |
+| Pure area capabilities, presentations, and empty policies affecting live panes | **Target only** | The pure metadata exists, but the live pane runtime reads its own `WindowPane` capability set, not `api.layout.ViewArea.capabilities`. |
 
 The central rule for this chapter is:
 
 > There are two layout models. The live model is `WindowComposition` + `WindowPane` + legacy `ViewArea` + `DockTree`. The pure model is `LayoutSpec` + `LayoutNode` + `api.layout.ViewArea` + `DockGroupSpec`. They are not interchangeable, and no adapter currently turns the second into the first.
+
+The one live bridge is `ViewAreaCapability`: the live `WindowPane` record carries a capability
+set, `PaneCapabilities` resolves it (or neutral role/kind defaults), and the pane/command/context-
+menu layer enforces it. That does not make the pure `ViewArea` metadata executable.
 
 See [WindowManager and identities](09-window-manager-and-identities.md) for the public handles over the live model and [docking operations](11-docking-operations-and-pane-behavior.md) for mutations.
 
@@ -112,7 +118,9 @@ Sources: [`WindowPane.java`](../../../nbfx-platform/nbfx.api.shell/src/org/netbe
 ```java
 public record WindowPane(
         String id, String displayName, PaneKind kind, String area,
-        boolean keepWhenEmpty, int position) {
+        boolean keepWhenEmpty, int position, Set<ViewAreaCapability> capabilities) {
+    public WindowPane(String id, String displayName, PaneKind kind, String area,
+                      boolean keepWhenEmpty, int position); // empty capabilities
     public PaneRole role();
 }
 
@@ -129,7 +137,42 @@ public @interface PaneRegistration {
 }
 ```
 
+`WindowPane` has **seven** components; the sixth-argument constructor remains source-compatible and
+supplies an empty capability set. `@PaneRegistration` is still six attributes and does **not** emit
+capabilities. `WindowPaneRegistry` reads an optional layer-only `capabilities` string on
+`NbFx/WindowPanes/<id>`; the annotation cannot express it. Capability declaration is therefore a
+deployment concern and does not require recompiling the annotated class.
+
 The processor writes `NbFx/WindowPanes/<id>`. `WindowPaneRegistry.discover()` reads that folder, sorts by `position` then id, and returns an immutable list. Its cache is invalidated when entries below `NbFx/WindowPanes` change.
+
+Capability parsing:
+
+- missing/blank → empty set (neutral defaults);
+- comma/whitespace separated names, case-insensitive;
+- unknown names are logged and ignored; and
+- the resulting set is immutable.
+
+`PaneCapabilities` resolves the live operation set:
+
+| Pane | Default capabilities |
+|---|---|
+| MAIN / editor | `MAXIMIZABLE`, `SPLITTABLE`, `DETACHABLE`, `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS`; **not** `MINIMIZABLE` |
+| Docked view | `MINIMIZABLE`, `MAXIMIZABLE`, `DETACHABLE`, `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS` |
+| Detached | `CLOSABLE`, `MOVABLE`, `REORDERABLE`, `ACCEPTS_DROPS`; no minimize/maximize/detach/split |
+| Slide | `CLOSABLE` only |
+
+A non-empty declared set replaces the defaults; an empty declared set keeps them. Enforcement is
+shared by the Window menu commands, pane-header buttons, tab/Configure Window context menus and
+drag-out detach:
+
+- `MAXIMIZABLE`/`MINIMIZABLE` hide or disable the command;
+- `DETACHABLE` gates float/detach, including whole-group float (MAIN can still detach individual
+  tabs but cannot float as a group);
+- `CLOSABLE` gates closing a whole group from those UI paths.
+
+The programmatic `WindowManager.closeGroup(...)` is a lifecycle operation, not a UI affordance: it
+does **not** consult `CLOSABLE` and still closes a known group after normal confirmation. Individual
+tab close and global document commands are content actions and are not gated by pane capabilities.
 
 Registry rules are stricter than the record constructor:
 
@@ -288,7 +331,14 @@ public @interface WindowLayoutRegistration {
 }
 ```
 
-The processor writes `NbFx/WindowLayouts/<id>`. `WindowLayoutRegistry.defaultTree()` reads `default`; `find(id)` reads another id. Missing, non-string, blank, or malformed trees produce `Optional.empty()`; malformed text is logged. Persisted live pane/tab layout is restored separately by `AppState`/`SessionRestorer` and wins over this first-run declaration. `WindowSystem` is not the pane/tab restore path in this baseline: the shell `WindowSink.apply` consumes main geometry/maximized state only, and `ShellApplication.snapshot()` returns no areas or tabs.
+The processor writes `NbFx/WindowLayouts/<id>`. `WindowLayoutRegistry.defaultTree()` reads
+`default`; `find(id)` reads another id. Missing, non-string, blank, or malformed trees produce
+`Optional.empty()`; malformed text is logged. Persisted live pane/tab layout is restored separately
+by `AppState`/`SessionRestorer` and wins over this first-run declaration. `WindowSystem` is not the
+full pane/tab restore path in this baseline: the shell `WindowSink.apply` consumes main
+geometry/maximized state only. `snapshotSession()` persists per-window `WindowState`, including
+view-tab ids and the active view per area for MAIN/FLOATING; editor tabs, content payloads, detached
+anchors and the full legacy tab order stay in `AppState` sidecars.
 
 The platform default is:
 
@@ -373,9 +423,19 @@ H [0.30]
    └─ L            nbfx:docked.7
 ```
 
-The `7` is illustrative: `DOCKED` and `DETACHED` pane ids come from a process-local sequence. Permanent roles use stable role-derived ids. See [WindowManager and identities](09-window-manager-and-identities.md).
+The `7` is illustrative for a new pane: `DOCKED` and `DETACHED` pane ids come from a process-local
+sequence. A restored detached pane keeps its persisted `GROUP_ID` when that id is usable; saved ids
+are reserved before startup shaping and duplicates/collisions receive a fresh id. Permanent roles use
+stable role-derived ids. See [WindowManager and identities](09-window-manager-and-identities.md).
 
 The sliding panel is another live pane (`SLIDE`, group `nbfx:slide`). While a minimized tab is on loan to that panel, its actual JavaFX parent is the slide pane; this affects raw pane enumeration and `groupOf` even though the minimized group remains the tab's logical home.
+
+A whole-group float also records its former split position as a redock anchor: near/far
+depth-first leaf indices, side and share against the pruned tree persisted at capture time. Capture
+prunes and remaps the indices then; startup does **not** prune or remap the sidecar. Restore uses
+the stored indices only after it has reproduced the exact recorded tree shape, otherwise it forgets
+the anchor and uses the home/MAIN fallback. Later structural mutations invalidate it. Single-content
+floats have no anchor.
 
 ## 8.7 Pure `api.layout` model
 
@@ -583,6 +643,40 @@ The builder is mutable and **not thread-safe**. Duplicate area/group ids throw `
 
 XML supports format version 1 only. The caller owns and closes the main stream. Resolver-opened include streams are closed by `LayoutXml`; includes are allowed only under `<areas>`/`<groups>`, have no implicit filesystem/classpath/network resolution, reject cycles, and are limited to 64 levels. The no-resolver overload rejects includes. DTDs, external entities, XInclude, and external resources are disabled. Unknown grammar and invalid values are rejected with XPath-like diagnostics; malformed XML is an `IOException`.
 
+Standalone node snapshots use a separate format version and do not resolve area/group declarations:
+
+```java
+public static LayoutNode readNode(InputStream input) throws IOException;   // since 1.1
+public static void writeNode(LayoutNode node, OutputStream output) throws IOException;
+```
+
+Snapshot grammar:
+
+```xml
+<layout-node version="1">
+  <split orientation="HORIZONTAL" dividers="0.25">
+    <group ref="product:side.main"/>
+    <slot id="product:center" area="product:center" side="CENTER"/>
+  </split>
+</layout-node>
+```
+
+- exactly one root child, which must be `<split>` or `<group>`; a `<slot>` root is rejected;
+- `version` is required and must be `1`;
+- `<group>` requires `ref` and has no children;
+- `<slot>` requires `id` and `area`; `side` defaults to `CENTER`;
+- `<split>` requires `dividers`, accepts `<group>/<slot>/<split>` children, and defaults orientation
+  to `HORIZONTAL`;
+- group references and slot ids must be unique in the snapshot;
+- unknown attributes/elements and invalid values fail with an XPath-like message.
+
+Bounds: input and output are capped at 1,000,000 bytes, 256 levels of nesting and 10,000 nodes.
+DTDs/external entities remain disabled; the parser's element-depth cap is relaxed only to the
+snapshot's own bound. The caller owns both streams. `LayoutXml` does not interpret area/group
+semantics in a snapshot, so product-owned ids survive unchanged. The custom-window sidecar uses this
+format for `WindowContentState.layout` and drops malformed/oversized snapshots without failing the
+rest of the descriptor.
+
 | XML element | Required | Defaults |
 |---|---|---|
 | `<layout>` | `id`, `version`, `tree` | `areas`, `groups`, `metadata` optional |
@@ -680,16 +774,20 @@ Key tests:
 - [`DockRuntimeIsolationTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockRuntimeIsolationTest.java) — isolated areas, facade independence, disposal, zero-content shape.
 - [`WindowPaneRegistryTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneRegistryTest.java) and [`WindowPaneProviderTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneProviderTest.java).
 - [`DockTreesTest.java`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockTreesTest.java) and [`DockAreaTest.java`](../../../nbfx-platform/nbfx.platform.workspace/test/unit/src/org/netbeans/modules/nbfx/platform/workspace/DockAreaTest.java).
-- [`LayoutSpecTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutSpecTest.java), [`LayoutXmlTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutXmlTest.java), [`LayoutIdTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutIdTest.java), and [`LayoutRegistryTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutRegistryTest.java).
+- [`LayoutSpecTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutSpecTest.java), [`LayoutXmlTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutXmlTest.java), [`LayoutIdTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutIdTest.java), and [`LayoutRegistryTest.java`](../../../nbfx-platform/nbfx.api.layout/test/unit/src/org/netbeans/api/nbfx/layout/LayoutRegistryTest.java) — model/XML/registry, now including standalone node snapshots and limits.
+- [`PaneCapabilitiesTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneCapabilitiesTest.java) — role/kind defaults, declared override, empty-declaration fallback, detached/slide restrictions, null pane.
+- [`WindowPaneRegistryTest.java`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/WindowPaneRegistryTest.java) — pane discovery including layer capability parsing.
 - [`DockPolicyTest.java`](../../../nbfx-platform/nbfx.api.shell/test/unit/src/org/netbeans/api/nbfx/shell/DockPolicyTest.java) — `fromSpec` kind/area/placement/mode, cross-area/float gates, stable rejection keys, and defensive copies.
 
 ## 8.10 Current versus target
 
 The [ADR](../../architecture/adr-0001-cjap-shell-ui.md) and [target reference](../../reference/cjap-shell-ui.md) require the runtime to be built from `LayoutSpec`, with logical areas containing physical groups and explicit capabilities/presentations. This baseline instead retains the implementation-led pane/tree runtime. The pure API is real and tested, but it is not a product-facing way to change the live window yet.
 
-`DockPolicySpec` and `DockPolicy.fromSpec` now exist as executable API in `api.shell`. Still
-target-only: resolving `ViewArea.policyId`/`DockGroupSpec.policyId`, automatic production wiring,
-pointer-drag integration, and moving the contracts to `api.docking`. Also target-only are runtime
-enforcement of area capabilities and empty policies, tabbed/single/canvas/overlay/headerless
-presentation hosts, and removal of static `Docking`/`WindowPane*` after migration. See
+`DockPolicySpec` and `DockPolicy.fromSpec` now exist as executable API in `api.shell`, and live
+pane capabilities are enforced through `WindowPane.capabilities` + `PaneCapabilities`. The live
+bridge is intentionally role-based, not layout-based. Still target-only: resolving
+`ViewArea.policyId`/`DockGroupSpec.policyId`, automatic production wiring, pointer-drag integration,
+moving the contracts to `api.docking`, pure `api.layout.ViewArea.capabilities` driving the dock,
+tabbed/single/canvas/overlay/headerless presentation hosts, and removal of static
+`Docking`/`WindowPane*` after migration. See
 [current-to-target migration](27-current-to-target-migration.md).

@@ -20,7 +20,7 @@
 -->
 # 27. Current-to-target migration
 
-**Baseline:** `60143d8f59`.
+**Baseline:** `9146a8487d`.
 **Target sources:** [ADR 0001](../../architecture/adr-0001-cjap-shell-ui.md), [CJAP target reference](../../reference/cjap-shell-ui.md), and [implementation plan](../../plan/cjap-shell-ui-implementation.md).
 
 The ADR deliberately accepts nbfx-owned public API breaks. Old APIs are deleted after consumer migration, not deprecated forever. Persisted session formats are the exception: migrate them once, retain a backup, and provide deterministic fallback.
@@ -35,18 +35,18 @@ The ADR deliberately accepts nbfx-owned public API breaks. Old APIs are deleted 
 | Shell context | `ShellContext(Lookup)` with nullable service accessors | **Legacy** | Target multi-service context with explicit defaults/Optional access and no deprecated overloads |
 | Shell window facade | Exposes `Stage`, `BorderPane`, `TabPane`, `slidingArea`, `WindowManager` | **Legacy** | Exposes `Window`, `Parent`, `WindowManager`, `WindowSystem`; no concrete pane types |
 | Shell regions | Declarative ids/kinds/spec/contributions/actions; runtime host; main default regions | **Implemented** | Same model across every window; full renderer set and contribution invalidation |
-| Chrome profiles | Declarative profiles, policy, resolver, main-window pre-frame selection and decoration | **Partial** | MAIN/FLOATING/CUSTOM select and restore their own profile/frame before creation |
+| Chrome profiles | Declarative profiles, policy, resolver, main-window pre-frame selection, and effective floating/custom profile/decoration resolution before show | **Partial** | MAIN/FLOATING/CUSTOM each build their own declarative frame/region host/theme before creation |
 | Actions | Registration/reference reuse, context/profile filters, owned scoped commands | **Implemented** | Unified target action package/module; remove provider and editor-specific fallback APIs |
 | Layout model | Pure `LayoutSpec`, builder, XML, annotations, validation/normalization | **Implemented** | Keep pure model; make it the runtime's actual composition input |
 | Live layout input | `WindowPanes`, `ViewAreas`, `WindowLayouts`, `DockTree`, `WindowComposition` | **Legacy** | `LayoutSpec` → `ViewArea` → `DockGroupSpec` → hosts/content |
 | Docking contracts | `DockRequest`/`DockDecision`/`DockPolicy`/`DockPolicySpec` in `api.shell`; `DockPlacement` in `api.content`; implementation `DockHost` in workspace | **Partial** | Move the existing contracts to `api.docking`, then add production `DockPolicySpec` resolver wiring and pointer integration |
-| WindowManager | Content/group operations, split/edge/FLOAT, float/redock, custom windows | **Partial** | Same public surface over generic `Content` and all window kinds; remove tab-specific resolution |
+| WindowManager | Content/group operations, split/edge/FLOAT, float/redock, custom windows, `moveGroup`, undo/redo with invalidation, declared pane capabilities | **Partial** | Same public surface over generic `Content` and all window kinds; remove tab-specific resolution; record every pointer/keyboard gesture uniformly |
 | Generic content | `Content`, factory/state/requirements, per-shell manager, view/editor adapters | **Partial** | Arbitrary content docks/floats/redocks without view/editor tab assumptions |
 | Content persistence | `ContentStateStore` implemented and tested, not wired to shell | **Partial** | Store owns only opaque payloads keyed by id/instance key; window store owns order/placement |
-| Window/session persistence | `WindowState`/`AreaState` + `ViewStateStore`; separate `AppState`/`SessionRestorer` | **Legacy** | `WindowStateStore` owns `SessionState`; one-window `WindowState`; one-time migration/backup/fallback |
-| Windows | Main/floating/custom handles; hide/close; custom bounds | **Partial** | Full geometry/owner/modality/profile/decoration/state restore and close propagation |
-| Close policy | `WindowClosePolicy` HIDE/REDOCK/CLOSE_CONTENT; 11-argument/default `CLOSE_CONTENT`; floating/custom behavior implemented | **Partial** | Target default floating `REDOCK`, owner-window propagation, complete veto behavior, and policy persistence |
-| Focus | `WindowActivation.show` does show/toFront/requestFocus; `TabMover` cancels on window focus loss; active-component bridges remain | **Partial** | `FocusController` separates OS activation, logical selection, keyboard focus and restores deterministically |
+| Window/session persistence | `SessionState`/`SessionWindowState` + `WindowState`/`AreaState`; `ViewStateStore` schema 2 with schema-1 backup; separate `AppState`/`SessionRestorer` sidecars and custom content; custom provider restore | **Partial** | Rename/own as `WindowStateStore`; one-window `WindowState`; complete multi-window migration and production `ContentStateStore` wiring |
+| Windows | Main/floating/custom handles; hide/close; custom bounds; custom provider restore; detached-pane adoption/redock; safe option persistence | **Partial** | Full geometry/owner/modality/profile/decoration/state restore, owner close propagation, and per-window frames |
+| Close policy | `WindowClosePolicy` HIDE/REDOCK/CLOSE_CONTENT; 11-argument/default `CLOSE_CONTENT`; floating/custom behavior; floating `REDOCK` is anchor-first then per-tab home/MAIN fallback; safe close-policy persistence; custom `REDOCK` rejected/ignored | **Partial** | Target default floating `REDOCK`, owner-window propagation, complete veto behavior |
+| Focus | `WindowActivation.show`; `TabMover` focus-loss cancellation; package-private `FocusController`; `ActiveWindowContext` window/group/open-window observables; active-component bridges | **Partial** | Public focus model separating OS activation, logical selection, keyboard focus, with deterministic restore across every transition |
 | Drop | Neutral contracts, layer registration, content/group/area routing, `ExternalDrop` payload extraction, legacy file fallback | **Partial** | Full target routing order, global fallback, Escape cancel, authoritative decision, keyboard equivalents, real Dragboard/e2e coverage |
 | Theme | Token API in `platform.theme`; static `NbfxTheme` | **Legacy** | `api.theme.ThemeManager`, `Theme`, `ThemeTokens`, `ThemeScope`, `HostTheme`, policy; delete static public state |
 | Status | Window status bar with left/fill/right registrations | **Partial** | `StatusScope.WINDOW/AREA/GROUP/CONTENT` and multiple hosts |
@@ -64,8 +64,8 @@ flowchart TD
     A[Baseline: ShellApplication + legacy DockTree/tabs<br/>ViewStateStore + AppState/SessionRestorer] --> B[1. Extract per-application ShellRuntime<br/>and instance-owned registries]
     B --> C[2. Move contracts to api.docking/api.theme<br/>and acyclic target module graph]
     C --> D[3. Adopt LayoutSpec in DockRuntime<br/>and introduce generic Content hosts]
-    D --> E[4. Add WindowStateStore/SessionState<br/>wire ContentStateStore; migrate old state once]
-    E --> F[5. Complete MAIN/FLOATING/CUSTOM windows<br/>per-window profiles + close-policy completion + FocusController]
+    D --> E[4. SessionState/schema 2 and custom/detached restore partially landed<br/>finish WindowStateStore ownership + ContentStateStore; migrate old state once]
+    E --> F[5. Floating/custom profile resolution + internal FocusController + close-policy persistence landed<br/>finish per-window frames + owner close + public focus model]
     F --> G[6. Add OverlayHost and ShellFrame.overlays<br/>anchor/input/focus/theme lifecycle]
     G --> H[7. Migrate IDE and downstream consumers<br/>to API/SPI only]
     H --> I[8. Delete Legacy APIs and static facades<br/>reset API baselines; freeze target]
@@ -144,51 +144,52 @@ A product-defined `LayoutSpec` with zero content renders; arbitrary non-editor/n
 
 ### Current blockers
 
-- `WindowState` means whole-main-window/view state; `AreaState` stores view ids and detach geometry.
-- `ViewStateStore` persists that state under `org/netbeans/modules/nbfx/window`.
-- `AppState`/`SessionRestorer` separately persist pane/tab trees, editor paths, minimized/maximized state, toolbars, settings, custom bounds, and project tree state.
-- `ContentStateStore` is not wired into production shell lifecycle.
-- There is no `SessionState` or `WindowStateStore`.
+- `WindowState` still means whole-main-window/view state; `AreaState` stores view ids and detach geometry. It is now the MAIN entry inside `SessionState`, not a complete one-window group/tree model.
+- `SessionState`/`SessionWindowState`, schema 2, a schema-1 main backup, custom-window provider restore, detached-pane adoption/redock, and safe option persistence **have landed** in `ViewStateStore`.
+- The owner is still named `ViewStateStore` and lives in `platform.workspace`; there is no separately named/public `WindowStateStore`.
+- `AppState`/`SessionRestorer` still own pane/tab sidecars, editor paths, minimized/maximized state, toolbars, settings, custom content/layout sidecars, and project tree state. These are merged with the versioned session, not fully replaced.
+- `ContentStateStore` is still not wired into the production shell lifecycle.
+- A future/unknown schema is preserved and read through the legacy backup; there is not yet a general version-upgrade chain beyond schema 1 → 2.
 
 ### Work
 
-1. Define one-window `WindowState` containing areas/groups/tree/dividers, content ids/order/active, geometry/profile/decoration, and content-state references.
-2. Define `SessionState` containing all windows plus active window id; `DockWindow.state()` returns one-window state and `WindowSystem.snapshot()` returns session state.
-3. Make `WindowStateStore` the sole owner of order/placement/window geometry.
-4. Wire `ContentStateStore` to `Content.saveState()`/`ContentFactory.create(ContentState)` and key payloads by `ContentId` plus instance key only.
-5. Implement one-time migration from `ViewStateStore` and `AppState`/`SessionRestorer`: read old data, write a backup, write new format immediately, and log diagnostics.
-6. Define deterministic fallback for missing content/window/monitor/corruption: normalized product default layout, no JavaFX types persisted.
-7. Migrate custom-window bounds and main/floating geometry into the new ownership model.
+1. Evolve `WindowState` into one-window state containing areas/groups/tree/dividers, content ids/order/active, geometry/profile/decoration, and content-state references; keep the MAIN compatibility path during migration.
+2. Keep `SessionState` as the all-window model; make `DockWindow.state()` return one-window state and `WindowSystem.snapshot()`/`snapshotSession()` consistently return session state.
+3. Rename/extract `WindowStateStore` as the sole owner of order/placement/window geometry, leaving `ViewStateStore` only as a compatibility reader if needed.
+4. Move custom-window descriptors/layout sidecars into that owner; retain the provider/session merge order already implemented.
+5. Wire `ContentStateStore` to `Content.saveState()`/`ContentFactory.create(ContentState)` and key payloads by `ContentId` plus instance key only.
+6. Complete one-time migration from `AppState`/`SessionRestorer` sidecars: read old data, write a backup, write the new format immediately, and log diagnostics. Schema 2 → future upgrade remains additive.
+7. Define deterministic fallback for missing content/window/monitor/corruption: normalized product default layout, no JavaFX types persisted.
 
 ### Exit gate
 
-New state round-trips without JavaFX types; old fixture migrates once with backup; corrupt/missing state repeatedly falls back deterministically; content payload store cannot alter order or placement.
+New state round-trips without JavaFX types; old fixture migrates once with backup; corrupt/missing/unknown-future state repeatedly falls back deterministically; content payload store cannot alter order or placement; no shell code needs `AppState` sidecars for window geometry/content.
 
 ## 27.7 Stage 5 — Per-window chrome/profiles, close policy, and focus
 
 ### Current blockers
 
-- Main-window profile selection occurs before frame creation; floating/custom windows do not build declarative profile frames.
-- `WindowOptions.profile` on custom windows is only echoed into `state().profileId()`.
-- Floating chrome comes from legacy `DetachedBarsProvider`/window environment.
-- `WindowClosePolicy` now exists, but the 11-argument constructor and internal floating default select `CLOSE_CONTENT`, not the target default `REDOCK`.
-- `HIDE` works for floating/custom windows; floating `REDOCK` uses home/main fallback; custom `REDOCK` is intentionally invalid. Owner-window propagation and policy persistence are absent.
+- Main-window profile selection occurs before frame creation; floating and custom windows resolve an effective profile/decoration, but they do not build a full declarative per-window frame/region host/theme. Floating windows use legacy detached bars/`DetachedWindowChrome`; custom windows apply the effective profile/decoration to their own stage and do not use those detached surfaces.
+- `WindowOptions.profile` on custom windows is retained and resolved before show; it is no longer only echoed into `state().profileId()`.
+- Floating chrome still comes from legacy `DetachedBarsProvider`/window environment; the profile now narrows its menus/toolbars.
+- `WindowClosePolicy` exists, and the selected policy is persisted in safe session options and custom sidecars. The 11-argument constructor and internal floating default still select `CLOSE_CONTENT`, not the target default `REDOCK`.
+- `HIDE` works for floating/custom windows; floating `REDOCK` uses the retained whole-group anchor first, then per-tab home/MAIN fallback; custom `REDOCK` is intentionally invalid and a persisted custom `REDOCK` is ignored. Owner-window propagation remains absent.
 - Close veto behavior is incomplete: custom `CLOSE_CONTENT` directly disposes `WindowContent`, and floating `REDOCK` bypasses normal close confirmation.
-- `WindowActivation.show` and `TabMover` focus-loss cancellation exist, but there is no `FocusController`.
+- The package-private `FocusController` now separates window activation, logical active group, and publishes `ActiveWindowContext`; it is not yet a public model and does not yet cover every keyboard/overlay transition.
 
 ### Work
 
-1. Resolve profile/decoration for every `WindowKind` using explicit options, content/group hint, product default, policy fallback, and neutral fallback.
-2. Build a per-window `ShellContext`, region host, frame, and theme attachment before showing each window.
+1. Keep resolving profile/decoration for every `WindowKind` using explicit options, content/group hint, product default, policy fallback, and neutral fallback.
+2. Build a per-window `ShellContext`, region host, frame, and theme attachment before showing each window; replace `DetachedBars` construction with the declarative frame path.
 3. Restore persisted profile id before frame creation, not after the window exists.
 4. Align the default floating close policy with target `REDOCK` at the coordinated behavior cutover, while retaining explicit `HIDE`/`CLOSE_CONTENT`.
-5. Apply owner-window close policy to owned floating/custom windows, complete dirty-content veto behavior, and persist the selected policy.
-6. Add `FocusController` with independent OS-window activation, logical active group/content, and keyboard focus; reuse `WindowActivation`/`TabMover` behavior rather than duplicating it.
+5. Apply owner-window close policy to owned floating/custom windows and complete dirty-content veto behavior; keep persisting the selected policy.
+6. Promote the internal focus policy to the target public model if required, retaining independent OS-window activation, logical active group/content, keyboard focus, and `ActiveWindowContext` observables.
 7. Restore focus/action context after float, redock, close, and overlay dismissal; menus use a context snapshot.
 
 ### Exit gate
 
-MAIN/FLOATING/CUSTOM windows can have different persisted chrome; close behavior is explicit and vetoable; focus/context restoration is deterministic across windows.
+MAIN/FLOATING/CUSTOM windows can have different persisted chrome and their own frames; close behavior is explicit and vetoable; focus/context restoration is deterministic across windows.
 
 ## 27.8 Stage 6 — `OverlayHost` and HUD lifecycle
 
@@ -280,13 +281,14 @@ Delete rather than adapt after Stage 7:
 | `ViewLocation` semantics | `DockLocation` |
 | `WindowManager` | retained and extended over generic content/groups |
 | `WindowSystem` | retained as layout/session lifecycle |
-| `WindowState` / `AreaState` | evolved one-window state; `SessionState` added |
+| `WindowState` / `AreaState` | evolved one-window state; `SessionState`/`SessionWindowState` now carry all windows, with schema-2 persistence and a legacy main backup |
 | `EditorDocument` / `EditorService` | retained as content/document capabilities |
 | `ContentManager` | retained as generic lifecycle/router |
 | `ViewProvider` / `ViewManager` | retained in unified target views package |
 | `FileContextMenuContributor` / `ElementContextMenuContributor` | layer refs + `NodeContextMenuBuilder` |
 | static `NbfxTheme` | `ThemeManager` / `ThemeScope` |
-| public `Docking` / `AppState` / `SessionRestorer` | internal `DockRuntime` / `WindowStateStore` / `ContentStateStore` |
+| public `Docking` / `AppState` / `SessionRestorer` | internal `DockRuntime` / `WindowStateStore` / `ContentStateStore`; `ViewStateStore` schema 2 is the interim session owner |
+| internal `FocusController` + `ActiveWindowContext` | target public focus model, if the ADR keeps one beyond the observables |
 | duplicate `view` package | unified `views` package |
 
 ## 27.12 Migration risks and controls
