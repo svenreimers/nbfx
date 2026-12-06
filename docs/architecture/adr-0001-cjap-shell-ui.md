@@ -548,9 +548,8 @@ api.plugins (T1)        → api.layer, api.resources
   through it, show the chosen window and are disabled with fewer than two windows.
 - C3-5r adds the Window-menu window list as a dynamic section: one radio item per live window with
   its `DockWindow.title()`, marking and activating the current window; it follows the open-window
-  list and active-window observables and disposes its listeners with the menu. Titles are captured
-  when the list or active window changes, so a later in-place title change refreshes on the next
-  window/focus change.
+  list, active-window and each stage's title observables and disposes its listeners with the menu,
+  so labels follow in-place title changes as well as window/focus changes.
 - C4-3c adds `DropRouter` in `platform.content` as the first routing/discovery primitive:
   handlers are discovered from `Lookup.getDefault()` and the `NbFx/DropHandlers` layer path;
   `resolve(...)` tries caller-supplied targets in priority order, returning the first handler

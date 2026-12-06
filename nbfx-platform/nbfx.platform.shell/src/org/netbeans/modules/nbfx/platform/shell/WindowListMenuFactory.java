@@ -26,6 +26,7 @@ import javafx.collections.ObservableList;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.ToggleGroup;
+import javafx.stage.Stage;
 import javafx.util.Subscription;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -53,6 +54,7 @@ public final class WindowListMenuFactory implements DynamicMenu.Factory {
         private final Lookup lookup;
         private final ActiveWindowContext context;
         private final ListChangeListener<WindowId> windowsListener = change -> refresh();
+        private final List<Subscription> titleSubscriptions = new ArrayList<>();
         private final Subscription activeSubscription;
 
         private WindowListMenu(Lookup lookup) {
@@ -78,6 +80,8 @@ public final class WindowListMenuFactory implements DynamicMenu.Factory {
                 context.openWindows().removeListener(windowsListener);
             }
             activeSubscription.unsubscribe();
+            titleSubscriptions.forEach(Subscription::unsubscribe);
+            titleSubscriptions.clear();
             items.clear();
         }
 
@@ -91,6 +95,8 @@ public final class WindowListMenuFactory implements DynamicMenu.Factory {
                 manager = Docking.windowManager();
             }
             List<DockWindow> windows = manager == null ? List.of() : manager.windows();
+            titleSubscriptions.forEach(Subscription::unsubscribe);
+            titleSubscriptions.clear();
             WindowId active = context.activeWindow().getValue();
             ToggleGroup group = new ToggleGroup();
             List<MenuItem> built = new ArrayList<>();
@@ -106,6 +112,9 @@ public final class WindowListMenuFactory implements DynamicMenu.Factory {
                 item.setToggleGroup(group);
                 item.setSelected(id.equals(active));
                 item.setOnAction(_ -> window.show());
+                if (window.window() instanceof Stage stage) {
+                    titleSubscriptions.add(stage.titleProperty().subscribe((old, now) -> refresh()));
+                }
                 built.add(item);
             }
             items.setAll(built);
