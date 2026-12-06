@@ -74,6 +74,9 @@ public final class ActionIds {
     /** Activates the previous open window (Window menu). */
     public static final String PREVIOUS_WINDOW = "previousWindow";
 
+    /** Closes every detached/custom window except the active one (Window menu). */
+    public static final String CLOSE_OTHER_WINDOWS = "closeOtherWindows";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 
