@@ -7,18 +7,18 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 71 |
-| nbfx source files | 901 |
+| nbfx source files | 902 |
 | modules exporting packages (`<public-packages>`) | 51 |
 | of those, subtree exports (`<subpackages>`) | 16 |
 | modules with `arch.xml` | 24 |
 | modules with `apichanges.xml` | 19 |
-| distinct `OpenIDE-Module-Specification-Version` values | 7: 1.0, 1.1, 1.11, 1.2, 1.25, 1.5, 2.6 |
+| distinct `OpenIDE-Module-Specification-Version` values | 7: 1.0, 1.1, 1.11, 1.2, 1.26, 1.5, 2.6 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 26 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 34 |
-| `.subscribe(` call sites | 150 |
-| files mentioning `dispose()` | 56 |
+| `.subscribe(` call sites | 151 |
+| files mentioning `dispose()` | 57 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 46 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 61 |

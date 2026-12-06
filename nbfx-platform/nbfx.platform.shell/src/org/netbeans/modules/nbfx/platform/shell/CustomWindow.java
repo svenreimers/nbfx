@@ -157,6 +157,16 @@ final class CustomWindow implements DockWindow {
     }
 
     @Override
+    public String title() {
+        String title = stage.getTitle();
+        if (title != null && !title.isBlank()) {
+            return title;
+        }
+        return options.title() == null || options.title().isBlank()
+                ? id().value() : options.title();
+    }
+
+    @Override
     public WindowState state() {
         String profileId = options.profile() == null ? null : options.profile().id();
         return new WindowState(List.of(), stage.getX(), stage.getY(),

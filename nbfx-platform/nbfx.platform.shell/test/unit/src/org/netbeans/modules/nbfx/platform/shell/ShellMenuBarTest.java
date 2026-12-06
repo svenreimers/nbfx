@@ -288,6 +288,15 @@ public class ShellMenuBarTest {
     }
 
     @Test
+    public void openWindowListRegistrationExists() {
+        FileObject file = FileUtil.getConfigFile("NbFx/Menus/Window/open-windows.dynamic");
+
+        assertNotNull("the open-window list registration was not generated", file);
+        assertEquals(Boolean.TRUE, file.getAttribute("separatorBefore"));
+        assertEquals(8, file.getAttribute("position"));
+    }
+
+    @Test
     public void configureWindowRegistrationKeepsSeparator() {
         FileObject file = FileUtil.getConfigFile("NbFx/Menus/Window/configure-window.dynamic");
         assertNotNull("the Configure Window registration was not generated", file);

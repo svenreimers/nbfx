@@ -168,6 +168,16 @@ final class FloatingWindow implements DockWindow {
     }
 
     @Override
+    public String title() {
+        String title = stage.getTitle();
+        if (title != null && !title.isBlank()) {
+            return title;
+        }
+        return options.title() == null || options.title().isBlank()
+                ? id().value() : options.title();
+    }
+
+    @Override
     public WindowState state() {
         List<String> viewIds = pane.getTabs().stream()
                 .map(NbfxTabPane::viewId)

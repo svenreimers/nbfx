@@ -156,6 +156,7 @@ org.netbeans.api.nbfx.property.PropertyEditor
 org.netbeans.api.nbfx.property.PropertyEditorRegistration
 org.netbeans.api.nbfx.property.SimpleObservablePropertyModel
 org.netbeans.api.nbfx.resources.ResourceRef
+org.netbeans.api.nbfx.shell.ActiveWindowContext
 org.netbeans.api.nbfx.shell.AreaState
 org.netbeans.api.nbfx.shell.ChromeProfilePolicy
 org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider
