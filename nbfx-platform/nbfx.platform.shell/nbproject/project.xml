@@ -67,13 +67,13 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.actions</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>2.1</specification-version></run-dependency>
+                    <run-dependency><specification-version>2.6</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.layout</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.0</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.1</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.resources</code-name-base>
@@ -97,13 +97,13 @@
                     <code-name-base>org.netbeans.modules.nbfx.api.views</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.9</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.11</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.api.shell</code-name-base>
                     <build-prerequisite/>
                     <compile-dependency/>
-                    <run-dependency><specification-version>1.15</specification-version></run-dependency>
+                    <run-dependency><specification-version>1.25</specification-version></run-dependency>
                 </dependency>
                 <dependency>
                     <code-name-base>org.netbeans.modules.nbfx.platform.workspace</code-name-base>

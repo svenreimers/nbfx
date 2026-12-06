@@ -717,8 +717,14 @@ public interface WindowManager {
     DockDecision canDock(DockRequest request);
     DockResult dock(DockRequest request);
 
+    boolean canUndo();
+    void undo();
+    boolean canRedo();
+    void redo();
+
     void attach(ContentId content, DockGroupId group, int index);
     void move(ContentId content, DockGroupId target, int index);
+    void moveGroup(DockGroupId source, DockGroupId target, int index);
     void select(ContentId content);
     void closeGroup(DockGroupId group);
 
@@ -733,6 +739,8 @@ public interface WindowManager {
 
 Public operations use content/group handles. The runtime enumerates the main window first, then
 live floating windows, then live custom product windows. `Tab` and `WindowPaneHost` are not target API types.
+`moveGroup` is ignored when any tab lacks a stable content identity or the source group's lifecycle
+cannot be restored on undo.
 
 ## 8. Windows and chrome profiles
 
@@ -781,6 +789,22 @@ public record WindowContentState(
 ```
 
 `WindowContentState.payload` is opaque to the shell and owned by the content implementation.
+
+C3-3i adds a separate live custom-window descriptor for visibility and remembered bounds. A product
+may recreate its `WindowContent` and call `WindowManager.createCustomWindow` with the same `WindowId`;
+the shell applies persisted visibility before the first show and restores geometry only when both the
+saved and current `WindowOptions.rememberBounds()` values are true. Closed custom windows are pruned at
+capture and removed immediately on explicit close. Legacy bounds alone never resurrect a window.
+
+C3-3j adds `CustomWindowProvider` and `CustomWindowRestoration` for automatic content recreation. The
+product registers one provider per stable `WindowId`; the shell passes the opaque saved
+`WindowContentState.payload` and receives fresh unattached content plus current default options. Persisted
+profile id, title, decoration, close policy and resizability override those defaults when valid; icon,
+owner and modality remain product-owned. Exactly one provider must support an id. Missing or ambiguous
+providers skip that window, and a product-created live window wins over automatic restore. Visible custom
+windows are shown without explicit front/focus requests, while hidden windows are never shown. Missing,
+ambiguous or failed restores keep their descriptors for a later launch; only explicit close or a
+successful live replacement prunes them.
 
 ### 8.3 `WindowContent`
 
@@ -890,8 +914,90 @@ subclass chrome path is unchanged. Menu/toolbar builders use `ActionLayerReader.
 merge the selected profile into `ActionContextMetadata`. Null/blank profile queries mean all profiles,
 while missing MIME/language/context values still exclude references restricted on those dimensions.
 
-C2-6c adds optional `WindowState.profileId` round-trip. Restored-profile frame selection before window
-creation belongs to C3-3; state round-trip must not be presented as complete multi-window restore.
+C2-6c adds optional `WindowState.profileId` round-trip. C3-3a consumes a valid persisted MAIN-window
+profile before frame/provider creation, between a valid startup hint and product policy. Explicit
+profiles and valid hints remain authoritative; unknown ids fall through and malformed persisted tokens
+are ignored. State round-trip and MAIN-profile startup selection do not imply complete multi-window
+restore.
+
+C3-3b adopts recreated detached session panes into `DefaultWindowManager`. Restored floating windows
+preserve tabs, selection, bounds and pane kind, and appear in `WindowManager.windows()`. Restoration
+itself creates no undo edit and does not re-run dock policy; later hide/show/close/redock operations use
+the normal manager lifecycle, and redock remains undoable. Options-less legacy restore defaults to
+`CLOSE_CONTENT`, resizable, and normal profile resolution. C3-3c resolves the effective
+FLOATING/CUSTOM profile and decoration before the first show and retains the profile id in
+`WindowState`; restored detached windows use the same pre-show path.
+C3-3d also delivers the effective profile to detached menu/toolbar creation before the stage is shown.
+IDE detached chrome intersects it with the legacy reduced predicates and uses the selected profile id
+for declarative static-action filtering. C3-3e persists detached profile id, decoration, close policy
+and resizability; a valid persisted declarative profile wins over content hints, while malformed or
+unknown values fall back per field: invalid close policy becomes `CLOSE_CONTENT`, invalid resizability
+becomes `true`, and an unknown profile uses normal hint/policy resolution. Title stays content-derived;
+icon, owner and modality are not persisted and use runtime defaults. Undecorated floating stages get
+minimal drag, close and conditional resize chrome. Content activation re-shows hidden floating stages
+for in-session `HIDE` recovery.
+
+C3-3f appends visibility to the marked detached options field. Capture stores `Stage.isShowing()`;
+missing or malformed visibility reads as visible, so legacy layouts and C3-3e options keep their
+previous behavior. Manager-less detached panes receive neutral option metadata with their actual
+visibility. Manager-backed restore configures and adopts hidden stages without calling `show()` and
+suppresses their selection activation during construction. These windows remain enumerated by
+`WindowManager` and recover through content/Open Views activation or `DockWindow.show()`. Manager-less
+restore creates a raw hidden stage without a `DockWindow`; content/tab/Open Views activation remains
+its recovery path. If the persisted focus index names a hidden stage, focus falls back to MAIN, and
+`restoreSession` reports MAIN's actual selected document only after focus resolves. Detached region
+mounting, custom-window chrome/visibility, public `WindowOptions`/`WindowState` visibility and the
+versioned all-window session schema remain follow-up work.
+
+C3-3g optionally appends a whole-group redock anchor to the marked detached options field. Its near/far
+leaf indices refer to the persisted, pruned dock tree, not live pane identities. Capture uses the
+manager's retained `DockArea.Anchor`; single-content floats and manager-less panes have none. Startup
+editor pruning remaps surviving indices and forgets anchors whose target leaves disappear. Restore
+resolves an anchor only after the exact recorded tree has been rebuilt; invalid or replaced trees use
+no anchor. The live handle also retains the tree shape and identity-ordered leaves, so later structural
+moves invalidate the anchor. `WindowClosePolicy.REDOCK` reattaches the same pane/group at its original
+side and share, without showing a hidden stage, confirming dirty content, or publishing content-close
+lifecycles. If no anchor is usable, content returns to its normal home or MAIN. Explicit
+`WindowManager.redock` continues to honor its requested target and policy. Anchors into minimized panes,
+persisted undo history and automatic custom-window restoration remain follow-up work.
+
+C3-3h appends `GROUP_ID\rnamespace:name` after detached window options. Capture writes the physical
+`DockGroupId`; legacy or malformed identities allocate a fresh id. Startup and full restore reserve all
+saved detached ids before dock shaping, generated ids skip reserved/allocated values, and the first
+usable occurrence wins. Duplicate saved ids and collisions with live permanent panes receive fresh ids
+without losing tabs, options, anchors or visibility. Ids remain reserved for the process lifetime, even
+while undo retains an unregistered pane. Manager-backed and manager-less restore use the same resolved
+id, and floating `DockWindow.id()` derives `namespace:window.name` from it. Docked/minimized identities,
+permanent-role float identity, global custom/window-id arbitration and the versioned all-window schema
+remain follow-up work.
+
+C3-3i stores custom-window visibility and remembered bounds in live-window descriptors keyed by the
+stable `WindowId`, separate from legacy bounds. Capture includes only live handles; explicit close
+removes the descriptor, and the next capture prunes any stale entry. A product-recreated window adopts
+saved visibility without being shown when hidden, and saved geometry only when both saved and current
+options remember bounds. Missing or structurally invalid descriptors fall back to normal visible
+creation and legacy bounds; a valid descriptor with malformed visibility defaults to shown while
+retaining its other fields.
+
+C3-3j extends the descriptor with opaque content payload and safe option fields. Old six-field descriptors
+remain valid and leave those options at product defaults. Capture reads `WindowContent.saveState()` and
+the effective window options; payload encoding preserves empty and arbitrary strings and uses fixed-length
+hashed keys with persisted monotonic generations below preference limits. Bounds use the same hashed
+identity with legacy-read fallback. A failed save preserves the last good payload, strict descriptor read
+failure prevents capture from pruning stored windows, and oversized payloads keep current metadata.
+Invalid custom `REDOCK` metadata falls back to the provider's close policy, and blank titles round-trip
+exactly. Restore asks the single supporting `CustomWindowProvider` for fresh content/current options,
+merges persisted values, and creates the stage without activation. Missing, ambiguous or failed restores
+preserve their descriptors; already-live product ids win.
+
+C3-3k persists `WindowContentState.layout` as a generation-matched sidecar using the standalone
+`LayoutXml` node codec. The codec is registry-independent: it preserves namespaced ids, validates split
+geometry, bounds input/output bytes, depth and node count, and rejects a slot root, but it does not
+resolve groups or areas. Malformed or oversized layout is ignored while the rest of the descriptor
+remains restorable; a failed encode keeps the last good layout, and an unusable remembered layout is
+dropped instead of written unreachable. Payload and layout are best-effort and may be independently
+stale or absent when handed to the provider. The shell passes the layout through unchanged and does
+not interpret it. The versioned all-window schema remains follow-up work.
 
 ## 9. Shell frame and declarative chrome
 
@@ -1622,7 +1728,8 @@ Registration:
 
 - Floating detaches a group/content without changing content ownership.
 - Empty source groups are removed or retained by explicit area/product policy.
-- `WindowClosePolicy.REDOCK` returns content to its default main area.
+- `WindowClosePolicy.REDOCK` returns a whole group to its original split/share when available,
+  otherwise returning content to its normal home or default main area.
 - `WindowClosePolicy.CLOSE_CONTENT` requests normal content close and honors dirty vetoes.
 - `WindowClosePolicy.HIDE` hides the window without closing/redocking content.
 - Main-window close applies the chosen policy to owned floating/custom windows and may be vetoed.
@@ -1636,6 +1743,21 @@ Registration:
 2. logical selection (active group/content);
 3. keyboard focus.
 
+The current slice implements window and group tracking: real stage focus selects the active window,
+stage hide/close falls back to MAIN and clears the group, and the component pane updated by selection,
+click or window activation selects the active group. Products observe the result through the
+`ActiveWindowContext` service (`activeWindow()`/`activeGroup()`); the active content stays on
+`ActiveComponentContext`. The global action context additionally carries the current `WindowId` and
+`DockGroupId`, so window-scoped commands can match without reaching into the shell. Precise focus-within-window ordering for split
+groups remains future work. Group tracking is seeded at startup and its listener is removed when the
+shell stops. Closing the slid-in tab of a minimized group returns focus to the pane that held it
+before the slide, or to MAIN. When a focused docked pane disappears, the shell republishes the active
+component and moves focus to the remaining component/last-focused pane, or MAIN; hidden detached
+teardown is excluded. Keyboard focus remains the JavaFX focus owner, and `ActiveComponentContext`
+publishes the selected editor/view for the global action context. A focused custom window publishes
+its content lookup as `ActiveComponent.LookupComponent`, so global actions also follow arbitrary
+product content; an empty custom lookup keeps the last selection-bearing context.
+
 Context precedence is:
 
 1. interactive transient UI (palette, menu, overlay);
@@ -1645,6 +1767,39 @@ Context precedence is:
 5. application-global context.
 
 Menus use a context snapshot. Float/redock/close/overlay dismissal restores focus deterministically.
+Moving the selected content to another group keeps it selected there, and its content instance and
+lookup are unchanged. Undo restores the source selection and redo the target selection; unlike the
+move itself, undo/redo may reveal that content's window.
+
+#### Minimize, maximize and slide
+
+The existing context-menu/pointer operations also have Window-menu commands and shortcuts:
+`ActionIds.MAXIMIZE_PANE` (Shortcut+Shift+M) toggles the focused pane in the main area between
+maximized and restored and is disabled for detached panes; `ActionIds.MINIMIZE_PANE`
+(Shortcut+Shift+Minus) minimizes the focused view group to its sliding side and is disabled for
+MAIN, editor, detached and other non-view panes.
+
+Both operations, the pane header button and the context menu consult the pane's
+`ViewAreaCapability` set. A declared pane (`NbFx/WindowPanes` `capabilities` attribute) supplies the
+set for its role; an empty declaration keeps neutral defaults: MAIN/editor panes maximize, detach and
+close, docked view panes minimize/maximize/detach/close, detached panes only move/close, and slide
+panes only close. A denied `MINIMIZABLE`/`MAXIMIZABLE` hides or disables the corresponding operation.
+A denied `DETACHABLE` disables float/detach in the tab and Configure Window menus and blocks
+drag-out detach; the MAIN pane still cannot float as a whole group, only its tabs. A denied
+`CLOSABLE` disables closing a whole group in the tab menus; closing an individual tab and the global
+document commands remain content actions.
+
+`ActionIds.NEXT_WINDOW`/`PREVIOUS_WINDOW` cycle through the open windows, MAIN first, wrapping around
+and showing the chosen window (Shortcut+Alt+Period/Comma); they are disabled with fewer than two
+windows. `ActionIds.CLOSE_WINDOW` closes the active detached or custom window through its configured close
+policy and is disabled for MAIN (Shortcut+Shift+F4). `ActionIds.HIDE_WINDOW` hides it without closing
+its content (Shortcut+Shift+H).
+
+`ActionIds.RESTORE_MINIMIZED` (Shortcut+Shift+U) restores every user-minimized group from the sliding
+sides, last-minimized first, without moving keyboard focus. It is disabled while nothing is
+user-minimized (panes set aside by maximizing do not count) and restores a maximized pane first.
+Group side/size/anchor state is already persisted with the pane layout, so restore-all places groups
+correctly after a restart.
 
 #### Empty and recovery states
 
@@ -1675,18 +1830,48 @@ minimized-area restore and missing-content recovery return focus to a valid owne
 
 `ContentStateStore` does not own content order or window placement.
 
+The current `WindowStateStore` implementation is `ViewStateStore`. Its schema 2 persists a
+`SessionState` under one `session/windows/<hashed id>` entry per window. The shell reports every live
+`DockWindow` (MAIN, FLOATING and CUSTOM) through `WindowSink.snapshotSession()`. The active window is
+tracked by `FocusController` from real stage focus, with MAIN as the fallback. Reserved, duplicate or non-canonical
+ids are filtered and a missing MAIN entry is synthesized, so a bad product id cannot abort a save.
+The session is layout/geometry/options-level: content payloads and custom content remain in the shell
+sidecars. On restore, a custom window's session entry overrides its safe options, visibility and
+geometry while the sidecar supplies the content payload and layout; a missing entry falls back to the
+sidecar descriptor. An entry written before the options existed keeps the sidecar visibility, and
+`REDOCK` is not applied to custom windows. Detached floating panes likewise take geometry and the safe
+profile/decoration/close-policy/resizability/visibility options from their session entry while the
+sidecar keeps the tabs, redock anchor and content. The window system writes the reported session and
+preserves loaded non-MAIN entries it does not receive.
+
+After restoring the layout the shell captures a post-restore session baseline. A window restored and
+then closed before the first regular save is therefore treated as closed instead of being preserved as
+not-yet-reported.
+
 ### 19.2 WindowState and SessionState
 
 `WindowState` is one window and contains:
 
 - areas/groups/tree/dividers;
 - content ids/order/active content;
-- geometry/profile/decoration;
+- geometry and profile;
 - references to content-state payloads.
 
-`SessionState` contains all `WindowState`s plus the active window id.
+`SessionState` contains all `WindowState`s plus the active window id. A non-empty session must contain
+exactly one MAIN entry with the canonical `nbfx:window.main` id. Each `SessionWindowState` also carries
+the safe per-window options that belong to the window rather than its content: visibility, title,
+decoration, close policy, resizability and remembered bounds. The title is the persisted creation
+option, not a live tab-derived title. Icons, owners and modality remain product-owned and are not
+persisted.
 
-`DockWindow.state()` returns `WindowState`; `WindowSystem.snapshot()` returns `SessionState`.
+`DockWindow.state()` returns `WindowState`. `WindowSink.snapshotSession()` reports the live
+all-window session for persistence; its default wraps `snapshot()` as the canonical MAIN entry, and a
+shell owning detached/custom windows overrides it. The window system persists that session and keeps
+previously loaded non-MAIN entries the shell does not report yet, so a save does not collapse them to
+MAIN-only. Once a window has been reported, a later absence is treated as closed and is not
+resurrected. An empty first report is a no-op rather than a wipe, and a loaded non-MAIN active id is
+retained while the sink reports only the default MAIN shape. A session-level
+`WindowSystem.snapshot()` that returns `SessionState` remains the final read-side wiring step.
 
 No JavaFX types are persisted.
 
@@ -1698,6 +1883,21 @@ No JavaFX types are persisted.
 - missing content/window/monitor/corruption produces diagnostics and deterministic fallback to the
   normalized product default layout;
 - public compatibility APIs are not retained.
+
+A legacy single-window snapshot is wrapped as the canonical MAIN entry and rewritten as schema 2 on
+first read while its original keys stay as the backup. The session is written only after all window
+entries, the backup and a completion marker, and the schema is flipped last; an interrupted write is
+therefore read as incomplete and falls back to the backup instead of masking it.
+
+A corrupt or incomplete session falls back to that backup, then to the defaults. An unknown future
+schema is read through the backup only and is never rewritten: reads preserve it and saves refuse to
+overwrite it, so newer data survives a downgrade.
+Window entries are read in stable identity order; duplicate or unreadable entries are skipped, a
+missing active id falls back to MAIN and then the first window, and a non-empty session without a
+single unique MAIN invalidates the session rather than resurrecting a partial one.
+
+`SessionState`/`SessionWindowState` live in `api.shell` and contain only ids, kinds, strings, numbers,
+booleans and enums; no JavaFX type is persisted.
 
 ## 20. Extensions and ownership
 

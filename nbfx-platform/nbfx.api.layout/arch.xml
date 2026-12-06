@@ -34,8 +34,8 @@
     <p>The <b>NetBeansFX Layout API</b> provides stable identities and immutable values for product-owned
       logical areas (<code>ViewArea</code>), physical dock groups (<code>DockGroupSpec</code>) and
       content-free layout trees (<code>LayoutSpec</code>/<code>LayoutNode</code>) built with
-      <code>LayoutBuilder</code>, read from secure standard XML with <code>LayoutXml</code>, or declared
-      with <code>LayoutRegistration</code>, <code>ViewAreaRegistration</code> or
+      <code>LayoutBuilder</code>, read from secure standard XML or standalone node snapshots with
+      <code>LayoutXml</code>, or declared with <code>LayoutRegistration</code>, <code>ViewAreaRegistration</code> or
       <code>DockGroupRegistration</code> and discovered through <code>LayoutRegistry</code>, including
       caller-resolved includes, presentations, capacities,
       capabilities, policy references, styling and lifecycle.</p>

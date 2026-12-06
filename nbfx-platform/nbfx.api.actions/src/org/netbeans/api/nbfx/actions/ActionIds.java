@@ -53,6 +53,27 @@ public final class ActionIds {
     /** Restores the default window layout. */
     public static final String RESET_WINDOWS = "resetWindows";
 
+    /** Maximizes the focused pane, or restores it when already maximized (Window menu). */
+    public static final String MAXIMIZE_PANE = "maximizePane";
+
+    /** Minimizes the focused group to a sliding side (Window menu). */
+    public static final String MINIMIZE_PANE = "minimizePane";
+
+    /** Restores every minimized group from the sliding sides (Window menu). */
+    public static final String RESTORE_MINIMIZED = "restoreMinimized";
+
+    /** Closes the active detached or custom window according to its close policy (Window menu). */
+    public static final String CLOSE_WINDOW = "closeWindow";
+
+    /** Hides the active detached or custom window without closing its content (Window menu). */
+    public static final String HIDE_WINDOW = "hideWindow";
+
+    /** Activates the next open window, cycling through MAIN, detached and custom windows. */
+    public static final String NEXT_WINDOW = "nextWindow";
+
+    /** Activates the previous open window (Window menu). */
+    public static final String PREVIOUS_WINDOW = "previousWindow";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 

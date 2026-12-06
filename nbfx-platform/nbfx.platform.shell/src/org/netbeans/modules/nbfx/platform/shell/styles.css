@@ -114,6 +114,26 @@
     -fx-border-insets: 0;
 }
 
+/* Minimal chrome for undecorated detached windows. */
+.nbfx-detached-titlebar {
+    -fx-background-color: -nbfx-chrome;
+    -fx-padding: 4 6 4 10;
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+.nbfx-detached-title {
+    -fx-text-fill: -nbfx-text-strong;
+    -fx-font-size: 12px;
+}
+.nbfx-detached-resize-vertical {
+    -fx-background-color: transparent;
+    -fx-cursor: e-resize;
+}
+.nbfx-detached-resize-horizontal {
+    -fx-background-color: transparent;
+    -fx-cursor: s-resize;
+}
+
 /* Sliding sides (minimized window groups) */
 
 .nbfx-icon-button {

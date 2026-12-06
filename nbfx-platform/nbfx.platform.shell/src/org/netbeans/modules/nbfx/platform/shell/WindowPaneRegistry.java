@@ -20,12 +20,16 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.layer.LayerPaths;
+import org.netbeans.api.nbfx.layout.ViewAreaCapability;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.spi.nbfx.shell.WindowPane;
@@ -181,7 +185,26 @@ public final class WindowPaneRegistry {
         boolean keepWhenEmpty = booleanAttribute(file, "keepWhenEmpty", false);
         int position = file.getAttribute("position") instanceof Integer value
                 ? value : Integer.MAX_VALUE;
-        return new WindowPane(id, displayName, kind, area, keepWhenEmpty, position);
+        return new WindowPane(id, displayName, kind, area, keepWhenEmpty, position,
+                readCapabilities(file.getAttribute("capabilities")));
+    }
+
+    private static Set<ViewAreaCapability> readCapabilities(Object value) {
+        if (!(value instanceof String text) || text.isBlank()) {
+            return Set.of();
+        }
+        Set<ViewAreaCapability> capabilities = EnumSet.noneOf(ViewAreaCapability.class);
+        for (String item : text.split("[,\\s]+")) {
+            if (item.isBlank()) {
+                continue;
+            }
+            try {
+                capabilities.add(ViewAreaCapability.valueOf(item.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ex) {
+                LOG.warning("Ignoring unknown pane capability: " + item);
+            }
+        }
+        return Set.copyOf(capabilities);
     }
 
     private static PaneKind parseKind(Object value) {

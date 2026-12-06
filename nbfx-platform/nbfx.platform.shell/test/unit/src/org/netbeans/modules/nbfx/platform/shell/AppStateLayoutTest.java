@@ -18,22 +18,31 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import org.netbeans.api.nbfx.layout.DockGroupId;
 import org.netbeans.api.nbfx.shell.PaneRole;
+import org.netbeans.api.nbfx.shell.WindowClosePolicy;
+import org.netbeans.api.nbfx.shell.WindowDecoration;
 import org.netbeans.modules.nbfx.platform.shell.AppState.Layout;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout;
+import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.FloatingOptions.RedockAnchor;
 import org.netbeans.modules.nbfx.platform.shell.AppState.PaneLayout.Minimized;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabEntry;
 import org.netbeans.modules.nbfx.platform.shell.AppState.TabKind;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.workspace.DockTrees;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import java.util.List;
+import java.util.function.BiFunction;
+import javafx.geometry.Rectangle2D;
 import javafx.geometry.Side;
+import javafx.stage.Screen;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -108,6 +117,217 @@ public class AppStateLayoutTest {
     }
 
     @Test
+    public void editorKindOfADetachedPaneRoundTrips() {
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0).withKind(PaneKind.EDITOR);
+
+        PaneLayout read = AppState.parsePane(AppState.serialize(pane));
+
+        assertNotNull(read);
+        assertEquals(PaneKind.EDITOR, read.kind());
+        assertTrue(AppState.serialize(pane).startsWith("DETACHED#EDITOR\t"));
+    }
+
+    @Test
+    public void detachedFloatingOptionsRoundTripWithStableFormat() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "presentation", WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, false);
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR, options);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rfalse\rtrue\t"
+                + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+        assertTrue(AppState.parsePane(serialized).floatingOptions().visible());
+    }
+
+    @Test
+    public void hiddenDetachedFloatingOptionsRoundTrip() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "presentation", WindowDecoration.UNDECORATED, WindowClosePolicy.HIDE, true, false);
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR, options);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rUNDECORATED\rHIDE\rtrue\rfalse\t"
+                + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+        assertFalse(AppState.parsePane(serialized).floatingOptions().visible());
+    }
+
+    @Test
+    public void detachedRedockAnchorRoundTripsInMarkedOptions() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "presentation", WindowDecoration.NATIVE, WindowClosePolicy.REDOCK, true, true,
+                new RedockAnchor(1, 3, Side.BOTTOM, 0.42));
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR, options);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\rtrue\rtrue\r1\r3\rBOTTOM\r0.42\t"
+                + "EDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+    }
+
+    @Test
+    public void malformedRedockAnchorKeepsOptionsAndTabs() {
+        for (String tail : List.of("", "\r1", "\r1\r2\rBOTTOM", "\rx\r2\rBOTTOM\r0.4",
+                "\r-1\r2\rBOTTOM\r0.4", "\r1\r-2\rBOTTOM\r0.4", "\r1\r2\rUNKNOWN\r0.4",
+                "\r1\r2\rBOTTOM\rbad", "\r1\r2\rBOTTOM\rNaN", "\r1\r2\rBOTTOM\rInfinity",
+                "\r1\r2\rBOTTOM\r0", "\r1\r2\rBOTTOM\r1", "\r1\r2\rBOTTOM\r0.4\textra")) {
+            PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                    + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\ttrue\ttrue" + tail
+                    + "\tVIEW\rprojects\r0\r0\r0");
+            assertNotNull(read);
+            assertEquals(List.of(PROJECTS), read.tabs());
+            assertEquals(WindowClosePolicy.REDOCK, read.floatingOptions().closePolicy());
+            assertNull("malformed anchor tail: " + tail, read.floatingOptions().redockAnchor());
+        }
+    }
+
+    @Test
+    public void detachedGroupIdRoundTripsAfterWindowOptions() {
+        DockGroupId groupId = DockGroupId.of("product:tool.7");
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(EDITOR), 0, null, PaneKind.EDITOR,
+                new PaneLayout.FloatingOptions("presentation", WindowDecoration.NATIVE,
+                        WindowClosePolicy.REDOCK, true, false), groupId);
+
+        String serialized = AppState.serialize(pane);
+
+        assertEquals("DETACHED#EDITOR\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rREDOCK\rtrue\rfalse\t"
+                + "GROUP_ID\rproduct:tool.7\tEDITOR\r/tmp/A.java\r3\r4\r5", serialized);
+        assertEquals(pane, AppState.parsePane(serialized));
+    }
+
+    @Test
+    public void detachedGroupIdSerializesWithoutFloatingOptions() {
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(PROJECTS), 0, null, PaneKind.VIEW, null, DockGroupId.of("nbfx:detached.9"));
+
+        assertEquals("DETACHED\t100.0\t200.0\t640.0\t480.0\t0\t"
+                + "GROUP_ID\rnbfx:detached.9\tVIEW\rprojects\r0\r0\r0", AppState.serialize(pane));
+        assertEquals(pane, AppState.parsePane(AppState.serialize(pane)));
+    }
+
+    @Test
+    public void malformedDetachedGroupIdKeepsPaneAndTabs() {
+        for (String field : List.of("GROUP_ID", "GROUP_ID\r", "GROUP_ID\rtool",
+                "GROUP_ID\rbad id", "GROUP_ID\rproduct:tool:extra", "GROUP_ID\rproduct:tool\rextra")) {
+            PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                    + field + "\tVIEW\rprojects\r0\r0\r0");
+            assertNotNull(read);
+            assertEquals(List.of(PROJECTS), read.tabs());
+            assertNull("malformed group id: " + field, read.groupId());
+        }
+    }
+
+    @Test
+    public void legacyDetachedLayoutHasNoFloatingOptions() {
+        PaneLayout read = AppState.parsePane(
+                "DETACHED\t100\t200\t640\t480\t0\tVIEW\rprojects\r0\r0\r0");
+
+        assertNotNull(read);
+        assertNull(read.floatingOptions());
+        assertNull(read.groupId());
+    }
+
+    @Test
+    public void floatingOptionsSurvivePaneCopyHelpers() {
+        PaneLayout.FloatingOptions options = new PaneLayout.FloatingOptions(
+                "missing-profile", null, WindowClosePolicy.REDOCK, true, false,
+                new RedockAnchor(0, 1, Side.RIGHT, 0.35));
+        DockGroupId groupId = DockGroupId.of("product:persisted");
+        PaneLayout pane = new PaneLayout(PaneRole.DETACHED, 100, 200, 640, 480,
+                List.of(PROJECTS, EDITOR), 0, null, PaneKind.VIEW, options, groupId);
+
+        assertFalse(options.visible());
+        assertEquals(groupId, pane.groupId());
+        assertNotNull(options.redockAnchor());
+        assertSame(options, pane.withKind(PaneKind.VIEW).floatingOptions());
+        assertSame(options, pane.withMinimized(null).floatingOptions());
+        assertSame(options, pane.withoutEditors().floatingOptions());
+        assertEquals(groupId, pane.withKind(PaneKind.VIEW).groupId());
+        assertEquals(groupId, pane.withMinimized(null).groupId());
+        assertEquals(groupId, pane.withoutEditors().groupId());
+        assertNull(PaneLayout.docked(PaneRole.MAIN, List.of(PROJECTS), 0)
+                .withGroupId(groupId).groupId());
+        assertFalse(AppState.serialize(PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0))
+                .contains("WINDOW_OPTIONS"));
+    }
+
+    @Test
+    public void malformedFloatingOptionsFallBackWithoutLosingTabs() {
+        PaneLayout read = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\rbad token\rUNKNOWN\rUNKNOWN\tyes\thidden\tVIEW\rprojects\r0\r0\r0");
+
+        assertNotNull(read);
+        assertEquals(List.of(PROJECTS), read.tabs());
+        assertNotNull(read.floatingOptions());
+        assertNull(read.floatingOptions().profileId());
+        assertNull(read.floatingOptions().decoration());
+        assertEquals(WindowClosePolicy.CLOSE_CONTENT, read.floatingOptions().closePolicy());
+        assertTrue(read.floatingOptions().resizable());
+        assertTrue("malformed visibility falls back to shown", read.floatingOptions().visible());
+        assertNull(read.floatingOptions().redockAnchor());
+
+        PaneLayout truncated = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\tVIEW\rprojects\r0\r0\r0");
+        assertNotNull(truncated);
+        assertEquals(List.of(PROJECTS), truncated.tabs());
+        assertTrue(truncated.floatingOptions().resizable());
+        assertTrue("missing visibility falls back to shown", truncated.floatingOptions().visible());
+        assertNull(truncated.floatingOptions().redockAnchor());
+
+        PaneLayout beforeVisibility = AppState.parsePane("DETACHED\t100\t200\t640\t480\t0\t"
+                + "WINDOW_OPTIONS\rpresentation\rNATIVE\rHIDE\ttrue\tVIEW\rprojects\r0\r0\r0");
+        assertNotNull(beforeVisibility);
+        assertTrue(beforeVisibility.floatingOptions().visible());
+        assertNull(beforeVisibility.floatingOptions().redockAnchor());
+    }
+
+    @Test
+    public void legacyDetachedEditorLayoutInfersEditorKind() {
+        PaneLayout read = AppState.parsePane(
+                "DETACHED\t100\t200\t640\t480\t0\tEDITOR\r/tmp/A.java\r3\r4\r5");
+
+        assertNotNull(read);
+        assertEquals(PaneKind.EDITOR, read.kind());
+        assertEquals(PaneKind.VIEW, AppState.parsePane(
+                "DETACHED\t100\t200\t640\t480\t0\tVIEW\rprojects\r0\r0\r0").kind());
+        assertEquals(PaneKind.VIEW, AppState.parsePane(
+                "DETACHED\t100\t200\t640\t480\t0\tVIEW\rprojects\r0\r0\r0\tEDITOR\r/tmp/A.java\r3\r4\r5").kind());
+    }
+
+    @Test
+    public void invalidDetachedBoundsFallBackToFiniteDefaults() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            double[] bounds = AppState.clampBounds(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
+                    Double.POSITIVE_INFINITY, Double.NaN);
+
+            assertTrue(Double.isFinite(bounds[0]));
+            assertTrue(Double.isFinite(bounds[1]));
+            assertTrue(bounds[2] > 0 && Double.isFinite(bounds[2]));
+            assertTrue(bounds[3] > 0 && Double.isFinite(bounds[3]));
+            assertTrue(AppState.isVisibleOnAnyScreen(bounds[0], bounds[1], bounds[2], bounds[3]));
+
+            double[] extreme = AppState.clampBounds(0, 0, Double.MAX_VALUE, Double.MAX_VALUE);
+            Rectangle2D union = screenUnion();
+            assertTrue(extreme[2] <= union.getWidth());
+            assertTrue(extreme[3] <= union.getHeight());
+            return null;
+        });
+    }
+
+    @Test
     public void anchorNextToARowOfPanesRoundTrips() {
         PaneLayout pane = PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0)
                 .withMinimized(new Minimized(Side.BOTTOM, 180, 2, Side.BOTTOM, 0.35, Minimized.NO_ANCHOR, 1));
@@ -177,5 +397,51 @@ public class AppStateLayoutTest {
         assertEquals("anchored next to the first minimized pane, which moved up one pane", 2,
                 minimized.get(2).minimized().anchorPane());
         assertEquals(2, pruned.dockedPanes().size());
+    }
+
+    @Test
+    public void prunedLayoutRemapsDetachedRedockAnchors() {
+        BiFunction<Integer, Integer, PaneLayout> detached = (leaf, far) -> new PaneLayout(PaneRole.DETACHED,
+                100, 200, 640, 480, List.of(PROJECTS), 0, null, PaneKind.VIEW,
+                new PaneLayout.FloatingOptions(null, null, WindowClosePolicy.REDOCK, true, true,
+                        new RedockAnchor(leaf, far, Side.BOTTOM, 0.4)));
+        Layout layout = new Layout(List.of(
+                PaneLayout.docked(PaneRole.DOCKED, List.of(EDITOR), 0),
+                PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0),
+                PaneLayout.docked(PaneRole.DOCKED, List.of(PROJECTS), 0),
+                PaneLayout.docked(PaneRole.MAIN, List.of(PROJECTS), 0),
+                detached.apply(2, 3),
+                detached.apply(0, 2),
+                detached.apply(0, 0)),
+                -1, DockTrees.parse("H[0.25,0.50,0.75](L,L,L,P:MAIN)"));
+
+        Layout pruned = layout.withoutEditors();
+        List<PaneLayout> floating = pruned.panes().stream()
+                .filter(pane -> pane.role() == PaneRole.DETACHED).toList();
+
+        assertEquals(3, pruned.dock().leafCount());
+        assertEquals(new RedockAnchor(1, 2, Side.BOTTOM, 0.4),
+                floating.get(0).floatingOptions().redockAnchor());
+        assertNull("a partial neighbour span is forgotten rather than redocked into the wrong split",
+                floating.get(1).floatingOptions().redockAnchor());
+        assertNull("an anchor whose leaves all disappeared is forgotten",
+                floating.get(2).floatingOptions().redockAnchor());
+    }
+
+    private static Rectangle2D screenUnion() {
+        Rectangle2D union = null;
+        for (Screen screen : Screen.getScreens()) {
+            Rectangle2D bounds = screen.getVisualBounds();
+            if (union == null) {
+                union = bounds;
+            } else {
+                double minX = Math.min(union.getMinX(), bounds.getMinX());
+                double minY = Math.min(union.getMinY(), bounds.getMinY());
+                double maxX = Math.max(union.getMaxX(), bounds.getMaxX());
+                double maxY = Math.max(union.getMaxY(), bounds.getMaxY());
+                union = new Rectangle2D(minX, minY, maxX - minX, maxY - minY);
+            }
+        }
+        return union == null ? Screen.getPrimary().getVisualBounds() : union;
     }
 }

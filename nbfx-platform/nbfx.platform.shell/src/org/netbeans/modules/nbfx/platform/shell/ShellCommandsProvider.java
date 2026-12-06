@@ -22,16 +22,25 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import javafx.beans.binding.Bindings;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.ObservableList;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
 import javafx.scene.input.KeyCombination;
 import org.netbeans.api.nbfx.actions.ActionIds;
 import org.netbeans.api.nbfx.actions.Command;
 import org.netbeans.api.nbfx.actions.CommandsProvider;
 import org.netbeans.api.nbfx.actions.RunnableCommand;
 import org.netbeans.api.nbfx.editor.ContentManager;
+import org.netbeans.api.nbfx.shell.ActiveWindowContext;
+import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.shell.SessionWindowState;
+import org.netbeans.api.nbfx.shell.WindowId;
+import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
@@ -51,6 +60,28 @@ public final class ShellCommandsProvider implements CommandsProvider {
         ObservableList<EditorDocument> documents = EditorContexts.openDocuments();
         ObservableValue<Boolean> empty = Bindings.isEmpty(documents);
         ObservableValue<Boolean> fewerThanTwo = Bindings.size(documents).lessThan(2);
+        ObservableValue<TabPane> focused = FocusState.FOCUSED_PANE;
+        ObservableValue<Boolean> noMaximizable = Bindings.createBooleanBinding(() -> {
+            TabPane pane = focused.getValue();
+            return pane == null || !PaneCapabilities.supports(pane,
+                    org.netbeans.api.nbfx.layout.ViewAreaCapability.MAXIMIZABLE);
+        }, focused);
+        ObservableValue<Boolean> noMinimizable = Bindings.createBooleanBinding(() -> {
+            TabPane pane = focused.getValue();
+            return pane == null || !PaneCapabilities.supports(pane,
+                    org.netbeans.api.nbfx.layout.ViewAreaCapability.MINIMIZABLE);
+        }, focused);
+        ActiveWindowContext windows = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        ObservableValue<Boolean> noDetachedWindow = windows == null
+                ? new SimpleBooleanProperty(true)
+                : Bindings.createBooleanBinding(() -> {
+                    WindowId id = windows.activeWindow().getValue();
+                    return id == null || SessionWindowState.MAIN_ID.equals(id);
+                }, windows.activeWindow());
+        ObservableList<WindowId> openWindows = windows == null
+                ? javafx.collections.FXCollections.emptyObservableList() : windows.openWindows();
+        ObservableValue<Boolean> singleWindow = windows == null
+                ? new SimpleBooleanProperty(true) : Bindings.size(openWindows).lessThan(2);
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
@@ -62,7 +93,33 @@ public final class ShellCommandsProvider implements CommandsProvider {
                         new KeyCodeCombination(KeyCode.W, KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_DOWN),
                         DocumentCloser::closeAllDocuments, empty),
                 new RunnableCommand(ActionIds.CLOSE_OTHER_DOCUMENTS, message("CTL_CloseOtherDocumentsCommand"),
-                        null, () -> DocumentCloser.closeOtherDocuments(activeDocument()), fewerThanTwo));
+                        null, () -> DocumentCloser.closeOtherDocuments(activeDocument()), fewerThanTwo),
+                new RunnableCommand(ActionIds.MAXIMIZE_PANE, message("CTL_MaximizePaneCommand"),
+                        new KeyCodeCombination(KeyCode.M, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::maximizePane,
+                        noMaximizable),
+                new RunnableCommand(ActionIds.MINIMIZE_PANE, message("CTL_MinimizePaneCommand"),
+                        new KeyCodeCombination(KeyCode.MINUS, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::minimizePane,
+                        noMinimizable),
+                new RunnableCommand(ActionIds.RESTORE_MINIMIZED, message("CTL_RestoreMinimizedCommand"),
+                        new KeyCodeCombination(KeyCode.U, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::restoreMinimized,
+                        Bindings.not(SlidingArea.minimizedAvailable())),
+                new RunnableCommand(ActionIds.HIDE_WINDOW, message("CTL_HideWindowCommand"),
+                        new KeyCodeCombination(KeyCode.H, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::hideActiveWindow,
+                        noDetachedWindow),
+                new RunnableCommand(ActionIds.CLOSE_WINDOW, message("CTL_CloseWindowCommand"),
+                        new KeyCodeCombination(KeyCode.F4, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.SHIFT_DOWN), ShellCommandsProvider::closeActiveWindow,
+                        noDetachedWindow),
+                new RunnableCommand(ActionIds.NEXT_WINDOW, message("CTL_NextWindowCommand"),
+                        new KeyCodeCombination(KeyCode.PERIOD, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.ALT_DOWN), () -> cycleWindow(1), singleWindow),
+                new RunnableCommand(ActionIds.PREVIOUS_WINDOW, message("CTL_PreviousWindowCommand"),
+                        new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.ALT_DOWN), () -> cycleWindow(-1), singleWindow));
     }
 
     @Override
@@ -87,6 +144,78 @@ public final class ShellCommandsProvider implements CommandsProvider {
                     noOtherDocument));
             default -> Optional.empty();
         };
+    }
+
+    private static void maximizePane() {
+        SlidingArea slides = Docking.slides();
+        TabPane pane = NbfxTabPane.focusedPane();
+        Tab tab = pane == null ? null : pane.getSelectionModel().getSelectedItem();
+        if (slides != null && tab != null) {
+            slides.toggleMaximize(tab);
+        }
+    }
+
+    private static void minimizePane() {
+        SlidingArea slides = Docking.slides();
+        TabPane pane = NbfxTabPane.focusedPane();
+        if (slides != null && pane != null) {
+            slides.minimize(pane);
+        }
+    }
+
+    private static void restoreMinimized() {
+        SlidingArea slides = Docking.slides();
+        if (slides != null) {
+            slides.restoreAllMinimized();
+        }
+    }
+
+    private static void closeActiveWindow() {
+        activeDetachedWindow().ifPresent(DockWindow::close);
+    }
+
+    private static void hideActiveWindow() {
+        activeDetachedWindow().ifPresent(DockWindow::hide);
+    }
+
+    private static void cycleWindow(int step) {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        WindowManager manager = Docking.windowManager();
+        if (context == null || manager == null) {
+            return;
+        }
+        WindowId next = cycle(List.copyOf(context.openWindows()),
+                context.activeWindow().getValue(), step);
+        if (next == null) {
+            return;
+        }
+        manager.windows().stream()
+                .filter(window -> next.equals(window.id()))
+                .findFirst()
+                .ifPresent(DockWindow::show);
+    }
+
+    static WindowId cycle(List<WindowId> windows, WindowId active, int step) {
+        if (windows == null || windows.size() < 2) {
+            return null;
+        }
+        int index = windows.indexOf(active);
+        if (index < 0) {
+            index = 0;
+        }
+        return windows.get(Math.floorMod(index + step, windows.size()));
+    }
+
+    private static Optional<DockWindow> activeDetachedWindow() {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        WindowId id = context == null ? null : context.activeWindow().getValue();
+        WindowManager manager = Docking.windowManager();
+        if (id == null || SessionWindowState.MAIN_ID.equals(id) || manager == null) {
+            return Optional.empty();
+        }
+        return manager.windows().stream()
+                .filter(window -> id.equals(window.id()) && window.kind() != WindowKind.MAIN)
+                .findFirst();
     }
 
     private static void selectEditor() {

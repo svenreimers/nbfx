@@ -260,6 +260,20 @@ Acceptance: property/fuzz tests; normalization is idempotent.
 - Missing/corrupt persisted state produces diagnostics and falls back deterministically to the
   normalized product default layout.
 
+C3-4a starts this slice: `SessionState`/`SessionWindowState` model all windows, `ViewStateStore`
+writes schema 2, and the legacy single-window snapshot migrates once as the MAIN entry with its
+backup retained. C3-4b adds `WindowSink.snapshotSession()` and makes the window system persist the
+reported session without dropping not-yet-reported loaded non-MAIN entries. C3-4c makes
+`ShellApplication.snapshotSession()` report every live DockWindow with focused/last-active fallback and
+defensive id filtering, so the session carries MAIN, FLOATING and CUSTOM entries; the read-side
+restore from the session is the next step. C3-4d adds the safe per-window options (visibility, title,
+decoration, close policy, resizability, remembered bounds) to `SessionWindowState` and schema 2.
+C3-4e starts the read side: custom-window restore takes visibility/geometry/safe options from the
+session entry when present, with the sidecar still supplying content and layout and acting as the
+fallback. C3-4f extends this to detached floating panes, which take geometry/options from the session
+while the sidecar keeps tabs, redock anchors and content. After restore the shell captures a session
+baseline, so a restored window closed before the first regular save is treated as closed.
+
 Acceptance: old fixture migrates; new state round-trips without JavaFX types; corruption fallback is
 repeatable.
 
@@ -327,7 +341,8 @@ and View-menu controls; duplicate providers, missing DOCK mounts and invalid roo
   selected main profile before frame creation and applies its decoration; menu/toolbar builders and
   shell-region action reads consume profile-filtered references.
 - C2-6c: optional `WindowState.profileId` persistence with backward-compatible state loading.
-  Restored-profile selection before frame creation is completed with C3-3 multi-window restore.
+  C3-3a restores a valid persisted MAIN-window profile before frame creation; complete multi-window
+  profile/frame restoration remains part of C3-3.
 
 Acceptance for C2-6a: profile metadata round-trips through annotations/layer discovery, malformed
 entries are isolated, neutral profiles expose exactly one reusable `DOCK`, and allow-lists narrow
@@ -373,8 +388,45 @@ Acceptance: keyboard and pointer split/move/float tests.
 - `WindowKind.MAIN/FLOATING/CUSTOM`.
 - `DockWindow`, `WindowContent`, `WindowOptions`, `WindowClosePolicy`.
 - Geometry, owner, focus, close and persistence.
+- C3-3b adopts restored detached panes into `WindowManager`, preserving kind/tabs/selection/bounds;
+  whole-pane redock is captured as a docked group rather than losing its tabs.
+- C3-3c resolves FLOATING/CUSTOM profile and decoration before first show and retains the effective
+  profile in window state.
+- C3-3d delivers that profile to detached bars before show; IDE chrome intersects it with the legacy
+  reduced predicates and uses its id for action filtering.
+- C3-3e persists detached profile/decoration/close-policy/resizability with legacy fallback and
+  minimal undecorated window controls; full session schema, visibility, custom windows and original
+  redock anchors remain follow-up.
+- C3-3f persists detached visibility with legacy-visible fallback, restores hidden stages without
+  showing or activating them, and falls back to MAIN when persisted focus names a hidden window.
+- C3-3g persists whole-group redock anchors against the pruned dock tree, resolves them only after an
+  exact tree restore, and makes REDOCK close return the same group to its original split/share.
+- C3-3h persists detached group/window identities with pre-shaping reservation, legacy fallback and
+  deterministic duplicate/live-collision handling.
+- C3-3i reconciles product-recreated custom windows with persisted visibility and remembered bounds,
+  pruning closed windows without treating legacy bounds as liveness.
+- C3-3j restores custom content through a single product provider per stable id, persisting opaque
+  content payloads and safe options while skipping missing/ambiguous providers.
+- C3-3k persists custom `WindowContentState.layout` as a standalone sidecar and passes it to the
+  provider; malformed layout falls back safely without interpreting it in the shell.
 - Same content instance moves between windows; close policy is REDOCK/CLOSE_CONTENT/HIDE.
-- `FocusController` separates window activation, logical selection and keyboard focus.
+- C3-5a introduces `FocusController` for active window/group tracking (stage focus with MAIN
+  fallback); keyboard focus and the global `ActiveComponentContext` remain the existing paths.
+- C3-5b publishes custom-window content lookups as `ActiveComponent.LookupComponent`, so the global
+  action context follows arbitrary product content as well as editor/view tabs.
+- C3-5c adds `MAXIMIZE_PANE`/`MINIMIZE_PANE` commands and shortcuts that reuse the existing
+  sliding-area maximize/minimize behavior.
+- C3-5d routes maximize/minimize eligibility through `ViewAreaCapability`, preferring a declared
+  `WindowPane` capability set and falling back to neutral role/kind defaults. C3-5f routes
+  detach/float and whole-group close through `DETACHABLE`/`CLOSABLE`. C3-5e adds a
+  `RESTORE_MINIMIZED` command/shortcut for the persisted sliding groups. C3-5g returns focus when a
+  slid-in tab closes; C3-5i adds a captured per-pane focus intent so removing a focused docked pane
+  republishes the active component and moves focus without disturbing hidden detached teardown.
+  C3-5j keeps selected content selected when it moves to another group; C3-5k restores the source
+  selection on undo. C3-5l publishes the active window/group through `ActiveWindowContext`; C3-5m
+  adds them to the global action context for window-scoped commands. C3-5n adds a policy-aware
+  Close Window command for detached/custom windows; C3-5o adds Hide Window, C3-5p their
+  keyboard equivalents, and C3-5q Next/Previous Window cycling.
 
 Acceptance: float/redock preserves state; custom window hosts arbitrary content.
 

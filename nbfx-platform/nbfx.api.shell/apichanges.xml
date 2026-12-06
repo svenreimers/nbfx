@@ -374,6 +374,147 @@
             <class package="org.netbeans.api.nbfx.shell" name="DockPolicySpec"/>
             <class package="org.netbeans.api.nbfx.shell" name="DockPolicy"/>
         </change>
+        <change id="cjap.shell.dock-undo">
+            <api name="netbeansfx_shell"/>
+            <summary>Programmatic docking undo and redo.</summary>
+            <version major="1" minor="17"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.canUndo</code>, <code>undo</code>,
+                <code>canRedo</code> and <code>redo</code>. One successful programmatic
+                move/attach/dock operation is one edit; redo re-executes split/edge requests so
+                removed target groups are recreated. Non-main single-pane relocations and
+                float/redock/custom/close operations currently invalidate history instead of
+                recording partial edits. The interface expansion is intentionally incompatible for
+                external <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.move-group">
+            <api name="netbeansfx_shell"/>
+            <summary>Single-gesture group move operation.</summary>
+            <version major="1" minor="18"/>
+            <date day="27" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Adds <code>WindowManager.moveGroup</code>, moving all tabs from one physical group
+                into another while preserving order and recording one undo edit. Keyboard pane-join
+                moves use this operation; split/relocation remains on the direct layout path. The
+                interface expansion is intentionally incompatible for external
+                <code>WindowManager</code> implementers.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
+        </change>
+        <change id="cjap.shell.custom-window-restoration">
+            <api name="netbeansfx_shell"/>
+            <summary>Product provider contract for restoring custom-window content.</summary>
+            <version major="1" minor="19"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>CustomWindowProvider</code> and <code>CustomWindowRestoration</code>.
+                A product provider recreates fresh content from the stable <code>WindowId</code> and
+                opaque <code>WindowContentState</code>, and supplies current default options. The
+                shell merges persisted safe options and visibility; missing or ambiguous providers
+                skip the affected window without failing startup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowProvider"/>
+            <class package="org.netbeans.api.nbfx.shell" name="CustomWindowRestoration"/>
+        </change>
+        <change id="cjap.shell.versioned-session-state">
+            <api name="netbeansfx_shell"/>
+            <summary>Versioned all-window session snapshot model.</summary>
+            <version major="1" minor="20"/>
+            <date day="30" month="11" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>SessionState</code> and <code>SessionWindowState</code>. A session
+                snapshot holds every window's stable id, kind and <code>WindowState</code> plus the
+                active window, without JavaFX types. The window-state store writes this as schema 2,
+                migrates the legacy single-window snapshot once and retains it as a backup.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionState"/>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
+        <change id="cjap.shell.window-sink-session-snapshot">
+            <api name="netbeansfx_shell"/>
+            <summary>Session snapshot seam on WindowSink.</summary>
+            <version major="1" minor="21"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>WindowSink.snapshotSession()</code>. The default wraps the existing main
+                <code>WindowState</code> snapshot as the canonical MAIN entry, so existing shells stay
+                compatible; a shell owning detached/custom windows overrides it to report every live
+                window. The window system persists the session, keeps not-yet-reported loaded
+                non-MAIN windows, and treats a reported window's later absence as closed. It does not
+                drop loaded non-MAIN entries merely because the shell does not report them yet.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="WindowSink"/>
+        </change>
+        <change id="cjap.shell.session-window-options">
+            <api name="netbeansfx_shell"/>
+            <summary>Persisted safe window options in the session snapshot.</summary>
+            <version major="1" minor="22"/>
+            <date day="1" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends <code>SessionWindowState</code> with visibility, title, decoration, close
+                policy, resizability and remembered bounds. The three-argument constructor remains
+                source- and binary-compatible and keeps product defaults; record equality now includes
+                the options. Icons, owners and modality stay product-owned and are not persisted.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="SessionWindowState"/>
+        </change>
+        <change id="cjap.shell.window-pane-capabilities">
+            <api name="netbeansfx_shell"/>
+            <summary>Declared window-pane capabilities.</summary>
+            <version major="1" minor="23"/>
+            <date day="2" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Extends the <code>WindowPane</code> SPI with an optional capability set. The
+                six-argument constructor remains source-compatible and keeps neutral role/kind
+                defaults. The shell uses the declared set to enable or hide pane operations such as
+                maximize and minimize.
+            </description>
+            <class package="org.netbeans.spi.nbfx.shell" name="WindowPane"/>
+        </change>
+        <change id="cjap.shell.active-window-context">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable active window and group context.</summary>
+            <version major="1" minor="24"/>
+            <date day="3" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext</code>, published as a service, exposing the active
+                <code>WindowId</code> and <code>DockGroupId</code> as observables for window-scoped
+                actions. The active content remains on <code>ActiveComponentContext</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
+        <change id="cjap.shell.active-window-open-list">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable open-window list.</summary>
+            <version major="1" minor="25"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext.openWindows()</code>, a read-only observable list with
+                MAIN first, for window cycling and window-list UI.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
