@@ -68,6 +68,12 @@ public final class ActionIds {
     /** Hides the active detached or custom window without closing its content (Window menu). */
     public static final String HIDE_WINDOW = "hideWindow";
 
+    /** Activates the next open window, cycling through MAIN, detached and custom windows. */
+    public static final String NEXT_WINDOW = "nextWindow";
+
+    /** Activates the previous open window (Window menu). */
+    public static final String PREVIOUS_WINDOW = "previousWindow";
+
     /** Closes the selected editor document. */
     public static final String CLOSE_DOCUMENT = "closeDocument";
 

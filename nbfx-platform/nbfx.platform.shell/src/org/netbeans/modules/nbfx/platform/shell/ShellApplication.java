@@ -354,6 +354,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         }
         if (windowManager instanceof DefaultWindowManager manager) {
             manager.setFocusController(focusController);
+            manager.refreshWindowList();
         }
         stage.focusedProperty().subscribe(focused -> {
             if (Boolean.TRUE.equals(focused)) {

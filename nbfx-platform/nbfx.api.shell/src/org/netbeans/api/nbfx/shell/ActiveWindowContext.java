@@ -19,6 +19,7 @@
 package org.netbeans.api.nbfx.shell;
 
 import javafx.beans.value.ObservableValue;
+import javafx.collections.ObservableList;
 import org.netbeans.api.nbfx.layout.DockGroupId;
 
 /**
@@ -49,4 +50,13 @@ public interface ActiveWindowContext {
      * @return the observable active group
      */
     ObservableValue<DockGroupId> activeGroup();
+
+    /**
+     * The live windows, MAIN first, in a stable order. The list is read-only and always contains at
+     * least MAIN while a shell is running.
+     *
+     * @return the observable open-window list
+     * @since 1.25
+     */
+    ObservableList<WindowId> openWindows();
 }

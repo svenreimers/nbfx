@@ -78,6 +78,10 @@ public final class ShellCommandsProvider implements CommandsProvider {
                     WindowId id = windows.activeWindow().getValue();
                     return id == null || SessionWindowState.MAIN_ID.equals(id);
                 }, windows.activeWindow());
+        ObservableList<WindowId> openWindows = windows == null
+                ? javafx.collections.FXCollections.emptyObservableList() : windows.openWindows();
+        ObservableValue<Boolean> singleWindow = windows == null
+                ? new SimpleBooleanProperty(true) : Bindings.size(openWindows).lessThan(2);
         return List.of(
                 new RunnableCommand(ActionIds.SELECT_EDITOR, message("CTL_SelectEditorCommand"),
                         new KeyCodeCombination(KeyCode.DIGIT0, KeyCombination.SHORTCUT_DOWN),
@@ -109,7 +113,13 @@ public final class ShellCommandsProvider implements CommandsProvider {
                 new RunnableCommand(ActionIds.CLOSE_WINDOW, message("CTL_CloseWindowCommand"),
                         new KeyCodeCombination(KeyCode.F4, KeyCombination.SHORTCUT_DOWN,
                                 KeyCombination.SHIFT_DOWN), ShellCommandsProvider::closeActiveWindow,
-                        noDetachedWindow));
+                        noDetachedWindow),
+                new RunnableCommand(ActionIds.NEXT_WINDOW, message("CTL_NextWindowCommand"),
+                        new KeyCodeCombination(KeyCode.PERIOD, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.ALT_DOWN), () -> cycleWindow(1), singleWindow),
+                new RunnableCommand(ActionIds.PREVIOUS_WINDOW, message("CTL_PreviousWindowCommand"),
+                        new KeyCodeCombination(KeyCode.COMMA, KeyCombination.SHORTCUT_DOWN,
+                                KeyCombination.ALT_DOWN), () -> cycleWindow(-1), singleWindow));
     }
 
     @Override
@@ -166,6 +176,34 @@ public final class ShellCommandsProvider implements CommandsProvider {
 
     private static void hideActiveWindow() {
         activeDetachedWindow().ifPresent(DockWindow::hide);
+    }
+
+    private static void cycleWindow(int step) {
+        ActiveWindowContext context = Lookup.getDefault().lookup(ActiveWindowContext.class);
+        WindowManager manager = Docking.windowManager();
+        if (context == null || manager == null) {
+            return;
+        }
+        WindowId next = cycle(List.copyOf(context.openWindows()),
+                context.activeWindow().getValue(), step);
+        if (next == null) {
+            return;
+        }
+        manager.windows().stream()
+                .filter(window -> next.equals(window.id()))
+                .findFirst()
+                .ifPresent(DockWindow::show);
+    }
+
+    static WindowId cycle(List<WindowId> windows, WindowId active, int step) {
+        if (windows == null || windows.size() < 2) {
+            return null;
+        }
+        int index = windows.indexOf(active);
+        if (index < 0) {
+            index = 0;
+        }
+        return windows.get(Math.floorMod(index + step, windows.size()));
     }
 
     private static Optional<DockWindow> activeDetachedWindow() {

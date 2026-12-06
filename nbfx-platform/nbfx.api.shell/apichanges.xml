@@ -502,6 +502,19 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
         </change>
+        <change id="cjap.shell.active-window-open-list">
+            <api name="netbeansfx_shell"/>
+            <summary>Observable open-window list.</summary>
+            <version major="1" minor="25"/>
+            <date day="6" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ActiveWindowContext.openWindows()</code>, a read-only observable list with
+                MAIN first, for window cycling and window-list UI.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ActiveWindowContext"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
