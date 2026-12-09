@@ -6,26 +6,26 @@ Every number the plan states is derived here from the tree. Regenerate with
 
 | Figure | Value |
 |---|---|
-| nbfx modules | 69 |
-| nbfx source files | 844 |
-| modules exporting packages (`<public-packages>`) | 50 |
-| of those, subtree exports (`<subpackages>`) | 16 |
-| modules with `arch.xml` | 23 |
-| modules with `apichanges.xml` | 18 |
-| distinct `OpenIDE-Module-Specification-Version` values | 7: 1.0, 1.1, 1.10, 1.2, 1.5, 1.9, 2.1 |
+| nbfx modules | 72 |
+| nbfx source files | 917 |
+| modules exporting packages (`<public-packages>`) | 51 |
+| of those, subtree exports (`<subpackages>`) | 15 |
+| modules with `arch.xml` | 25 |
+| modules with `apichanges.xml` | 20 |
+| distinct `OpenIDE-Module-Specification-Version` values | 7: 1.0, 1.1, 1.10, 1.2, 1.5, 1.6, 2.1 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
-| files constructing TreeView/TreeTableView/TableView/ListView | 26 |
-| files mentioning a TreeView/TreeTableView/TableView/ListView | 34 |
-| `.subscribe(` call sites | 145 |
-| files mentioning `dispose()` | 50 |
+| files constructing TreeView/TreeTableView/TableView/ListView | 30 |
+| files mentioning a TreeView/TreeTableView/TableView/ListView | 39 |
+| `.subscribe(` call sites | 189 |
+| files mentioning `dispose()` | 66 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 46 |
-| files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 61 |
-| files using `NbBundle` | 169 |
-| `Bundle.properties` files | 71 |
-| test files | 133 |
-| modules with tests | 43 of 69 |
+| files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 62 |
+| files using `NbBundle` | 197 |
+| `Bundle.properties` files | 72 |
+| test files | 171 |
+| modules with tests | 46 of 72 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |
