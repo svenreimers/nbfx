@@ -70,6 +70,7 @@ nb.cluster.nbfx-platform=\
         nbfx.api.search,\
         nbfx.api.shell,\
         nbfx.api.status,\
+        nbfx.api.theme,\
         nbfx.api.views,\
         nbfx.api.wizard,\
         nbfx.platform.actions,\

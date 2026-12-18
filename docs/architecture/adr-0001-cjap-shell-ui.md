@@ -142,7 +142,7 @@ The target dependency direction is:
 api.resources (M)       → none
 api.product (M)         → api.resources
 api.layout (M)          → api.resources, api.layer (T1)
-api.theme (T2-FX)       → api.resources, api.layer (T1), JavaFX
+api.theme (T2-FX)       → api.resources, JavaFX
 api.content (T2-FX)     → api.layout, api.theme, api.resources
 api.docking (T2-FX)     → api.layout, api.content
 api.views (T2-FX)       → api.layout, api.content, api.theme, api.nodes
@@ -751,6 +751,42 @@ split/minimize/maximize/drop behavior and tests are preserved.
   for hosts that want explicit ordering; close clears static listener/runtime/platform state so
   repeated host open/close cycles do not leak; custom windows and dialogs follow the same
   theme-neutral policy as the host root.
+
+### 22. Review resolution: theme foundation
+
+- `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
+  without split packages, and `platform.theme` keeps only its implementation package plus the
+  temporary public `NbfxTheme` adapter (which remains exported until migration and is documented as
+  a legacy adapter). The API module is toolkit-facing T2-FX, depends only on `api.resources` and
+  JavaFX, and owns no engine state, CSS parsing or file I/O.
+- One stateful engine remains: `DefaultThemeManager` wraps the existing theme engine's preferences,
+  bundled/user theme discovery, OS color-scheme following and window/scene application; legacy
+  static changes fire an internal change event so the observable `Theme` stays in sync. Public
+  mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
+  deterministically. Scene application preserves token-default ordering and keeps the active accent
+  overlay immediately after the theme sheet, including when no theme sheet is available.
+- Typed tokens are resolved snapshots over all registered component token stylesheets, then the
+  theme, then the active accent overlay, with alias following and bounded cycle protection; token
+  ids are CSS property names and typed accessors return empty for missing/unparseable values.
+  `Theme.stylesheets()` lists the theme plus active accent overlay in application order; scopes
+  prepend the common control stylesheet and component token defaults.
+- Accent overlays are separate light/dark CSS resources under `platform.theme` selected by the
+  effective theme mode, placed after the theme and before brand/content sheets. They define the
+  whole accent token family and are checked for WCAG AA contrast in every bundled theme; the dark
+  purple accent text was lightened during review to keep AA on canvas/hover surfaces.
+- Bundled theme CSS matches `.root, .nbfx-theme-scope`; scopes add that class only temporarily and
+  remove exactly the stylesheets/classes they added, so host scenes are never mutated and
+  pre-existing entries stay. Scopes include the common control stylesheet so stock controls are
+  styled inside a host that did not install the global theme, and reject off-FX mutation.
+- UX review fixes: host-owned stylesheets/classes are preserved by scopes; unknown theme/accent ids
+  report available choices; token parsing failures return empty rather than throwing; accent
+  changes reapply through the engine and update observable themes/scopes live; scopes follow
+  manager changes and are idempotent on close; the embedded shell still never installs the legacy
+  theme by itself.
+- Known follow-up kept explicit: production call sites still use legacy static `NbfxTheme` (including
+  editor/completion popups and the View > Theme menu), `@ThemeRegistration`/`HostTheme` are
+  contract-only, product `themePolicyId` is not yet wired into the manager, and `platform.design`
+  has not started.
 
 ## Consequences
 

@@ -49,6 +49,8 @@ import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import javafx.util.Subscription;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
+import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
 import org.openide.modules.Places;
 import org.openide.util.NbPreferences;
 
@@ -293,6 +295,7 @@ public final class NbfxTheme {
         Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
         applyToAll();
+        ThemeEvents.fire();
     }
 
     /** The theme id the user last chose, or the brand default. */
@@ -493,6 +496,7 @@ public final class NbfxTheme {
         NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY,
                 (colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT).name());
         applyToAll();
+        ThemeEvents.fire();
     }
 
     /**
@@ -528,18 +532,21 @@ public final class NbfxTheme {
         install();
         SCENES.put(scene, Boolean.TRUE);
         String theme = current();
-        scene.getPreferences().setColorScheme(colorScheme(theme));
+        ColorScheme scheme = colorScheme(theme);
+        scene.getPreferences().setColorScheme(scheme);
         List<String> tokenSheets = ThemeTokenRegistry.stylesheets();
         String themeUrl = themeUrl(theme);
+        String accentUrl = AccentSchemes.url(AccentSchemes.id(), scheme == ColorScheme.DARK);
         List<String> sheets = scene.getStylesheets();
         addCommonStylesheets(sheets);
-        if (isApplied(sheets, tokenSheets, themeUrl)) {
+        if (isApplied(sheets, tokenSheets, themeUrl, accentUrl)) {
             return;
         }
         int anchor = sheets.size();
         for (int i = sheets.size() - 1; i >= 0; i--) {
             String url = sheets.get(i);
-            if (isThemeSheet(url) || tokenSheets.contains(url)) {
+            if (isThemeSheet(url) || tokenSheets.contains(url)
+                    || AccentSchemes.isStylesheet(url)) {
                 anchor = i;
                 sheets.remove(i);
             }
@@ -553,8 +560,13 @@ public final class NbfxTheme {
         if (themeUrl == null) {
             scene.getProperties().remove(THEME_URL_KEY);
         } else {
-            sheets.add(Math.min(insert, sheets.size()), themeUrl);
+            int at = Math.min(insert, sheets.size());
+            sheets.add(at, themeUrl);
+            insert = at + 1;
             scene.getProperties().put(THEME_URL_KEY, themeUrl);
+        }
+        if (themeUrl != null && accentUrl != null) {
+            sheets.add(Math.min(insert, sheets.size()), accentUrl);
         }
     }
 
@@ -575,10 +587,12 @@ public final class NbfxTheme {
         }
     }
 
-    private static boolean isApplied(List<String> sheets, List<String> tokenSheets, String themeUrl) {
+    private static boolean isApplied(List<String> sheets, List<String> tokenSheets,
+            String themeUrl, String accentUrl) {
         if (themeUrl == null) {
             return tokenSheets.stream().allMatch(sheets::contains)
-                    && sheets.stream().noneMatch(NbfxTheme::isThemeSheet);
+                    && sheets.stream().noneMatch(NbfxTheme::isThemeSheet)
+                    && sheets.stream().noneMatch(AccentSchemes::isStylesheet);
         }
         int themeIndex = sheets.indexOf(themeUrl);
         if (themeIndex < 0 || sheets.lastIndexOf(themeUrl) != themeIndex) {
@@ -586,7 +600,8 @@ public final class NbfxTheme {
         }
         for (String tokenSheet : tokenSheets) {
             int tokenIndex = sheets.indexOf(tokenSheet);
-            if (tokenIndex < 0 || tokenIndex > themeIndex) {
+            if (tokenIndex < 0 || tokenIndex > themeIndex
+                    || sheets.lastIndexOf(tokenSheet) != tokenIndex) {
                 return false;
             }
         }
@@ -594,8 +609,15 @@ public final class NbfxTheme {
             if (!url.equals(themeUrl) && isThemeSheet(url)) {
                 return false;
             }
+            if (AccentSchemes.isStylesheet(url) && !url.equals(accentUrl)) {
+                return false;
+            }
         }
-        return true;
+        if (accentUrl == null) {
+            return true;
+        }
+        int accentIndex = sheets.indexOf(accentUrl);
+        return accentIndex == themeIndex + 1 && sheets.lastIndexOf(accentUrl) == accentIndex;
     }
 
     private static boolean isThemeSheet(String url) {
@@ -626,6 +648,7 @@ public final class NbfxTheme {
             return;
         }
         applyToAll();
+        ThemeEvents.fire();
     }
 
     /**

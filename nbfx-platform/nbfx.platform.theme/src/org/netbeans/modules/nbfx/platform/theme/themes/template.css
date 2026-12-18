@@ -61,7 +61,7 @@
  * The Modena block (-fx-*) is optional: without it the stock controls keep their JavaFX defaults,
  * which suit a light theme. A dark theme needs it so that buttons and fields are dark too.
  */
-.root {
+.root, .nbfx-theme-scope {
     /*
      * Accent: selection, focus, drop targets. -nbfx-accent fills a selected row, and -nbfx-on-accent
      * is the text on it; -nbfx-accent-text is the accent as text on -nbfx-surface - a file

@@ -28,7 +28,7 @@
  * departs from it towards a lighter or darker shade of the same hue, as far as that contrast asks.
  * The fills derived from those text colours (the selection bar, the diff blocks) move with them.
  */
-.root {
+.root, .nbfx-theme-scope {
     -nbfx-accent: #1E6FA8;
     -nbfx-accent-hover: #19639A;
     -nbfx-accent-tint: #1E6FA880;

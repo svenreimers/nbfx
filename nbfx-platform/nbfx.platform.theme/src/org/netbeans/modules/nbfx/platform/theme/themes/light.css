@@ -22,7 +22,7 @@
  * Every color the shell, the code editor and its popups use is defined in this file, on .root.
  * Copy template.css to start a new theme. Files in this directory are listed in View > Theme.
  */
-.root {
+.root, .nbfx-theme-scope {
     /* Accent: selection, focus, drop targets */
     -nbfx-accent: #2775BF;
     -nbfx-accent-hover: #1F69B0;

@@ -22,7 +22,7 @@
  * Every color the shell, the code editor and its popups use is defined in this file, on .root.
  * The Modena block at the end styles the stock JavaFX controls (buttons, fields, check boxes).
  */
-.root {
+.root, .nbfx-theme-scope {
     -nbfx-accent: #FFFF00;
     -nbfx-accent-hover: #FFFF66;
     -nbfx-accent-tint: #FFFF0080;

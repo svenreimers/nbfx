@@ -15,6 +15,7 @@
 # nbfx-platform/nbfx.api.resources
 # nbfx-platform/nbfx.api.shell
 # nbfx-platform/nbfx.api.status
+# nbfx-platform/nbfx.api.theme
 # nbfx-platform/nbfx.api.views
 # nbfx-platform/nbfx.api.wizard
 # nbfx-platform/nbfx.platform.theme
@@ -250,12 +251,19 @@ org.netbeans.api.nbfx.status.StatusElementRegistry
 org.netbeans.api.nbfx.status.StatusElementSpec
 org.netbeans.api.nbfx.status.StatusMessageService
 org.netbeans.api.nbfx.status.StatusRegistration
+org.netbeans.api.nbfx.theme.HostTheme
+org.netbeans.api.nbfx.theme.Theme
+org.netbeans.api.nbfx.theme.ThemeManager
 org.netbeans.api.nbfx.theme.ThemeMode
+org.netbeans.api.nbfx.theme.ThemePolicy
+org.netbeans.api.nbfx.theme.ThemePolicyProvider
+org.netbeans.api.nbfx.theme.ThemeScope
 org.netbeans.api.nbfx.theme.ThemeToken
 org.netbeans.api.nbfx.theme.ThemeTokenProvider
 org.netbeans.api.nbfx.theme.ThemeTokenRegistration
 org.netbeans.api.nbfx.theme.ThemeTokenRegistrations
 org.netbeans.api.nbfx.theme.ThemeTokenType
+org.netbeans.api.nbfx.theme.ThemeTokens
 org.netbeans.api.nbfx.vcs.VcsAnnotator
 org.netbeans.api.nbfx.vcs.VcsFileState
 org.netbeans.api.nbfx.view.ActiveComponent
