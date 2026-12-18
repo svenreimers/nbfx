@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.logging.Logger;
 import javafx.application.Platform;
+import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.util.Subscription;
 import org.netbeans.api.nbfx.resources.ResourceRef;
@@ -47,12 +48,12 @@ final class ThemeScopeImpl implements ThemeScope {
     private final Parent root;
     private final Set<String> ownedSheets = new LinkedHashSet<>();
     private final boolean addedScopeClass;
-    private Subscription subscription;
+    private Subscription subscription = Subscription.EMPTY;
     private Theme theme;
     private ThemeTokens tokens;
     private boolean closed;
 
-    ThemeScopeImpl(DefaultThemeManager manager, Parent root, Theme initial) {
+    ThemeScopeImpl(Parent root, Theme initial, ObservableValue<Theme> following) {
         this.root = Objects.requireNonNull(root, "root");
         this.theme = Objects.requireNonNull(initial, "initial");
         this.addedScopeClass = !root.getStyleClass().contains(SCOPE_CLASS);
@@ -61,11 +62,13 @@ final class ThemeScopeImpl implements ThemeScope {
         }
         try {
             apply(initial);
-            this.subscription = manager.theme().subscribe(active -> {
-                if (!closed && active != null) {
-                    apply(active);
-                }
-            });
+            if (following != null) {
+                this.subscription = following.subscribe(active -> {
+                    if (!closed && active != null) {
+                        apply(active);
+                    }
+                });
+            }
         } catch (RuntimeException | Error ex) {
             try {
                 removeOwned();

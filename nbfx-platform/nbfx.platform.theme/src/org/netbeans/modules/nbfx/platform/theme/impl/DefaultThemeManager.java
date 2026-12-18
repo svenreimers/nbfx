@@ -182,7 +182,17 @@ public final class DefaultThemeManager implements ThemeManager {
             refresh();
             current = active.get();
         }
-        return new ThemeScopeImpl(this, root, current);
+        return new ThemeScopeImpl(root, current, theme());
+    }
+
+    @Override
+    public ThemeScope createScope(Parent root, Theme theme) {
+        Objects.requireNonNull(root, "root");
+        Objects.requireNonNull(theme, "theme");
+        if (!Platform.isFxApplicationThread()) {
+            throw new IllegalStateException("ThemeScope requires the JavaFX Application Thread");
+        }
+        return new ThemeScopeImpl(root, theme, null);
     }
 
     private static void requireFxThread() {

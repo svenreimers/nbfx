@@ -232,6 +232,45 @@ public class ThemeManagerTest {
     }
 
     @Test
+    public void explicitThemeScopeIsIndependentOfManagerChanges() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setTheme("light");
+            manager.setAccentScheme("default");
+            Theme dark = manager.themes().stream()
+                    .filter(theme -> "dark".equals(theme.id())).findFirst().orElseThrow();
+            Pane root = new Pane();
+            ThemeScope scope = manager.createScope(root, dark);
+            try {
+                assertEquals("dark", scope.theme().id());
+                String darkUrl = NbfxTheme.class.getResource("themes/dark.css").toExternalForm();
+                assertTrue(root.getStylesheets().contains(darkUrl));
+
+                manager.setMode(ThemeMode.LIGHT);
+                manager.setTheme("light");
+                manager.setAccentScheme("teal");
+                assertEquals("explicit scope does not follow manager changes",
+                        "dark", scope.theme().id());
+                assertFalse(root.getStylesheets().contains(AccentSchemes.url("teal", false)));
+
+                Theme light = manager.themes().stream()
+                        .filter(theme -> "light".equals(theme.id())).findFirst().orElseThrow();
+                scope.setTheme(light);
+                assertEquals("explicit scope accepts setTheme", "light", scope.theme().id());
+                String lightUrl = NbfxTheme.class.getResource("themes/light.css").toExternalForm();
+                assertTrue(root.getStylesheets().contains(lightUrl));
+                assertFalse(root.getStylesheets().contains(darkUrl));
+            } finally {
+                scope.close();
+            }
+            assertFalse(root.getStyleClass().contains("nbfx-theme-scope"));
+            return null;
+        });
+    }
+
+    @Test
     public void scopeKeepsPreExistingHostClassesAndSheets() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
             ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
@@ -279,6 +318,7 @@ public class ThemeManagerTest {
         assertThrows(IllegalStateException.class, () -> manager.setAccentScheme("teal"));
         assertThrows(IllegalStateException.class, () -> manager.attach(sceneRef.get()));
         assertThrows(IllegalStateException.class, () -> manager.createScope(root));
+        assertThrows(IllegalStateException.class, () -> manager.createScope(root, scope.theme()));
         assertThrows(IllegalStateException.class, () -> scope.setTheme(scope.theme()));
         assertThrows(IllegalStateException.class, scope::close);
         assertTrue("rejected close leaves the scope open",

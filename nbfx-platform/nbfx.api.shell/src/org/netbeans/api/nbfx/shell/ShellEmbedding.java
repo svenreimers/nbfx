@@ -35,8 +35,10 @@ import org.openide.util.Lookup;
  * {@code Stage} or {@code Scene}, never installs or applies the NBFX theme, and never persists or
  * restores window sessions. The shell adds its component stylesheet to the host scene when its
  * panes attach; {@link #stylesheets()} also lists the component and resolved product stylesheets so
- * a host can add or order them explicitly in its own theme. Only one active shell runtime (full or
- * embedded) is supported per JVM.
+ * a host can add or order them explicitly in its own theme. If the supplied lookup publishes a
+ * {@link org.netbeans.api.nbfx.theme.HostTheme}, the embedded root applies that theme through a
+ * scoped {@code ThemeScope}; the host scene stylesheets and properties stay untouched. Only one
+ * active shell runtime (full or embedded) is supported per JVM.
  *
  * @since 1.31
  */

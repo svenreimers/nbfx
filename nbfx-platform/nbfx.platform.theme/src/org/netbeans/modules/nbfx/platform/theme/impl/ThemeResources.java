@@ -27,6 +27,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.openide.util.Lookup;
 
 /** Resolves theme resource references and keeps the module-resource convention in one place. */
 public final class ThemeResources {
@@ -68,7 +69,21 @@ public final class ThemeResources {
             }
             return null;
         }
-        return NbfxTheme.class.getResource("/" + ref.path());
+        ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
+        if (loader != null) {
+            URL url = loader.getResource(ref.path());
+            if (url != null) {
+                return url;
+            }
+        }
+        URL url = NbfxTheme.class.getResource("/" + ref.path());
+        if (url == null) {
+            ClassLoader context = Thread.currentThread().getContextClassLoader();
+            if (context != null) {
+                url = context.getResource(ref.path());
+            }
+        }
+        return url;
     }
 
     /**

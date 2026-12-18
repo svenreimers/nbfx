@@ -784,9 +784,27 @@ split/minimize/maximize/drop behavior and tests are preserved.
   manager changes and are idempotent on close; the embedded shell still never installs the legacy
   theme by itself.
 - Known follow-up kept explicit: production call sites still use legacy static `NbfxTheme` (including
-  editor/completion popups and the View > Theme menu), `@ThemeRegistration`/`HostTheme` are
-  contract-only, product `themePolicyId` is not yet wired into the manager, and `platform.design`
-  has not started.
+  editor/completion popups and the View > Theme menu), `@ThemeRegistration` is contract-only,
+  product `themePolicyId` is not yet wired into the manager, and `platform.design` has not started.
+
+### 23. Review resolution: embedded host theme scopes
+
+- Manager-active scopes and explicit host scopes are distinct contract modes: `createScope(root)`
+  follows the manager's observable active theme; `createScope(root, theme)` is an independent
+  host-owned scope that changes only via `ThemeScope.setTheme` and never listens to global theme
+  changes. Both enforce FX-thread mutation, add common controls + component token defaults +
+  theme/accent only on their `Parent`, preserve host stylesheets/classes and close idempotently.
+- `EmbeddedShell` consumes `HostTheme` from the supplied lookup by applying an explicit scope to the
+  embedded root; it never looks up a host theme from the host scene, never writes host scene
+  stylesheets or properties, and closes the scope on `close()`/rollback. A null host theme or a
+  missing `ThemeManager` service fails construction before an active runtime is left behind.
+- Custom `Theme` implementations may declare `ResourceRef`s owned by other modules; resolution uses
+  the platform classloader with a theme-module/context-classloader fallback. Missing resources are
+  still logged and skipped by the scope rather than throwing at apply time.
+- UX review: hosts publishing `HostTheme` get correctly themed stock controls and tokens inside the
+  embedded root while keeping their own scene theme untouched; absent `HostTheme` remains neutral
+  and lets the host style the scene or returned stylesheets itself. The host theme is a snapshot;
+  live host-theme changes are a follow-up to the `HostTheme` contract (observable host theme).
 
 ## Consequences
 
