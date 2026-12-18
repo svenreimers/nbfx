@@ -54,6 +54,11 @@ final class CustomWindow implements DockWindow {
 
     CustomWindow(DefaultWindowManager owner, WindowId id, WindowOptions options,
             WindowContent content, Consumer<Stage> configure) {
+        this(owner, id, options, content, configure, true);
+    }
+
+    CustomWindow(DefaultWindowManager owner, WindowId id, WindowOptions options,
+            WindowContent content, Consumer<Stage> configure, boolean applyTheme) {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.id = Objects.requireNonNull(id, "id");
         this.options = Objects.requireNonNull(options, "options");
@@ -67,7 +72,9 @@ final class CustomWindow implements DockWindow {
             Parent sceneRoot = root instanceof Parent parent ? parent : new StackPane(root);
             Scene scene = new Scene(sceneRoot, options.width(), options.height());
             scene.getStylesheets().add(NbfxTabPane.stylesheet());
-            NbfxTheme.apply(scene);
+            if (applyTheme) {
+                NbfxTheme.apply(scene);
+            }
             stage.setScene(scene);
             Objects.requireNonNull(configure, "configure").accept(stage);
             stage.setWidth(options.width());

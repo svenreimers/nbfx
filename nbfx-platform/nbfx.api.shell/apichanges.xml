@@ -592,6 +592,24 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="ShellContext"/>
         </change>
+        <change id="cjap.shell.embedded-mode">
+            <api name="netbeansfx_shell"/>
+            <summary>Embedded shell composition.</summary>
+            <version major="1" minor="31"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellEmbedding</code> and its platform-runtime factory SPI
+                <code>ShellEmbeddingProvider</code>. An embedded shell mounts the composed shell root
+                in a host-owned JavaFX scene without creating a stage/scene, installing or applying the
+                NBFX theme, or persisting window sessions. The host keeps ownership of its scene and
+                theme; <code>ShellEmbedding.stylesheets()</code> exposes the component and resolved
+                product stylesheets for explicit ordering.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellEmbedding"/>
+            <class package="org.netbeans.spi.nbfx.shell" name="ShellEmbeddingProvider"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

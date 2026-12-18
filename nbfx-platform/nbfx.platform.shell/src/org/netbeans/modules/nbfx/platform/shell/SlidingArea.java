@@ -262,6 +262,15 @@ public final class SlidingArea extends StackPane {
         MINIMIZED_AVAILABLE.set(false);
     }
 
+    /** Releases the slide panel's pane and scene subscription when the runtime is disposed. */
+    void dispose() {
+        sceneSubscription.unsubscribe();
+        sceneSubscription = Subscription.EMPTY;
+        slideInDelay.stop();
+        slideOutDelay.stop();
+        NbfxTabPane.unregister(panel.pane);
+    }
+
     /**
      * Restores every user-minimized group to its previous place, last-minimized first and without
      * moving keyboard focus. A maximized pane is restored first, like Restore Window.

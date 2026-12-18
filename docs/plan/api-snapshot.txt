@@ -202,6 +202,7 @@ org.netbeans.api.nbfx.shell.ShellContributionRegistration
 org.netbeans.api.nbfx.shell.ShellContributionRegistrations
 org.netbeans.api.nbfx.shell.ShellContributionRegistry
 org.netbeans.api.nbfx.shell.ShellContributionSpec
+org.netbeans.api.nbfx.shell.ShellEmbedding
 org.netbeans.api.nbfx.shell.ShellFrame
 org.netbeans.api.nbfx.shell.ShellIconProvider
 org.netbeans.api.nbfx.shell.ShellProfileHint
@@ -310,6 +311,7 @@ org.netbeans.spi.nbfx.multiview.MultiViewDescription
 org.netbeans.spi.nbfx.multiview.MultiViewElement
 org.netbeans.spi.nbfx.multiview.MultiViewElementCallback
 org.netbeans.spi.nbfx.multiview.MultiViewElementRegistration
+org.netbeans.spi.nbfx.shell.ShellEmbeddingProvider
 org.netbeans.spi.nbfx.shell.WindowPane
 org.netbeans.spi.nbfx.shell.WindowPaneContext
 org.netbeans.spi.nbfx.shell.WindowPaneFactory

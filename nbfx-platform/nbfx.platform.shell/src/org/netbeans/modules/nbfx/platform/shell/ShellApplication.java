@@ -187,10 +187,9 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
             this::snapshot, appState, this::effectiveShellLookup, CloseConfirmation::confirmClose);
     private FocusController focusController = new FocusController();
-    /** Binds view tab open/close to this shell's content manager. */
-    private NbfxTabPane.ViewLifecycle viewLifecycle;
-    /** Binds editor tab open/close to this shell's content manager. */
-    private NbfxTabPane.EditorLifecycle editorLifecycle;
+    /** Binds view/editor tab lifecycles to this shell's content manager. */
+    private final ShellContentLifecycles contentLifecycles =
+            new ShellContentLifecycles(contentManager);
 
     @Override
     public final void start(Stage stage) {
@@ -449,14 +448,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     }
 
     void unbindContentLifecycles() {
-        if (viewLifecycle != null) {
-            NbfxTabPane.removeViewLifecycle(viewLifecycle);
-            viewLifecycle = null;
-        }
-        if (editorLifecycle != null) {
-            NbfxTabPane.removeEditorLifecycle(editorLifecycle);
-            editorLifecycle = null;
-        }
+        contentLifecycles.unbind();
     }
 
     private void closeShellFrame() {
@@ -688,33 +680,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * {@link ViewProvider#viewClosed()}.
      */
     void bindViewContentLifecycle() {
-        viewLifecycle = new NbfxTabPane.ViewLifecycle() {
-            @Override
-            public void viewOpened(ViewProvider view) {
-                contentManager.open(new ViewContent(view));
-            }
-
-            @Override
-            public void viewClosed(ViewProvider view) {
-                closeViewContent(view);
-            }
-
-            @Override
-            public void viewWindowClosed(ViewProvider view) {
-                closeViewContent(view);
-            }
-
-            private void closeViewContent(ViewProvider view) {
-                Content content = new ViewContent(view);
-                Content open = contentManager.find(content.id()).orElse(null);
-                if (open != null) {
-                    contentManager.close(open);
-                } else {
-                    view.viewClosed();
-                }
-            }
-        };
-        NbfxTabPane.addViewLifecycle(viewLifecycle);
+        contentLifecycles.bindView();
     }
 
     /**
@@ -722,42 +688,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * lifecycle. A close without a matching open content falls back to unregistering the document.
      */
     void bindEditorContentLifecycle() {
-        editorLifecycle = new NbfxTabPane.EditorLifecycle() {
-            @Override
-            public void editorOpened(EditorDocument document) {
-                contentManager.open(new EditorContent(document));
-            }
-
-            @Override
-            public void editorClosed(EditorDocument document) {
-                // A tab that was just closed may already be on its way back: the document must
-                // keep its content until the new tab is attached.
-                if (NbfxTabPane.isShownOrArriving(document)) {
-                    return;
-                }
-                closeEditorContent(document);
-            }
-
-            @Override
-            public void editorWindowClosed(EditorDocument document) {
-                closeEditorContent(document);
-            }
-
-            private void closeEditorContent(EditorDocument document) {
-                Content content = new EditorContent(document);
-                Content open = contentManager.find(content.id()).orElse(null);
-                if (open != null) {
-                    contentManager.close(open);
-                } else {
-                    org.netbeans.api.nbfx.editor.EditorContext context =
-                            org.openide.util.Lookup.getDefault().lookup(org.netbeans.api.nbfx.editor.EditorContext.class);
-                    if (context != null) {
-                        context.unregister(document);
-                    }
-                }
-            }
-        };
-        NbfxTabPane.addEditorLifecycle(editorLifecycle);
+        contentLifecycles.bindEditor();
     }
 
     /**

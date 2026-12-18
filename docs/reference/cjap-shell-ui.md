@@ -131,7 +131,7 @@ Workspace / Settings / Diagnostics / Contributions
 |---|---|---|
 | `api.resources` | M | `ResourceRef` and neutral resource references |
 | `api.product` | M | product metadata |
-| `api.shell` | T2-FX | shell/frame/context/window/chrome/profiles |
+| `api.shell` | T2-FX | shell/frame/context/window/chrome/profiles and embedded-shell contracts |
 | `api.layout` | M | layout/area/group/builder/XML/style refs |
 | `api.docking` | T2-FX | policy/request/decision contracts (public host/presentation contracts follow CJAP-5) |
 | `api.content` | T2-FX | content/id/factory/state/sources/drop/overlay host/transfer vocabulary |
@@ -152,7 +152,7 @@ Workspace / Settings / Diagnostics / Contributions
 
 | Module | Responsibility |
 |---|---|
-| `platform.shell` | shell runtime/window/focus/composition |
+| `platform.shell` | shell runtime/window/focus/composition and embedded composition |
 | `platform.shell.default` | neutral default shell and chrome renderers |
 | `platform.docking` | dock runtime/hosts/transfer/persistence |
 | `platform.content` | content manager/registry/routing |
@@ -1397,6 +1397,58 @@ The default shell requires exactly one `DOCK` region. A custom shell presenting 
 mount `DOCK` or provide an equivalent public `DockHost` adapter; a custom window with arbitrary
 `WindowContent` may omit it.
 
+### 9.8 Embedded mode
+
+A host that already owns a JavaFX stage, scene and theme can embed the composed shell instead of
+launching `ShellApplication`:
+
+```java
+public interface ShellEmbedding extends AutoCloseable {
+    Node root();                       // unparented host-mountable root
+    ShellContext context();            // product, profile, regions, toolbars, content/window services
+    List<String> stylesheets();        // component sheet + resolved product sheets
+    @Override void close();            // idempotent; JavaFX Application Thread
+    static ShellEmbedding open();      // Lookup.getDefault() composition lookup
+    static ShellEmbedding open(Lookup lookup);
+}
+
+@FunctionalInterface
+public interface ShellEmbeddingProvider {   // platform-runtime SPI, exactly one
+    ShellEmbedding open(Lookup lookup);
+}
+```
+
+`ShellEmbedding.open(lookup)` resolves one platform `ShellEmbeddingProvider` from the global lookup
+and composes the same product, layout, panes, `ShellProvider`/default frame, regions, profile,
+toolbars, actions, content manager and window manager as the standalone shell. The supplied lookup
+is the complete composition lookup; use a `ProxyLookup` to layer overrides over
+`Lookup.getDefault()`. The host mounts `root()` into its own scene graph and keeps ownership of its
+stage, scene and theme.
+
+Embedded mode is deliberately stage-, session- and theme-neutral:
+
+- it creates no `Stage` or `Scene` and does not set a window title/icons;
+- it never installs or applies the NBFX theme (`NbfxTheme.install`/`apply`); panes and shell-owned
+  custom windows add only the shell component stylesheet, and shell dialogs skip theme application.
+  The component stylesheet is inserted before an existing host theme so host rules still win;
+- `stylesheets()` returns the immutable component + resolved product stylesheets (missing product
+  resources are logged and skipped) so the host can add or order them in its own theme;
+- it does not use `AppState`, restore or save window sessions, install a shutdown hook, publish
+  `ShellWindowProvider`, dispatch global `@OnUiReady` tasks, install the application menu, or call
+  `Platform.exit`/`LifecycleManager.exit`;
+- product metadata is still resolved and published (`context.product()`), product root style classes
+  apply to the embedded root, and the selected chrome profile is published in the context;
+- floating/custom windows created from the embedded shell use the same theme-neutral policy; the
+  host owns closing its own host stage;
+- close is idempotent, requires the JavaFX Application Thread, detaches the root from a
+  `Pane`/`Group` parent, closes the frame/regions/toolbars/windows/content, disposes provider panes
+  and clears the active runtime.
+
+As with the standalone shell, one active shell runtime (full or embedded) is supported per JVM
+(the docking/tab registries remain process-wide until the C8 migration). Legacy editor/completion
+components that still call `NbfxTheme` directly become theme-neutral through CJAP-3 `ThemeScope`/
+`HostTheme`; the embedded shell paths themselves never take over a host theme.
+
 ## 10. Actions and reusable registration
 
 ### 10.1 Registration vs placement
@@ -2120,6 +2172,9 @@ NBM modules remain the installation/lifecycle mechanism. No feature-pack API exi
   existing clusters/kits and has no module/dependency/feature/pack fields.
 - `nbfx.extra.clusters` and fragments support downstream builds.
 - Gradle-built libraries are wrapped as NBM library modules when used by an NBM product.
+- Classpath/embedded/app-plugin modes are explicit non-NBM modes for libraries and custom shells;
+  they get no NBM kit/update semantics. An embedded shell mounts the same composed shell root in a
+  host scene through `ShellEmbedding` without owning the host stage, scene, theme or session.
 
 ## 22. Threading and lifecycle
 
@@ -2128,6 +2183,8 @@ NBM modules remain the installation/lifecycle mechanism. No feature-pack API exi
 - `ShellApplication` owns `ShellRuntime`, `DockRuntime`, `ThemeManager` and registries.
 - Each window has its own `ShellContext`, focus scope and theme attachment.
 - Contributions/content/hosts/windows are disposed on close/unload.
+- Embedded shell open/close run on the JavaFX Application Thread; the host mounts and owns the
+  embedded root in its own scene and calls `close()` on the JavaFX Application Thread.
 - Layer changes invalidate affected registries and rebuild only affected regions.
 - Background source/task work never blocks the FX thread.
 
