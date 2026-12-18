@@ -52,13 +52,15 @@ import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
 import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
+import org.netbeans.modules.nbfx.platform.theme.impl.ThemeResources;
 import org.openide.modules.Places;
 import org.openide.util.NbPreferences;
 
 /**
- * The shell's color theme. The bundled themes ship with this module, and a theme with the same id
- * in the optional {@code nbfx-themes} folder of the user directory overlays it. A theme file
- * defines every color on {@code .root}.
+ * The shell's color theme. The bundled themes ship with this module, themes declared with
+ * {@code @ThemeRegistration} contribute their class-relative stylesheets, and a theme with the
+ * same id in the optional {@code nbfx-themes} folder of the user directory overlays the bundled
+ * or registered stylesheet. A theme file defines every color on {@code .root}.
  * <p>
  * The mode follows the JavaFX platform color scheme, and every scene gets the theme's own
  * {@link ColorScheme} so the native title bar matches the application theme. Component token
@@ -77,7 +79,7 @@ public final class NbfxTheme {
     public static final String FOLDER = "nbfx-themes";
 
     private static final String EXTENSION = ".css";
-    private static final String TEMPLATE = "template";
+    static final String TEMPLATE = "template";
     private static final String PREFERENCE_KEY = "theme";
     private static final String MODE_KEY = "themeMode";
     private static final String SIDECAR_SUFFIX = ".properties";
@@ -321,8 +323,12 @@ public final class NbfxTheme {
             try {
                 return ColorScheme.valueOf(brand.trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                // Fall through to the sidecar/default.
+                // Fall through to the registered metadata/sidecar/default.
             }
+        }
+        ThemeRegistry.RegisteredTheme registered = ThemeRegistry.find(id).orElse(null);
+        if (registered != null) {
+            return registered.mode() == ThemeMode.DARK ? ColorScheme.DARK : ColorScheme.LIGHT;
         }
         Path folder = folder();
         Path sidecar = folder == null ? null : folder.resolve(id + SIDECAR_SUFFIX);
@@ -380,17 +386,13 @@ public final class NbfxTheme {
         return themeUrl(fallback) != null ? fallback : id;
     }
 
-    /** The stylesheet URL of a theme: a user overlay first, then the bundled resource. */
+    /**
+     * The stylesheet URL of a theme: a user overlay first, then the bundled resource, then the
+     * stylesheet of a registered theme.
+     */
     private static String themeUrl(String id) {
-        Path folder = folder();
-        if (folder != null) {
-            Path file = folder.resolve(id + EXTENSION);
-            if (Files.isRegularFile(file)) {
-                return file.toUri().toString();
-            }
-        }
-        URL bundled = NbfxTheme.class.getResource(THEMES_RESOURCE + id + EXTENSION);
-        return bundled == null ? null : bundled.toExternalForm();
+        URL url = ThemeResources.themeUrl(id);
+        return url == null ? null : url.toExternalForm();
     }
 
     private static List<String> bundled() {
@@ -401,7 +403,7 @@ public final class NbfxTheme {
                 .toList();
     }
 
-    private static List<String> bundledIds() {
+    static List<String> bundledIds() {
         return bundled().stream()
                 .filter(name -> name.endsWith(EXTENSION))
                 .map(name -> name.substring(0, name.length() - EXTENSION.length()))
@@ -465,9 +467,15 @@ public final class NbfxTheme {
         LOG.warning("No user directory is available; using the bundled themes only");
     }
 
-    /** The available theme ids: the bundled themes plus the user overlays, default first. */
+    /**
+     * The available theme ids: bundled themes, declaratively registered themes and user overlays,
+     * default first, without the template.
+     */
     public static List<String> themes() {
         Set<String> ids = new TreeSet<>(bundledIds());
+        for (ThemeRegistry.RegisteredTheme theme : ThemeRegistry.themes()) {
+            ids.add(theme.id());
+        }
         Path folder = folder();
         if (folder != null && Files.isDirectory(folder)) {
             try (Stream<Path> files = Files.list(folder)) {
@@ -486,8 +494,14 @@ public final class NbfxTheme {
         return List.copyOf(ordered);
     }
 
-    /** A readable name for a theme id, for example {@code high-contrast}. */
+    /** A readable name for a theme id, using registered metadata when available. */
     public static String displayName(String id) {
+        ThemeRegistry.RegisteredTheme registered = ThemeRegistry.find(id).orElse(null);
+        return registered != null ? registered.displayName() : humanize(id);
+    }
+
+    /** A readable name for a theme id, for example {@code high-contrast}. */
+    static String humanize(String id) {
         return Arrays.stream(id.split("-+"))
                 .filter(word -> !word.isEmpty())
                 .map(word -> Character.toUpperCase(word.charAt(0)) + word.substring(1))
@@ -665,7 +679,7 @@ public final class NbfxTheme {
                 return true;
             }
         }
-        return false;
+        return ThemeRegistry.isStylesheet(url);
     }
 
     private static void onPlatformSchemeChanged() {

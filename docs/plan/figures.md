@@ -7,12 +7,12 @@ Every number the plan states is derived here from the tree. Regenerate with
 | Figure | Value |
 |---|---|
 | nbfx modules | 77 |
-| nbfx source files | 1050 |
+| nbfx source files | 1055 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 28 |
 | modules with `apichanges.xml` | 23 |
-| distinct `OpenIDE-Module-Specification-Version` values | 10: 1.0, 1.1, 1.11, 1.12, 1.13, 1.14, 1.2, 1.31, 1.6, 2.8 |
+| distinct `OpenIDE-Module-Specification-Version` values | 10: 1.0, 1.1, 1.11, 1.13, 1.14, 1.2, 1.3, 1.31, 1.6, 2.8 |
 | public `Fx*` types (total) | 4 |
 | public `Fx*` types in exporting modules | 0 |
 | files constructing TreeView/TreeTableView/TableView/ListView | 31 |
@@ -24,7 +24,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |
 | files using `NbBundle` | 221 |
 | `Bundle.properties` files | 79 |
-| test files | 260 |
+| test files | 263 |
 | modules with tests | 54 of 77 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |

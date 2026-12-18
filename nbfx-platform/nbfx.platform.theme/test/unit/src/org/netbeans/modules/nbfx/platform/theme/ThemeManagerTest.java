@@ -28,16 +28,21 @@ import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
 import org.junit.Test;
+import org.netbeans.api.nbfx.layer.LayerPaths;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemePolicy;
 import org.netbeans.api.nbfx.theme.ThemeScope;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
+import org.netbeans.modules.nbfx.platform.theme.impl.ThemeResources;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.filesystems.FileObject;
+import org.openide.filesystems.FileUtil;
 import org.openide.util.Lookup;
 import org.openide.util.NbPreferences;
 
@@ -67,6 +72,115 @@ public class ThemeManagerTest {
             return null;
         });
         JavaFxTestSupport.hideWindows();
+    }
+
+    @Test
+    public void registeredThemeParticipatesInDiscoveryLiveApplicationScopesAndPolicies()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            String id = "custom-registered-dark-" + System.nanoTime();
+            FileObject entry = registerTheme(id, "Registered Dark", ThemeMode.DARK);
+            try {
+                URL registeredUrl = ThemeManagerTest.class.getResource("registered-theme.css");
+                assertNotNull("registered theme stylesheet", registeredUrl);
+                String registered = registeredUrl.toExternalForm();
+
+                assertTrue("registered theme is listed", NbfxTheme.themes().contains(id));
+                Theme listed = manager.themes().stream().filter(theme -> id.equals(theme.id()))
+                        .findFirst().orElseThrow();
+                assertEquals("Registered Dark", listed.displayName());
+                assertEquals(ThemeMode.DARK, listed.mode());
+                assertNotNull(listed.tokens().color("-nbfx-accent"));
+                assertEquals(registered,
+                        ThemeResources.resolve(listed.stylesheets().get(0)).toExternalForm());
+
+                manager.setTheme(id);
+                Theme active = manager.theme().getValue();
+                assertEquals(id, active.id());
+                assertEquals("Registered Dark", active.displayName());
+                assertEquals(ThemeMode.DARK, active.mode());
+                assertEquals(ThemeMode.DARK, manager.mode());
+                assertEquals(Color.web("#1A2B3C"), active.tokens().color("-nbfx-accent").orElseThrow());
+                assertEquals("#1A2B3C", active.tokens().value("-nbfx-accent-text").orElseThrow());
+
+                Scene scene = new Scene(new StackPane(), 200, 100);
+                manager.attach(scene);
+                assertTrue(scene.getStylesheets().contains(registered));
+                assertEquals(registered,
+                        scene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
+                assertEquals(ColorScheme.DARK, scene.getPreferences().getColorScheme());
+
+                manager.setTheme("light");
+                assertFalse("switching away removes the registered stylesheet",
+                        scene.getStylesheets().contains(registered));
+                manager.setTheme(id);
+                assertTrue(scene.getStylesheets().contains(registered));
+
+                Pane root = new Pane();
+                ThemeScope live = manager.createScope(root);
+                try {
+                    assertEquals(id, live.theme().id());
+                    assertTrue(root.getStylesheets().contains(registered));
+                    assertEquals(Color.web("#1A2B3C"),
+                            live.tokens().color("-nbfx-accent").orElseThrow());
+                } finally {
+                    live.close();
+                }
+                assertFalse(root.getStylesheets().contains(registered));
+
+                Pane explicitRoot = new Pane();
+                ThemeScope explicit = manager.createScope(explicitRoot, listed);
+                try {
+                    assertEquals(id, explicit.theme().id());
+                    assertTrue(explicitRoot.getStylesheets().contains(registered));
+                } finally {
+                    explicit.close();
+                }
+                assertFalse(explicitRoot.getStylesheets().contains(registered));
+
+                NbPreferences.forModule(NbfxTheme.class).remove("theme");
+                NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+                AccentSchemes.clear();
+                ThemePolicy fixed = new ThemePolicy("product:registered", id, ThemeMode.DARK,
+                        false, List.of("default"));
+                manager.configure(fixed);
+                assertEquals(id, manager.theme().getValue().id());
+                assertEquals("Registered Dark", manager.theme().getValue().displayName());
+                assertEquals(ThemeMode.DARK, manager.mode());
+                assertThrows(IllegalStateException.class, () -> manager.setTheme("light"));
+
+                manager.configure(new ThemePolicy("test:open", "light", ThemeMode.SYSTEM, true,
+                        List.of("default", "teal", "purple", "amber")));
+                manager.setTheme(id);
+                assertEquals(id, manager.theme().getValue().id());
+                assertEquals(ThemeMode.DARK, manager.mode());
+            } finally {
+                if (entry != null) {
+                    try {
+                        entry.delete();
+                    } catch (java.io.IOException ex) {
+                        throw new AssertionError(ex);
+                    }
+                }
+            }
+            return null;
+        });
+    }
+
+    private static FileObject registerTheme(String id, String displayName, ThemeMode mode) {
+        try {
+            FileObject folder = FileUtil.createFolder(FileUtil.getConfigRoot(), LayerPaths.THEMES);
+            FileObject file = folder.createData(id);
+            file.setAttribute("owner", ThemeManagerTest.class.getName());
+            file.setAttribute("stylesheet", "registered-theme.css");
+            file.setAttribute("mode", mode.name());
+            file.setAttribute("displayName", displayName);
+            return file;
+        } catch (java.io.IOException ex) {
+            throw new AssertionError(ex);
+        }
     }
 
     @Test

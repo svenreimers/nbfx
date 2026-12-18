@@ -52,7 +52,7 @@
       <li>Read typed tokens (colors, lengths, numbers, fonts) for Canvas/3D/HUD content.</li>
       <li>Apply a theme to a subtree through ThemeScope without mutating the host scene.</li>
       <li>Let embedded content discover a host-owned theme via HostTheme.</li>
-      <li>Resolve one product ThemePolicy by id and register CSS token defaults.</li></ul></p>
+      <li>Resolve one product ThemePolicy by id and register CSS token defaults or concrete themes.</li></ul></p>
   </answer>
 
   <answer id="arch-quality">
@@ -75,12 +75,13 @@
 
   <answer id="lookup-register">
     <p>Products register a no-argument <code>ThemePolicyProvider</code> service; modules register
-      <code>ThemeTokenProvider</code> services or <code>@ThemeTokenRegistration</code> entries.
-      Priorities and superseding are unsupported.</p>
+      <code>ThemeTokenProvider</code> services, <code>@ThemeTokenRegistration</code> entries or
+      <code>@ThemeRegistration</code> themes. Priorities and superseding are unsupported.</p>
   </answer>
 
   <answer id="resources-layer">
     <p><code>@ThemeTokenRegistration</code> writes <code>NbFx/ThemeTokens/&lt;id&gt;</code> metadata
+      and <code>@ThemeRegistration</code> writes <code>NbFx/Themes/&lt;id&gt;</code> metadata,
       resolved by the theme implementation.</p>
   </answer>
 
