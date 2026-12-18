@@ -61,8 +61,8 @@ import org.netbeans.api.nbfx.shell.ShellBranding;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.spi.nbfx.shell.WindowPane;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
 import org.netbeans.modules.nbfx.platform.docking.DropTarget;
 import javafx.application.Platform;
@@ -3041,7 +3041,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                         scene.getStylesheets().add(0, STYLESHEET);
                     }
                     if (Docking.appliesTheme()) {
-                        NbfxTheme.apply(scene);
+                        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+                        if (manager == null) {
+                            throw new IllegalStateException(
+                                    "ThemeManager service is required to theme pane scenes");
+                        }
+                        manager.attach(scene);
                     }
                     tabPane.sceneProperty().removeListener(this);
                 }

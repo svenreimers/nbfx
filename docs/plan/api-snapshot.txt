@@ -306,9 +306,6 @@ org.netbeans.api.nbfx.wizard.WizardEntry
 org.netbeans.api.nbfx.wizard.WizardPanel
 org.netbeans.api.nbfx.wizard.WizardRegistration
 org.netbeans.api.nbfx.wizard.WizardRegistry
-org.netbeans.modules.nbfx.platform.theme.NbfxTheme
-org.netbeans.modules.nbfx.platform.theme.ThemeMenuFactory
-org.netbeans.modules.nbfx.platform.theme.ThemeTokenRegistry
 org.netbeans.spi.nbfx.editor.BaseLexDecorationProcessor
 org.netbeans.spi.nbfx.editor.BaseSyntaxDecorator
 org.netbeans.spi.nbfx.editor.CachingBreadcrumbsProvider

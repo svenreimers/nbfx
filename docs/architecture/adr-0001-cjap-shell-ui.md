@@ -756,8 +756,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
 
 - `api.theme` is the public contract owner; the old public package in `platform.theme` moves there
   without split packages, and `platform.theme` keeps only its implementation package plus the
-  temporary public `NbfxTheme` adapter (which remains exported until migration and is documented as
-  a legacy adapter). The API module is toolkit-facing T2-FX, depends only on `api.resources` and
+  legacy `NbfxTheme` adapter (internalized in C6-3; no public package is exported by
+  `platform.theme`). The API module is toolkit-facing T2-FX, depends only on `api.resources` and
   JavaFX, and owns no engine state, CSS parsing or file I/O.
 - One stateful engine remains: `DefaultThemeManager` wraps the existing theme engine's preferences,
   bundled/user theme discovery, OS color-scheme following and window/scene application; legacy
@@ -783,9 +783,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changes reapply through the engine and update observable themes/scopes live; scopes follow
   manager changes and are idempotent on close; the embedded shell still never installs the legacy
   theme by itself.
-- Known follow-up kept explicit: production call sites still use legacy static `NbfxTheme` (including
-  editor/completion popups and the View > Theme menu), `@ThemeRegistration` is contract-only,
-  product `themePolicyId` is not yet wired into the manager, and `platform.design` has not started.
+- Known follow-up kept explicit: `@ThemeRegistration` is contract-only, product `themePolicyId`
+  is not yet wired into the manager, and `platform.design` has not started. C6-3 migrates the
+  production call sites (including editor/completion popups) and removes the exported theme runtime
+  package; `NbfxTheme` remains an internal engine facade for the bundled engine.
 
 ### 23. Review resolution: embedded host theme scopes
 
@@ -805,6 +806,30 @@ split/minimize/maximize/drop behavior and tests are preserved.
   embedded root while keeping their own scene theme untouched; absent `HostTheme` remains neutral
   and lets the host style the scene or returned stylesheets itself. The host theme is a snapshot;
   live host-theme changes are a follow-up to the `HostTheme` contract (observable host theme).
+
+### 24. Review resolution: theme call-site migration and internalized runtime
+
+- `ThemeManager` separates application-wide installation from scene/dialog attachment:
+  `install()`/`dispose()`/`isInstalled()` own OS-scheme and window-following lifecycle, while
+  `attach` methods apply the active theme to a given window, scene or dialog pane and track live
+  changes. `attach(Scene)` never installs global following; `attachIfInstalled` is a no-op for
+  optional components when no application theme is installed, keeping embedded hosts neutral.
+- `SCENE_THEME_PROPERTY` is the public scene-property signal for components that cache resolved CSS
+  colors. `CodeEditor` and `ConsolePane` listen to it; completion/breadcrumb popups, `CodeEditor`
+  attach, and `ProjectProblemsUi` use `attachIfInstalled`; `ShellApplication` is the sole owner of
+  `install`/`dispose` for standalone windows and shell dialogs/custom windows/panes attach via the
+  manager; the internal View > Theme menu uses the manager for mode, theme and accent
+  selection. The embedded shell continues to use explicit `HostTheme` scopes and never calls install.
+- `platform.theme` 1.2 removes its implementation package from `<public-packages>`; consumers
+  declare `api.theme` as their compile API dependency and keep `platform.theme` as runtime
+  implementation (the module's service and bundled resources). `NbfxTheme`, `ThemeTokenRegistry`
+  and `ThemeMenuFactory` are internal implementation; `NbfxTheme.apply` no longer implicitly
+  installs global listeners. Existing internal theme-engine tests remain package tests and
+  `ThemeManager` tests cover lifecycle/attachment/neutral hooks.
+- UX review: standalone shell/editor/output/dialog flows keep live theme updates and dialog
+  theming; embedded hosts and their editor/popup/dialog children no longer install or mutate a
+  host theme. In embedded mode without a `HostTheme` or explicit stylesheet, component CSS tokens
+  remain intentionally unresolved until the host supplies its theme.
 
 ## Consequences
 

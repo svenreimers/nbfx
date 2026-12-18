@@ -31,6 +31,7 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
@@ -100,6 +101,23 @@ public final class DefaultThemeManager implements ThemeManager {
     }
 
     @Override
+    public void install() {
+        requireFxThread();
+        NbfxTheme.install();
+    }
+
+    @Override
+    public void dispose() {
+        requireFxThread();
+        NbfxTheme.dispose();
+    }
+
+    @Override
+    public boolean isInstalled() {
+        return NbfxTheme.isInstalled();
+    }
+
+    @Override
     public List<Theme> themes() {
         List<Theme> result = new ArrayList<>();
         for (String id : NbfxTheme.themes()) {
@@ -113,6 +131,11 @@ public final class DefaultThemeManager implements ThemeManager {
     @Override
     public List<String> accentSchemes() {
         return AccentSchemes.schemes();
+    }
+
+    @Override
+    public ThemeMode mode() {
+        return NbfxTheme.mode();
     }
 
     @Override
@@ -169,6 +192,13 @@ public final class DefaultThemeManager implements ThemeManager {
         requireFxThread();
         Objects.requireNonNull(scene, "scene");
         NbfxTheme.apply(scene);
+    }
+
+    @Override
+    public void attach(DialogPane dialogPane) {
+        requireFxThread();
+        Objects.requireNonNull(dialogPane, "dialogPane");
+        NbfxTheme.apply(dialogPane);
     }
 
     @Override

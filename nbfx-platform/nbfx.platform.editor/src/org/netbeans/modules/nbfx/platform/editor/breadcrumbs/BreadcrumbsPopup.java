@@ -20,7 +20,8 @@ package org.netbeans.modules.nbfx.platform.editor.breadcrumbs;
 
 import org.netbeans.api.nbfx.breadcrumbs.BreadcrumbElement;
 import org.netbeans.api.nbfx.editor.ElementIcons;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import javafx.scene.Node;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -86,7 +87,10 @@ final class BreadcrumbsPopup extends PopupControl {
                 BreadcrumbsPopup.class.getResource("breadcrumbs-popup.css")).toExternalForm());
         getStyleClass().add("breadcrumbs-popup");
         getScene().setRoot(root);
-        NbfxTheme.apply(getScene());
+        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+        if (manager != null) {
+            manager.attachIfInstalled(getScene());
+        }
     }
 
     /**

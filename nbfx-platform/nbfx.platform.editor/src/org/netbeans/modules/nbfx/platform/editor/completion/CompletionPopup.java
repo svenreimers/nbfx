@@ -21,7 +21,8 @@ package org.netbeans.modules.nbfx.platform.editor.completion;
 import org.netbeans.api.nbfx.completion.CompletionContext;
 import org.netbeans.api.nbfx.completion.CompletionItem;
 import org.netbeans.api.nbfx.language.SourceElementKind;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Bounds;
@@ -121,7 +122,7 @@ final class CompletionPopup extends PopupControl {
 
         getStyleClass().add("completion-popup");
         getScene().setRoot(root);
-        NbfxTheme.apply(getScene());
+        attachIfInstalled(getScene());
 
         footerWidth = measureFooterWidth();
     }
@@ -362,7 +363,7 @@ final class CompletionPopup extends PopupControl {
         Scene scene = new Scene(group);
         scene.getStylesheets().add(
                 Objects.requireNonNull(CompletionPopup.class.getResource("completion-popup.css")).toExternalForm());
-        NbfxTheme.apply(scene);
+        attachIfInstalled(scene);
         group.applyCss();
         group.layout();
         return (int) Math.ceil(group.getLayoutBounds().getWidth());
@@ -444,5 +445,13 @@ final class CompletionPopup extends PopupControl {
             virtualFlow.scrollTo(index);
         }
 
+    }
+
+    /** Applies the application theme when installed; embedded mode leaves the popup untouched. */
+    private static void attachIfInstalled(Scene scene) {
+        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+        if (manager != null) {
+            manager.attachIfInstalled(scene);
+        }
     }
 }

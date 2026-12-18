@@ -48,6 +48,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 import javafx.util.Subscription;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
 import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
@@ -85,7 +86,7 @@ public final class NbfxTheme {
      * whenever the theme changes, so a component that caches resolved colors (the rich text
      * area's styled segments do) can listen to {@code scene.getProperties()} and rebuild.
      */
-    public static final String THEME_URL_KEY = "nbfx.theme.url";
+    public static final String THEME_URL_KEY = ThemeManager.SCENE_THEME_PROPERTY;
     private static final String THEMES_RESOURCE = "themes/";
 
     private static final Logger LOG = Logger.getLogger(NbfxTheme.class.getName());
@@ -236,6 +237,11 @@ public final class NbfxTheme {
         } catch (RuntimeException | LinkageError | AssertionError ex) {
             LOG.log(Level.WARNING, "Cannot theme the window " + window + "; the others are themed", ex);
         }
+    }
+
+    /** Whether application-wide theme listeners are currently installed. */
+    public static synchronized boolean isInstalled() {
+        return platformSubscription != null;
     }
 
     /**
@@ -525,11 +531,11 @@ public final class NbfxTheme {
      * Applies the common control styles, the component token defaults and then the current theme
      * to a scene. The common styles go first, the theme keeps its position relative to other
      * stylesheets, such as the brand sheets added after it, and a scene that is already up to date
-     * is not reparsed.
+     * is not reparsed. Application-wide window following is installed separately by
+     * {@link #install()}; applying a scene never installs it.
      */
     public static void apply(Scene scene) {
         Objects.requireNonNull(scene, "scene");
-        install();
         SCENES.put(scene, Boolean.TRUE);
         String theme = current();
         ColorScheme scheme = colorScheme(theme);

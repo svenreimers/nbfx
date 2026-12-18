@@ -44,14 +44,16 @@ import org.netbeans.api.nbfx.usages.UsageContext;
 import org.netbeans.api.nbfx.usages.UsageSources;
 import org.netbeans.modules.nbfx.ide.usages.model.UsagesModel;
 import org.netbeans.modules.nbfx.ide.usages.query.UsagesQuery;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 import org.openide.filesystems.FileObject;
 import org.openide.filesystems.FileUtil;
 import org.openide.util.NbPreferences;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -76,9 +78,13 @@ public class UsagesViewTabsTest {
             for (UsagesQuery query : List.copyOf(model.getQueries())) {
                 model.remove(query);
             }
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager != null) {
+                manager.dispose();
+            }
+            return null;
         });
         JavaFxTestSupport.hideWindows();
-        NbfxTheme.dispose();
         preferences.removeNode();
     }
 
@@ -92,7 +98,9 @@ public class UsagesViewTabsTest {
             docked.setOrientation(Orientation.VERTICAL);
             Stage stage = new Stage();
             Scene scene = new Scene(docked, 900, 600);
-            NbfxTheme.apply(scene);
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.attach(scene);
             stage.setScene(scene);
             stage.show();
             docked.applyCss();

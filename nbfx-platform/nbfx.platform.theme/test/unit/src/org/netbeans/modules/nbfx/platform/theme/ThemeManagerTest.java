@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.scene.Scene;
+import javafx.scene.control.DialogPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -79,6 +80,7 @@ public class ThemeManagerTest {
             }
 
             manager.setMode(ThemeMode.LIGHT);
+            assertEquals(ThemeMode.LIGHT, manager.mode());
             manager.setTheme("light");
             Theme light = manager.theme().getValue();
             assertNotNull(light);
@@ -145,6 +147,47 @@ public class ThemeManagerTest {
             } finally {
                 stage.close();
             }
+            return null;
+        });
+    }
+
+    @Test
+    public void installDisposeAndAttachIfInstalledControlApplicationTheming()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setTheme("light");
+            manager.setAccentScheme("default");
+            assertFalse("clean application installation", manager.isInstalled());
+
+            Scene scene = new Scene(new StackPane(), 200, 100);
+            manager.attachIfInstalled(scene);
+            assertTrue("uninstalled manager leaves scenes untouched",
+                    scene.getStylesheets().isEmpty());
+
+            manager.install();
+            manager.install();
+            assertTrue("install is idempotent", manager.isInstalled());
+            manager.attachIfInstalled(scene);
+            String lightUrl = NbfxTheme.class.getResource("themes/light.css").toExternalForm();
+            assertTrue(scene.getStylesheets().contains(lightUrl));
+            assertEquals("scene property announces the applied theme",
+                    lightUrl, scene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
+
+            DialogPane pane = new DialogPane();
+            Scene dialogScene = new Scene(pane, 200, 100);
+            manager.attach(pane);
+            assertTrue(dialogScene.getStylesheets().contains(lightUrl));
+
+            manager.dispose();
+            manager.dispose();
+            assertFalse("dispose is idempotent", manager.isInstalled());
+            Scene later = new Scene(new StackPane(), 100, 100);
+            manager.attachIfInstalled(later);
+            assertTrue("disposed manager leaves later scenes untouched",
+                    later.getStylesheets().isEmpty());
             return null;
         });
     }
@@ -297,6 +340,7 @@ public class ThemeManagerTest {
     public void uiMutationRequiresFxThread() throws InterruptedException {
         AtomicReference<Pane> rootRef = new AtomicReference<>();
         AtomicReference<Scene> sceneRef = new AtomicReference<>();
+        AtomicReference<DialogPane> dialogRef = new AtomicReference<>();
         AtomicReference<ThemeScope> scopeRef = new AtomicReference<>();
         JavaFxTestSupport.onFx(() -> {
             ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
@@ -306,6 +350,7 @@ public class ThemeManagerTest {
             Pane root = new Pane();
             rootRef.set(root);
             sceneRef.set(new Scene(new StackPane(), 100, 100));
+            dialogRef.set(new DialogPane());
             scopeRef.set(manager.createScope(root));
             return null;
         });
@@ -317,6 +362,9 @@ public class ThemeManagerTest {
         assertThrows(IllegalStateException.class, () -> manager.setMode(ThemeMode.DARK));
         assertThrows(IllegalStateException.class, () -> manager.setAccentScheme("teal"));
         assertThrows(IllegalStateException.class, () -> manager.attach(sceneRef.get()));
+        assertThrows(IllegalStateException.class, () -> manager.attach(dialogRef.get()));
+        assertThrows(IllegalStateException.class, manager::install);
+        assertThrows(IllegalStateException.class, manager::dispose);
         assertThrows(IllegalStateException.class, () -> manager.createScope(root));
         assertThrows(IllegalStateException.class, () -> manager.createScope(root, scope.theme()));
         assertThrows(IllegalStateException.class, () -> scope.setTheme(scope.theme()));

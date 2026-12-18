@@ -135,9 +135,12 @@
                         <compile-dependency/>
                     </test-dependency>
                     <test-dependency>
+                        <code-name-base>org.netbeans.modules.nbfx.api.theme</code-name-base>
+                        <compile-dependency/>
+                    </test-dependency>
+                    <test-dependency>
                         <code-name-base>org.netbeans.modules.nbfx.platform.theme</code-name-base>
                         <recursive/>
-                        <compile-dependency/>
                     </test-dependency>
                 </test-type>
             </test-dependencies>

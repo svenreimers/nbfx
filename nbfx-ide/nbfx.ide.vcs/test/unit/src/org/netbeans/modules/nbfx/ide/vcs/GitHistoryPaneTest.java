@@ -60,9 +60,10 @@ import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.FileRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.MoreRow;
 import org.netbeans.modules.nbfx.ide.vcs.HistoryRows.Row;
 import org.netbeans.modules.nbfx.ide.vcs.model.VcsChangeKind;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.ide.diff.DiffPanel;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 import org.openide.util.NbPreferences;
 
 import static org.junit.Assert.assertEquals;
@@ -110,11 +111,19 @@ public class GitHistoryPaneTest {
 
     @After
     public void hideWindows() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager != null) {
+                manager.dispose();
+            }
+            return null;
+        });
         JavaFxTestSupport.hideWindows();
         // Forgets the scenes a themed test tracked, its listeners, and the theme it chose.
-        NbfxTheme.dispose();
-        NbPreferences.forModule(NbfxTheme.class).remove("theme");
-        NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+        NbPreferences.root().node("org/netbeans/modules/nbfx/platform/theme")
+                .remove("theme");
+        NbPreferences.root().node("org/netbeans/modules/nbfx/platform/theme")
+                .remove("themeMode");
     }
 
     @Test
@@ -729,10 +738,13 @@ public class GitHistoryPaneTest {
      */
     private static void themed(GitHistoryPane pane) throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
-            NbfxTheme.setTheme("dark");
-            NbfxTheme.apply(pane.getScene());
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.setTheme("dark");
+            manager.attach(pane.getScene());
             pane.applyCss();
             pane.layout();
+            return null;
         });
     }
 

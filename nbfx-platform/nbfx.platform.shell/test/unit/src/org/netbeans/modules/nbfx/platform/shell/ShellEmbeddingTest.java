@@ -62,8 +62,6 @@ import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemeTokens;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
-import org.netbeans.modules.nbfx.platform.theme.ThemeTokenRegistry;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -87,6 +85,10 @@ public class ShellEmbeddingTest {
     @Test
     public void mountsInHostSceneWithoutInstallingTheme() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.dispose();
+            assertFalse("test starts with no application theme installed", manager.isInstalled());
             StackPane hostRoot = new StackPane();
             Scene hostScene = new Scene(hostRoot, 800, 600);
             String hostTheme = NbfxTabPane.class.getResource("dialogs.css").toExternalForm();
@@ -94,6 +96,8 @@ public class ShellEmbeddingTest {
             ShellEmbedding embedding = ShellEmbedding.open();
             boolean closed = false;
             try {
+                assertFalse("embedded open must not install the application theme",
+                        manager.isInstalled());
                 assertNotNull(embedding.root());
                 assertNull("embedded root starts unparented", embedding.root().getParent());
                 ShellContext context = embedding.context();
@@ -117,7 +121,7 @@ public class ShellEmbeddingTest {
                 assertTrue("component stylesheet precedes host theme",
                         sheets.indexOf(NbfxTabPane.stylesheet()) < sheets.indexOf(hostTheme));
                 assertNull("embedded shell must not install the NBFX theme",
-                        hostScene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+                        hostScene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
                 assertFalse("embedded shell must not apply NBFX theme stylesheets",
                         sheets.stream().anyMatch(sheet ->
                                 sheet.contains("/themes/") || sheet.contains("impl/controls.css")
@@ -132,11 +136,13 @@ public class ShellEmbeddingTest {
                 Scene customScene = custom.window().getScene();
                 assertTrue(customScene.getStylesheets().contains(NbfxTabPane.stylesheet()));
                 assertNull("embedded custom windows use the host theme",
-                        customScene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+                        customScene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
                 custom.close();
 
                 embedding.close();
                 closed = true;
+                assertFalse("embedded close must not install the application theme",
+                        manager.isInstalled());
                 assertNull("close detaches the root", embedding.root().getParent());
                 assertTrue(hostRoot.getChildren().isEmpty());
                 assertNull("close clears the active runtime", Docking.runtime());
@@ -222,17 +228,17 @@ public class ShellEmbeddingTest {
                 Parent root = (Parent) embedding.root();
                 assertTrue("host theme is applied as a scope",
                         root.getStyleClass().contains("nbfx-theme-scope"));
-                String controlsUrl = NbfxTheme.class.getResource("impl/controls.css")
-                        .toExternalForm();
-                String darkUrl = NbfxTheme.class.getResource("themes/dark.css")
-                        .toExternalForm();
+                String controlsUrl = resource(
+                        "org/netbeans/modules/nbfx/platform/theme/impl/controls.css");
+                String darkUrl = themeStylesheet(dark);
                 assertTrue(root.getStylesheets().contains(controlsUrl));
                 assertTrue(root.getStylesheets().contains(darkUrl));
-                assertTrue(root.getStylesheets().containsAll(ThemeTokenRegistry.stylesheets()));
+                assertTrue(root.getStylesheets().contains(resource(
+                        "org/netbeans/modules/nbfx/platform/theme/impl/defaults.css")));
                 assertEquals("host scene stylesheets untouched",
                         hostSheets, hostScene.getStylesheets());
                 assertNull("embedded shell must not theme the host scene",
-                        hostScene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+                        hostScene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
 
                 hostRoot.getChildren().add(embedding.root());
                 assertFalse("host theme stays scoped, not on the scene",
@@ -298,8 +304,8 @@ public class ShellEmbeddingTest {
                 assertTrue("host resource reference resolves on the embedded root",
                         root.getStylesheets().contains(customSheet));
                 assertFalse("built-in theme is not forced over the host theme",
-                        root.getStylesheets().contains(NbfxTheme.class
-                                .getResource("themes/dark.css").toExternalForm()));
+                        root.getStylesheets().contains(resource(
+                                "org/netbeans/modules/nbfx/platform/theme/themes/dark.css")));
                 embedding.close();
                 closed = true;
                 assertFalse(root.getStylesheets().contains(customSheet));
@@ -338,6 +344,16 @@ public class ShellEmbeddingTest {
             opened.get().close();
             return null;
         });
+    }
+
+    private static String themeStylesheet(Theme theme) {
+        return resource(theme.stylesheets().get(0).path());
+    }
+
+    private static String resource(String path) {
+        java.net.URL url = ShellEmbeddingTest.class.getClassLoader().getResource(path);
+        assertNotNull("resource " + path, url);
+        return url.toExternalForm();
     }
 
     private static Product product() {

@@ -8,7 +8,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 |---|---|
 | nbfx modules | 77 |
 | nbfx source files | 1049 |
-| modules exporting packages (`<public-packages>`) | 54 |
+| modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
 | modules with `arch.xml` | 28 |
 | modules with `apichanges.xml` | 23 |
@@ -18,7 +18,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files constructing TreeView/TreeTableView/TableView/ListView | 31 |
 | files mentioning a TreeView/TreeTableView/TableView/ListView | 42 |
 | `.subscribe(` call sites | 219 |
-| files mentioning `dispose()` | 83 |
+| files mentioning `dispose()` | 85 |
 | modules importing `org.netbeans.api.java.source` | 5: nbfx.java.editor, nbfx.java.model, nbfx.java.navigation, nbfx.java.navigation.structure, nbfx.java.usages |
 | files importing `org.netbeans.api.java.source` | 47 |
 | files touching the Java semantic surface (`java.source`, `api.java.*`, `com.sun.source`, `libs.javacapi`) | 63 |

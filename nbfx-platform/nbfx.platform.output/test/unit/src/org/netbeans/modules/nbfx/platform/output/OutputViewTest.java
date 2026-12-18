@@ -61,7 +61,8 @@ import org.netbeans.api.nbfx.output.ConsolePanel;
 import org.netbeans.api.nbfx.output.ConsoleRun;
 import org.netbeans.api.nbfx.output.OutputConsole;
 import org.netbeans.api.nbfx.output.OutputKind;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import org.openide.util.RequestProcessor;
 import org.openide.util.test.MockLookup;
 
@@ -327,7 +328,7 @@ public class OutputViewTest {
                 }
             });
             try {
-                scene.getProperties().put(NbfxTheme.THEME_URL_KEY, "file:/theme/dark.css");
+                scene.getProperties().put(ThemeManager.SCENE_THEME_PROPERTY, "file:/theme/dark.css");
                 assertEquals(1, restyles.get());
             } finally {
                 stage.hide();
@@ -521,7 +522,9 @@ public class OutputViewTest {
 
     /** Gives the scene the theme, as the application does: output.css only names theme tokens. */
     private static Scene themed(Scene scene) {
-        NbfxTheme.apply(scene);
+        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+        assertNotNull("ThemeManager service", manager);
+        manager.attach(scene);
         return scene;
     }
 
