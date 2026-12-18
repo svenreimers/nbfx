@@ -23,7 +23,8 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Stage;
 import javafx.stage.Window;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 
 /**
@@ -51,7 +52,12 @@ final class ShellDialogSupport {
             pane.getStylesheets().add(STYLESHEET);
         }
         if (Docking.appliesTheme()) {
-            NbfxTheme.apply(pane);
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager == null) {
+                throw new IllegalStateException(
+                        "ThemeManager service is required to theme shell dialogs");
+            }
+            manager.attach(pane);
         }
     }
 

@@ -41,9 +41,9 @@ import javafx.stage.FileChooser;
 import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import org.netbeans.api.nbfx.output.OutputKind;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.dialogs.ErrorReporter;
 import org.netbeans.modules.nbfx.platform.output.OutputCommands.ConsoleCommand;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.openide.util.NbBundle;
 import org.openide.util.RequestProcessor;
 
@@ -76,7 +76,7 @@ final class ConsolePane extends StackPane {
 
     /** Recolours the text when the scene's theme changes, as the code editor does. */
     private final MapChangeListener<Object, Object> themeListener = change -> {
-        if (NbfxTheme.THEME_URL_KEY.equals(change.getKey()) && change.wasAdded()) {
+        if (ThemeManager.SCENE_THEME_PROPERTY.equals(change.getKey()) && change.wasAdded()) {
             text.refreshStyles();
         }
     };

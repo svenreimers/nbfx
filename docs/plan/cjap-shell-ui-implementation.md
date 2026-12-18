@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation and embedded `HostTheme` scopes landed; legacy theme engine retained behind the manager) | full legacy `NbfxTheme` call-site migration and removal of its public static surface, `@ThemeRegistration`, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, and legacy call-site migration/internalized `NbfxTheme` landed) | `@ThemeRegistration`, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -68,10 +68,11 @@ preserved for `defaultViewRole`, and extra groups/slots are empty startup placeh
 startup completes. The remaining T2 items are overlays and final API-surface cleanup (downstream
 cluster/kit build validation/template wiring remains CJAP-7). CJAP-3 has started: `api.theme` owns
 the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
-`ThemeScope` over the existing engine; the remaining CJAP-3 work migrates legacy `NbfxTheme` callers
-(which also makes editor components theme-neutral for embedded hosts), adds theme
-registration/`HostTheme` wiring and the `platform.design` kit. The PR #308 docking-policy review was
-resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
+`ThemeScope` over the existing engine. Production call sites are migrated to
+`ThemeManager`/`ThemeScope`/theme-neutral `attachIfInstalled`, and `platform.theme` exports no public
+package; remaining CJAP-3 work is `@ThemeRegistration`, product theme-policy wiring, the
+main/detached/dialog/popup live matrix and the `platform.design` kit. The PR #308 docking-policy review
+was resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
 redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops,
 group moves, cross-area and redock, and documented area-less target/floating semantics.
 
@@ -624,10 +625,14 @@ enforcement) and typed CSS token snapshots over registered component defaults; b
 accent overlays (`default`, `teal`, `purple`, `amber`, AA contrast tested across all bundled themes)
 apply live through the existing engine. The embedded shell consumes a lookup-provided `HostTheme`
 through an explicit root scope without touching the host scene, and custom theme resource
-references resolve through the platform classloader. The legacy `NbfxTheme` static class remains a
-temporary compatibility adapter over the same engine. Remaining:
-migrate all call sites and remove the public static surface, `@ThemeRegistration` discovery,
-product `themePolicyId` wiring, main/detached/dialog/popup live test matrix and `platform.design`.
+references resolve through the platform classloader. The legacy `NbfxTheme` static class remains an
+internal engine facade and is no longer exported. The migration slice adds `ThemeManager.install`/
+`dispose`/`isInstalled`, `attach(DialogPane)`, `attachIfInstalled` and `SCENE_THEME_PROPERTY`; shell
+windows/dialogs attach through the manager, editor/output/popup/dialog components use the neutral
+hooks, module dependencies expose only the `api.theme` contracts (with `platform.theme` as runtime
+implementation), and `platform.theme` 1.2 removes its exported package from the API snapshot.
+Remaining: `@ThemeRegistration` discovery, product `themePolicyId` wiring, main/detached/dialog/
+popup live test matrix and `platform.design`.
 
 #### T6.2 — Default design system
 
@@ -701,8 +706,8 @@ Acceptance: full build/test green on new APIs.
 #### T8.2 — Delete old APIs
 
 - Delete `ShellBranding`, `ShellChromeProvider`, `WindowPane*`, `ViewLocation`, old window/layout
-  state APIs, public `Docking`/`AppState`/`SessionRestorer`, public `NbfxTheme`, duplicate `view`
-  package and editor-specific context contributors.
+  state APIs, public `Docking`/`AppState`/`SessionRestorer`, internal legacy theme facade, duplicate
+  `view` package and editor-specific context contributors.
 
 Acceptance: old symbols are absent; API snapshot reflects target only.
 

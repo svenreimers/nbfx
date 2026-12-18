@@ -22,16 +22,25 @@ import java.util.List;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 
 /**
  * Application theme manager: the available themes, the live active theme, mode/accent selection,
- * scene/window attachment and scoped subtree themes. The manager is published as a service; all
- * UI-mutating methods must run on the JavaFX Application Thread and reject other threads.
+ * application installation, scene/window/dialog attachment and scoped subtree themes. The manager
+ * is published as a service; all UI-mutating methods must run on the JavaFX Application Thread and
+ * reject other threads.
  *
  * @since 1.0
  */
 public interface ThemeManager {
+
+    /**
+     * Scene property holding the active theme stylesheet URL when a theme is applied to the scene.
+     * Components that cache CSS colors listen for changes of this property. The value is removed
+     * when no theme stylesheet is available.
+     */
+    String SCENE_THEME_PROPERTY = "nbfx.theme.url";
 
     /** The live active theme, including the effective mode and accent scheme. */
     ObservableValue<Theme> theme();
@@ -42,6 +51,9 @@ public interface ThemeManager {
     /** The available accent scheme ids in stable order, with {@code default} first. */
     List<String> accentSchemes();
 
+    /** The configured color-mode selection ({@code SYSTEM}, {@code LIGHT} or {@code DARK}). */
+    ThemeMode mode();
+
     /** Selects a theme by id; an unknown id is an error. */
     void setTheme(String id);
 
@@ -51,11 +63,66 @@ public interface ThemeManager {
     /** Selects a shipped accent scheme; the default scheme id is {@code default}. */
     void setAccentScheme(String id);
 
-    /** Applies the active theme to a window and keeps it following live changes. */
+    /**
+     * Installs application-wide theme application: follows the OS color scheme and applies the
+     * active theme to windows shown later. Idempotent; must run on the JavaFX Application Thread.
+     * Embedded hosts do not call this method.
+     */
+    void install();
+
+    /**
+     * Releases application-wide theme listeners and tracked scenes. Idempotent; must run on the
+     * JavaFX Application Thread.
+     */
+    void dispose();
+
+    /**
+     * Whether application-wide theme application is installed by {@link #install()}.
+     *
+     * @return {@code true} while installed
+     */
+    boolean isInstalled();
+
+    /**
+     * Applies the active theme to a window and keeps it following live changes. Must run on the
+     * JavaFX Application Thread.
+     */
     void attach(Window window);
 
-    /** Applies the active theme to a scene and keeps it following live changes. */
+    /**
+     * Applies the active theme to a scene and keeps it following live changes. This does not
+     * install application-wide window following; call {@link #install()} for that. Must run on the
+     * JavaFX Application Thread.
+     */
     void attach(Scene scene);
+
+    /**
+     * Applies the active theme to a dialog pane and its future scene. Must run on the JavaFX
+     * Application Thread.
+     */
+    void attach(DialogPane dialogPane);
+
+    /**
+     * Attaches {@code scene} only when application-wide theme application is installed; otherwise
+     * leaves it untouched. Used by optional popups and dialogs that must stay theme-neutral in
+     * embedded hosts. Must run on the JavaFX Application Thread when installed.
+     */
+    default void attachIfInstalled(Scene scene) {
+        if (isInstalled()) {
+            attach(scene);
+        }
+    }
+
+    /**
+     * Attaches {@code dialogPane} only when application-wide theme application is installed;
+     * otherwise leaves it untouched. Used by optional dialogs that must stay theme-neutral in
+     * embedded hosts. Must run on the JavaFX Application Thread when installed.
+     */
+    default void attachIfInstalled(DialogPane dialogPane) {
+        if (isInstalled()) {
+            attach(dialogPane);
+        }
+    }
 
     /**
      * Creates a theme scope on {@code root} using the manager's active theme; the scope follows

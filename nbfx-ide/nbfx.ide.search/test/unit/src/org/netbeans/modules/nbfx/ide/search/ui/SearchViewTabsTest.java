@@ -35,12 +35,14 @@ import org.netbeans.modules.nbfx.ide.search.model.FindModel;
 import org.netbeans.modules.nbfx.ide.search.query.SearchCriteria;
 import org.netbeans.modules.nbfx.ide.search.query.SearchScope;
 import org.netbeans.modules.nbfx.ide.search.query.TextPattern;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
 import org.openide.util.NbPreferences;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -63,9 +65,13 @@ public class SearchViewTabsTest {
     public void hideWindows() throws Exception {
         JavaFxTestSupport.onFx(() -> {
             model.removeAll();
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager != null) {
+                manager.dispose();
+            }
+            return null;
         });
         JavaFxTestSupport.hideWindows();
-        NbfxTheme.dispose();
         preferences.removeNode();
     }
 
@@ -79,7 +85,9 @@ public class SearchViewTabsTest {
             docked.setOrientation(Orientation.VERTICAL);
             Stage stage = new Stage();
             Scene scene = new Scene(docked, 900, 600);
-            NbfxTheme.apply(scene);
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.attach(scene);
             stage.setScene(scene);
             stage.show();
             docked.applyCss();

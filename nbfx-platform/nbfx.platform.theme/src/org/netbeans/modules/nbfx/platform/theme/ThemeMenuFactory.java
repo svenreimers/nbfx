@@ -23,7 +23,10 @@ import javafx.collections.ObservableList;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ToggleGroup;
+import org.netbeans.api.nbfx.theme.Theme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.views.DynamicMenu;
 import org.netbeans.api.nbfx.views.DynamicMenuRegistration;
@@ -59,31 +62,53 @@ public final class ThemeMenuFactory implements DynamicMenu.Factory {
 
         private void refresh() {
             menu.getItems().clear();
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager == null) {
+                return;
+            }
+            Theme active = manager.theme().getValue();
+            ThemeMode selectedMode = manager.mode();
             ToggleGroup modes = new ToggleGroup();
-            RadioMenuItem system = modeItem("Menu.view.theme.system", ThemeMode.SYSTEM, modes);
-            RadioMenuItem light = modeItem("Menu.view.theme.light", ThemeMode.LIGHT, modes);
-            RadioMenuItem dark = modeItem("Menu.view.theme.dark", ThemeMode.DARK, modes);
-            system.setSelected(NbfxTheme.mode() == ThemeMode.SYSTEM);
-            light.setSelected(NbfxTheme.mode() == ThemeMode.LIGHT);
-            dark.setSelected(NbfxTheme.mode() == ThemeMode.DARK);
+            RadioMenuItem system = modeItem("Menu.view.theme.system", ThemeMode.SYSTEM, modes, manager);
+            RadioMenuItem light = modeItem("Menu.view.theme.light", ThemeMode.LIGHT, modes, manager);
+            RadioMenuItem dark = modeItem("Menu.view.theme.dark", ThemeMode.DARK, modes, manager);
+            system.setSelected(selectedMode == ThemeMode.SYSTEM);
+            light.setSelected(selectedMode == ThemeMode.LIGHT);
+            dark.setSelected(selectedMode == ThemeMode.DARK);
             menu.getItems().addAll(system, light, dark);
-            menu.getItems().add(new javafx.scene.control.SeparatorMenuItem());
+            menu.getItems().add(new SeparatorMenuItem());
 
             ToggleGroup themes = new ToggleGroup();
-            String current = NbfxTheme.current();
-            for (String id : NbfxTheme.themes()) {
-                RadioMenuItem item = new RadioMenuItem(NbfxTheme.displayName(id));
+            String currentId = active == null ? null : active.id();
+            for (Theme theme : manager.themes()) {
+                RadioMenuItem item = new RadioMenuItem(theme.displayName());
                 item.setToggleGroup(themes);
-                item.setSelected(id.equals(current));
-                item.setOnAction(event -> NbfxTheme.setTheme(id));
+                item.setSelected(theme.id().equals(currentId));
+                item.setOnAction(event -> manager.setTheme(theme.id()));
                 menu.getItems().add(item);
             }
+
+            menu.getItems().add(new SeparatorMenuItem());
+            Menu accentMenu = new Menu(NbBundle.getMessage(ThemeMenuFactory.class,
+                    "Menu.view.theme.accent"));
+            ToggleGroup accents = new ToggleGroup();
+            String currentAccent = active == null ? null : active.accentScheme();
+            for (String accent : manager.accentSchemes()) {
+                RadioMenuItem item = new RadioMenuItem(NbBundle.getMessage(ThemeMenuFactory.class,
+                        "Menu.view.theme.accent." + accent, accent));
+                item.setToggleGroup(accents);
+                item.setSelected(accent.equals(currentAccent));
+                item.setOnAction(event -> manager.setAccentScheme(accent));
+                accentMenu.getItems().add(item);
+            }
+            menu.getItems().add(accentMenu);
         }
 
-        private static RadioMenuItem modeItem(String key, ThemeMode mode, ToggleGroup group) {
+        private static RadioMenuItem modeItem(String key, ThemeMode mode, ToggleGroup group,
+                ThemeManager manager) {
             RadioMenuItem item = new RadioMenuItem(NbBundle.getMessage(ThemeMenuFactory.class, key));
             item.setToggleGroup(group);
-            item.setOnAction(event -> NbfxTheme.setMode(mode));
+            item.setOnAction(event -> manager.setMode(mode));
             return item;
         }
 

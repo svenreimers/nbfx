@@ -27,7 +27,8 @@ import javafx.scene.control.Tooltip;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.stage.Window;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.openide.util.Lookup;
 
 /**
  * Shared setup for the project problems dialogs: owner window, modality, stylesheet, theme and
@@ -57,8 +58,11 @@ final class ProjectProblemsUi {
             pane.getStylesheets().add(STYLESHEET);
         }
         // The common control styles come with the theme, so the owner's stylesheets are not
-        // copied.
-        NbfxTheme.apply(pane);
+        // copied. An embedded host that has not installed the application theme stays untouched.
+        ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+        if (manager != null) {
+            manager.attachIfInstalled(pane);
+        }
     }
 
     /** The focused showing stage, or the first other showing window, as the dialog owner. */

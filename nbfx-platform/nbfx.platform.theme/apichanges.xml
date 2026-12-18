@@ -70,6 +70,25 @@
                 theme engine and legacy <code>NbfxTheme</code> adapter temporarily until C8.
             </description>
         </change>
+        <change id="theme.internalize-runtime">
+            <api name="netbeansfx_theme"/>
+            <summary>The theme runtime package is no longer public API.</summary>
+            <version major="1" minor="2"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="no" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Removes <code>org.netbeans.modules.nbfx.platform.theme</code> from the module's exported
+                packages. Applications and modules use the <code>api.theme</code> contracts and the
+                <code>ThemeManager</code> service; the legacy static <code>NbfxTheme</code> facade,
+                token registry and menu factory are internal implementation details. Module dependencies
+                on <code>platform.theme</code> remain for the bundled themes, token defaults and the
+                service implementation.
+            </description>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="NbfxTheme"/>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeTokenRegistry"/>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeMenuFactory"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

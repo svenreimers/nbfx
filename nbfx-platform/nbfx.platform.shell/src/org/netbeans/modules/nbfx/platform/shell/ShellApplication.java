@@ -81,10 +81,10 @@ import org.netbeans.api.nbfx.view.ApplicationMenu;
 import org.netbeans.api.nbfx.view.ViewProvider;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.api.nbfx.views.ViewContent;
+import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.content.Content;
 import org.netbeans.api.nbfx.editor.EditorDocument;
 import org.netbeans.modules.nbfx.platform.launcher.Budget;
-import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
@@ -130,6 +130,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private static final double MAXIMIZED_TOLERANCE = 4;
 
     private Stage stage;
+    /** The platform theme manager installed for this standalone shell. */
+    private ThemeManager themeManager;
     /** The window system driving the main-window lifecycle; {@code null} when none is registered. */
     private WindowSystem windowSystem;
     /** Whether the window system reached the SHOWN phase, so {@link WindowSystem#save()} is legal. */
@@ -198,7 +200,11 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         this.stage = stage;
         bindViewContentLifecycle();
         bindEditorContentLifecycle();
-        NbfxTheme.install();
+        themeManager = Lookup.getDefault().lookup(ThemeManager.class);
+        if (themeManager == null) {
+            throw new IllegalStateException("ThemeManager service is required by the shell");
+        }
+        themeManager.install();
         try {
             prepare();
         } catch (RuntimeException | Error ex) {
@@ -326,7 +332,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
 
         Scene scene = new Scene(root, AppState.DEFAULT_WIDTH, AppState.DEFAULT_HEIGHT);
         scene.getStylesheets().add(NbfxTabPane.stylesheet());
-        NbfxTheme.apply(scene);
+        themeManager.attach(scene);
         if (product != null) {
             ProductAppearance.applyScene(product, scene);
             ProductAppearance.applyStage(product, stage);
@@ -436,7 +442,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         product = null;
         applicationMenuInstalled = false;
         ShellWindowProviderService.set(null);
-        NbfxTheme.dispose();
+        if (themeManager != null) {
+            themeManager.dispose();
+            themeManager = null;
+        }
         disposePanes();
         stopping();
         if (dockRuntime != null) {
