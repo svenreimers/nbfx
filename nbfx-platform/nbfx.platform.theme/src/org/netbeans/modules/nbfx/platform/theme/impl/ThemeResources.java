@@ -1,0 +1,99 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.theme.impl;
+
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.netbeans.api.nbfx.resources.ResourceRef;
+import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+
+/** Resolves theme resource references and keeps the module-resource convention in one place. */
+public final class ThemeResources {
+
+    /** Module code name that owns bundled theme and accent resources. */
+    public static final String MODULE = "org.netbeans.modules.nbfx.platform.theme";
+    /** Pseudo-module id for user theme overlays in the nbfx-themes folder. */
+    public static final String USER_THEMES = "nbfx.themes";
+
+    private static final Logger LOG = Logger.getLogger(ThemeResources.class.getName());
+    private static final String PACKAGE = "org/netbeans/modules/nbfx/platform/theme/";
+
+    private ThemeResources() {
+    }
+
+    /** The stylesheet reference for a theme id, preferring a user overlay over the bundled file. */
+    public static ResourceRef themeRef(String id) {
+        Objects.requireNonNull(id, "id");
+        Path folder = NbfxTheme.folder();
+        if (folder != null && Files.isRegularFile(folder.resolve(id + ".css"))) {
+            return ResourceRef.of(USER_THEMES, id + ".css");
+        }
+        return ResourceRef.of(MODULE, PACKAGE + "themes/" + id + ".css");
+    }
+
+    /** Resolves a theme resource reference to a URL, or {@code null} when it is missing. */
+    public static URL resolve(ResourceRef ref) {
+        Objects.requireNonNull(ref, "ref");
+        if (USER_THEMES.equals(ref.module())) {
+            Path folder = NbfxTheme.folder();
+            Path file = folder == null ? null : folder.resolve(ref.path());
+            if (file != null && Files.isRegularFile(file)) {
+                try {
+                    return file.toUri().toURL();
+                } catch (java.net.MalformedURLException ex) {
+                    LOG.log(Level.WARNING, "Cannot resolve theme resource " + ref, ex);
+                    return null;
+                }
+            }
+            return null;
+        }
+        return NbfxTheme.class.getResource("/" + ref.path());
+    }
+
+    /**
+     * The common control stylesheet URLs, which must precede component and theme sheets.
+     *
+     * @return the control stylesheet URLs, or an empty list when the resource is missing
+     */
+    public static List<String> commonStylesheets() {
+        URL controls = NbfxTheme.class.getResource("impl/controls.css");
+        return controls == null ? List.of() : List.of(controls.toExternalForm());
+    }
+
+    /** Resolves the URL of a theme's base stylesheet for token loading. */
+    public static URL themeUrl(String id) {
+        Path folder = NbfxTheme.folder();
+        if (folder != null) {
+            Path file = folder.resolve(id + ".css");
+            if (Files.isRegularFile(file)) {
+                try {
+                    return file.toUri().toURL();
+                } catch (java.net.MalformedURLException ex) {
+                    LOG.log(Level.WARNING, "Cannot resolve user theme " + id, ex);
+                }
+            }
+        }
+        return NbfxTheme.class.getResource("themes/" + id + ".css");
+    }
+}

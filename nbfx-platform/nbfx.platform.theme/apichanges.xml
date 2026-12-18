@@ -55,6 +55,21 @@
             <class package="org.netbeans.modules.nbfx.platform.theme" name="NbfxTheme"/>
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeTokenRegistry"/>
         </change>
+        <change id="theme.api-split">
+            <api name="netbeansfx_theme"/>
+            <summary>Theme contracts move to the Theme API module.</summary>
+            <version major="1" minor="1"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="no" deletion="yes" modification="yes" binary="incompatible" source="incompatible" semantic="incompatible"/>
+            <description>
+                Moves <code>ThemeMode</code>, <code>ThemeToken</code>,
+                <code>ThemeTokenProvider</code>, <code>@ThemeTokenRegistration</code> and
+                <code>ThemeTokenType</code> into the new <code>api.theme</code> module
+                (<code>org.netbeans.modules.nbfx.api.theme</code>). The runtime module keeps the
+                theme engine and legacy <code>NbfxTheme</code> adapter temporarily until C8.
+            </description>
+        </change>
     </changes>
     <htmlcontents>
         <head>

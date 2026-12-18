@@ -25,7 +25,7 @@
  * Every -nbfx-* token referenced by the platform CSS and by the code editor's token categories
  * must have a default here. NbfxThemeTest checks that.
  */
-.root {
+.root, .nbfx-theme-scope {
     /*
      * Accent: selection, focus, drop targets. -nbfx-accent fills a selected row, and -nbfx-on-accent
      * is the text on it; -nbfx-accent-text is the accent as text on -nbfx-surface - a file

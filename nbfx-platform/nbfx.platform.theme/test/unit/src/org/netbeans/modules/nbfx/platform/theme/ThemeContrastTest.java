@@ -32,6 +32,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javafx.application.ColorScheme;
 import javafx.scene.paint.Color;
 import org.junit.Test;
 
@@ -213,6 +214,50 @@ public class ThemeContrastTest {
      * where that text is light, and the lighter where it is dark: away from its text, not
      * towards it.
      */
+    @Test
+    public void everyAccentOverlayReadsAtAAInEveryBundledTheme() throws IOException {
+        List<String> accents = List.of("teal", "purple", "amber");
+        List<Pair> pairs = List.of(
+                new Pair("-nbfx-on-accent", "-nbfx-accent"),
+                new Pair("-nbfx-on-accent", "-nbfx-accent-hover"),
+                new Pair("-nbfx-accent-text", "-nbfx-surface"),
+                new Pair("-nbfx-accent-text", "-nbfx-canvas"),
+                new Pair("-nbfx-accent-text", "-nbfx-hover"));
+        List<String> failing = new ArrayList<>();
+        for (String theme : THEMES) {
+            String mode = NbfxTheme.colorScheme(theme) == ColorScheme.DARK ? "dark" : "light";
+            for (String accent : accents) {
+                URL sheet = NbfxTheme.class.getResource("accents/" + mode + "/" + accent + ".css");
+                assertNotNull("the " + accent + " accent overlay for " + mode + " is bundled", sheet);
+                Map<String, String> overlay = definitions(sheet);
+                for (String token : List.of("-nbfx-accent", "-nbfx-accent-hover",
+                        "-nbfx-accent-tint", "-nbfx-on-accent", "-nbfx-accent-text")) {
+                    assertTrue(theme + "/" + accent + " overlay defines " + token,
+                            overlay.containsKey(token));
+                }
+                Map<String, String> tokens = new LinkedHashMap<>(tokensOf(theme));
+                tokens.putAll(overlay);
+                for (Pair pair : pairs) {
+                    double ratio = contrast(colorOf(tokens, pair.text()), colorOf(tokens, pair.fill()));
+                    if (ratio < AA) {
+                        failing.add(String.format(Locale.ROOT, "%s/%s: %s on %s is %.2f:1",
+                                theme, accent, pair.text(), pair.fill(), ratio));
+                    }
+                }
+                double accentContrast = contrast(colorOf(tokens, "-nbfx-on-accent"),
+                        colorOf(tokens, "-nbfx-accent"));
+                double hoverContrast = contrast(colorOf(tokens, "-nbfx-on-accent"),
+                        colorOf(tokens, "-nbfx-accent-hover"));
+                if (hoverContrast < accentContrast) {
+                    failing.add(String.format(Locale.ROOT,
+                            "%s/%s: accent hover lowers its text contrast from %.2f:1 to %.2f:1",
+                            theme, accent, accentContrast, hoverContrast));
+                }
+            }
+        }
+        assertTrue("accent overlays under the AA contrast of 4.5:1: " + failing, failing.isEmpty());
+    }
+
     @Test
     public void theAccentUnderTheMouseMovesAwayFromItsText() throws IOException {
         for (String theme : THEMES) {

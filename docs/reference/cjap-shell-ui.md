@@ -139,7 +139,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.actions` | T2-FX | commands/registry/references |
 | `api.nodes` | M | explorer model |
 | `api.editor` | T2-FX | editor document/service |
-| `api.theme` | T2-FX | theme manager/tokens/scope/policy |
+| `api.theme` | T2-FX | theme metadata, typed tokens, manager/scope/policy contracts (`@ThemeRegistration` and full legacy migration follow) |
 | `api.workspace` | M | product workspace |
 | `api.settings` | M | settings |
 | `api.dialogs` | T2-FX | dialogs/notifications/About |
@@ -159,7 +159,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.views` | view registry/manager/routing |
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
-| `platform.theme` | ThemeManager implementation |
+| `platform.theme` | theme engine and ThemeManager/ThemeScope implementation (legacy `NbfxTheme` adapter retained until migration) |
 | `platform.product` | product descriptor loading, provider generation, family/variant NBM cluster/kit selection metadata and runtime composition |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
@@ -175,7 +175,7 @@ Dependency direction is acyclic:
 api.resources (M)       → none
 api.product (M)         → api.resources
 api.layout (M)          → api.resources, api.layer
-api.theme (T2-FX)       → api.resources, api.layer
+api.theme (T2-FX)       → api.resources
 api.content (T2-FX)     → api.layout, api.theme, api.resources
 api.docking (T2-FX)     → api.layout, api.content
 api.views (T2-FX)       → api.layout, api.content, api.theme
@@ -275,6 +275,13 @@ public record ThemePolicy(
         boolean userSelectable,
         List<String> shippedAccents) {}
 ```
+
+A product module registers a public no-argument `ThemePolicyProvider` service with
+`@ServiceProvider(service = ThemePolicyProvider.class)`. `ThemePolicyProvider.resolve(id, lookup)`
+returns the one matching policy, empty when none matches, and fails on a null provider/policy or
+duplicate matches. Policy defaults are validated (atomic non-blank ids, non-null mode, copied
+distinct accent ids). Wiring the resolved policy into the shell/product-manager startup follows the
+remaining CJAP-3 theme integration.
 
 ### 5.5 Chrome profile policy
 
@@ -1718,18 +1725,36 @@ rename, multi-select, grouping/filter/sort and accessibility.
 
 ## 14. Styling and theming
 
-### 14.1 Theme
+### 14.1 Theme and typed tokens
 
 ```java
 public interface Theme {
     String id();
     String displayName();
-    ThemeMode mode();
+    ThemeMode mode();              // concrete LIGHT/DARK for a resolved theme
     String accentScheme();
-    List<ResourceRef> stylesheets();
+    List<ResourceRef> stylesheets(); // theme + active accent overlay, in order
     ThemeTokens tokens();
 }
+
+public interface ThemeTokens {
+    Map<String, String> values();
+    Optional<String> value(String id);
+    Optional<Color> color(String id);
+    Optional<Double> length(String id);
+    Optional<Double> number(String id);
+    Optional<String> font(String id);
+    static ThemeTokens empty();
+    static ThemeTokens of(Map<String, String> values);
+}
 ```
+
+`ThemeTokens` values are already-resolved CSS token definitions (platform/component token defaults,
+then the theme, then the active accent overlay); token references such as `-nbfx-accent-text:
+-nbfx-accent` are followed when building the snapshot. Typed accessors parse hex/rgb/color names,
+pixel or unitless lengths, finite numbers and font values, returning empty for missing or unparseable
+values. Token ids are CSS property names such as `-nbfx-accent`. `Theme.mode()` reports the effective
+`LIGHT`/`DARK` mode; `ThemeMode.SYSTEM` is a manager selection resolved through the OS color scheme.
 
 ### 14.2 ThemeManager
 
@@ -1737,6 +1762,7 @@ public interface Theme {
 public interface ThemeManager {
     ObservableValue<Theme> theme();
     List<Theme> themes();
+    List<String> accentSchemes();
     void setTheme(String id);
     void setMode(ThemeMode mode);
     void setAccentScheme(String id);
@@ -1746,12 +1772,22 @@ public interface ThemeManager {
 }
 ```
 
+`ThemeManager` is published as a service by `platform.theme`. Its observable active `Theme` follows
+mode, theme and accent changes, including legacy `NbfxTheme` notifications and OS scheme changes
+when the mode is `SYSTEM`. UI-mutating calls require the JavaFX Application Thread; unknown themes
+and accents fail with an actionable `IllegalArgumentException`. Built-in themes are `light`, `dark`,
+`high-contrast` and `solarized-dark` (plus user overlays in the `nbfx-themes` folder); built-in
+accent schemes are `default` (keep the theme accent), `teal`, `purple` and `amber`, with light/dark
+overlays in `platform.theme`.
+
 ### 14.3 ThemeScope and HostTheme
 
 ```java
 public interface ThemeScope extends AutoCloseable {
+    Theme theme();
     ThemeTokens tokens();
     void setTheme(Theme theme);
+    @Override void close();
 }
 
 public interface HostTheme {
@@ -1759,8 +1795,16 @@ public interface HostTheme {
 }
 ```
 
-`ThemeScope` applies/removes only its own stylesheets/classes on a `Parent`. It never mutates the
-host scene.
+`ThemeScope` applies/removes only its own stylesheets, style class (`nbfx-theme-scope`) and token
+set on its `Parent` root. It adds the common control stylesheet first (so stock controls are styled
+inside a host that did not install the global theme), then the component token defaults and the
+theme/accent stylesheets, never mutates the host scene, follows live manager theme/accent changes,
+preserves pre-existing host stylesheets/classes, and detaches all of its own entries idempotently
+on `close()`. `setTheme`, `close` and the manager UI-mutating calls require the JavaFX Application
+Thread and reject other threads. Bundled theme CSS uses `.root, .nbfx-theme-scope` so the same
+tokens apply to scoped subtrees. `HostTheme` is the host-owned theme hook for embedded content;
+embedded-shell consumption of it and full migration from legacy static `NbfxTheme` calls remain the
+next CJAP-3 slices (`platform.design` follows).
 
 ### 14.4 Layers
 
