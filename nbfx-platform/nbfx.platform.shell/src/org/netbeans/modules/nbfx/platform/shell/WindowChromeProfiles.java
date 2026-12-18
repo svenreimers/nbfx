@@ -20,7 +20,7 @@ package org.netbeans.modules.nbfx.platform.shell;
 
 import java.util.List;
 import java.util.Objects;
-import org.netbeans.api.nbfx.product.ProductProvider;
+import org.netbeans.api.nbfx.product.Product;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
 import org.netbeans.api.nbfx.shell.ShellProfileHint;
@@ -28,6 +28,7 @@ import org.netbeans.api.nbfx.shell.ShellProfileRegistry;
 import org.netbeans.api.nbfx.shell.ShellProfileResolver;
 import org.netbeans.api.nbfx.shell.ShellProfileSelection;
 import org.netbeans.api.nbfx.shell.WindowOptions;
+import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.openide.util.Lookup;
 
 /** Runtime product-policy and content-hint adapter around the pure shell-profile resolver. */
@@ -37,16 +38,15 @@ final class WindowChromeProfiles {
     }
 
     static ChromeProfilePolicy productPolicy(Lookup lookup) {
+        return productPolicy(lookup, ProductComposition.resolve(lookup).orElse(null));
+    }
+
+    static ChromeProfilePolicy productPolicy(Lookup lookup, Product product) {
         Objects.requireNonNull(lookup, "lookup");
-        List<ProductProvider> providers = List.copyOf(lookup.lookupAll(ProductProvider.class));
-        if (providers.size() > 1) {
-            throw new IllegalStateException("Exactly one ProductProvider is allowed; found "
-                    + providers.size());
-        }
-        if (providers.isEmpty()) {
+        if (product == null) {
             return null;
         }
-        String policyId = ProductProvider.resolve(lookup).chromeProfilePolicyId();
+        String policyId = product.chromeProfilePolicyId();
         return ChromeProfilePolicyProvider.resolve(policyId, lookup).orElseThrow(
                 () -> new IllegalStateException("No ChromeProfilePolicyProvider for product policy "
                         + policyId));

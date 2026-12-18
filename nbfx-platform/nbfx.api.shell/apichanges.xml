@@ -578,6 +578,20 @@
             </description>
             <class package="org.netbeans.api.nbfx.shell" name="WindowManager"/>
         </change>
+        <change id="cjap.shell.context-product">
+            <api name="netbeansfx_shell"/>
+            <summary>Product metadata in the shell context.</summary>
+            <version major="1" minor="30"/>
+            <date day="18" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>ShellContext.product()</code>, reading the product published by the shell
+                for product-native compositions. It returns <code>null</code> on the neutral path
+                without a product provider.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellContext"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

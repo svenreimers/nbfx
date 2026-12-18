@@ -82,6 +82,7 @@ nb.cluster.nbfx-platform=\
         nbfx.platform.nodes,\
         nbfx.platform.options,\
         nbfx.platform.output,\
+        nbfx.platform.product,\
         nbfx.platform.progress,\
         nbfx.platform.shell,\
         nbfx.platform.status,\

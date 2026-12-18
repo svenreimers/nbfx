@@ -18,6 +18,7 @@
  */
 package org.netbeans.modules.nbfx.platform.shell;
 
+import org.netbeans.api.nbfx.product.Product;
 import org.netbeans.api.nbfx.shell.PaneRole;
 import org.netbeans.api.nbfx.shell.ShellChrome;
 import org.netbeans.api.nbfx.shell.ShellWindow;
@@ -88,6 +89,7 @@ import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.netbeans.spi.nbfx.shell.WindowPaneContext;
 import org.netbeans.spi.nbfx.shell.WindowPaneProvider;
 import org.netbeans.modules.nbfx.platform.docking.DockArea;
+import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.ActiveWindowContext;
 import org.netbeans.api.nbfx.shell.DockWindow;
@@ -162,6 +164,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
     private DefaultShellRegionHost regionHost;
     private boolean shellResolverClosed;
     private ShellContext shellContext;
+    /** The resolved product metadata, or {@code null} on the neutral platform path. */
+    private Product product;
     private ShellBranding branding;
     private boolean applicationMenuInstalled;
     private Subscription titleSubscription;
@@ -181,7 +185,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             new org.netbeans.modules.nbfx.platform.content.DefaultContentManager();
     private final WindowManager windowManager = new DefaultWindowManager(contentManager,
             () -> Lookup.getDefault().lookupAll(DockPolicy.class),
-            this::snapshot, appState, this::shellLookup, CloseConfirmation::confirmClose);
+            this::snapshot, appState, this::effectiveShellLookup, CloseConfirmation::confirmClose);
     private FocusController focusController = new FocusController();
     /** Binds view tab open/close to this shell's content manager. */
     private NbfxTabPane.ViewLifecycle viewLifecycle;
@@ -203,8 +207,10 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             throw ex;
         }
         Lookup shellLookup = shellLookup();
-        WindowComposition composition = WindowCompositionResolver.resolve(shellLookup);
-        WindowPaneContext paneContext = new WindowPaneContext(shellLookup, composition.panes(), this,
+        product = ProductComposition.resolve(shellLookup).orElse(null);
+        Lookup contextLookup = withProduct(shellLookup);
+        WindowComposition composition = WindowCompositionResolver.resolve(shellLookup, product);
+        WindowPaneContext paneContext = new WindowPaneContext(contextLookup, composition.panes(), this,
                 this::createPaneHost);
         paneProviderList = providers(paneContext);
         Map<String, NbfxTabPane> panes = instantiatePanes(composition, paneContext);
@@ -219,7 +225,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         dockRuntime = Docking.runtime();
         dockRuntime.setWindowManager(windowManager);
         slidingArea = Docking.slides();
-        ShellContext context = new ShellContext(shellLookup);
+        ShellContext context = new ShellContext(contextLookup);
         shellContext = context;
         List<ShellProvider> frameProviders = List.copyOf(shellLookup.lookupAll(ShellProvider.class));
         if (frameProviders.size() > 1) {
@@ -232,12 +238,12 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
             Node frameRoot = null;
             try {
                 ShellProfileSelection selection = selectMainProfile(shellLookup,
-                        stateStore.loadProfileId().orElse(null));
+                        stateStore.loadProfileId().orElse(null), product);
                 profileId = selection.profile().id();
                 applyWindowDecoration(stage, selection.decoration());
                 InstanceContent frameServices = new InstanceContent();
                 frameServices.set(List.of(selection.profile()), null);
-                context = new ShellContext(new ProxyLookup(new AbstractLookup(frameServices), shellLookup));
+                context = new ShellContext(new ProxyLookup(new AbstractLookup(frameServices), contextLookup));
                 shellContext = context;
                 ShellToolBars toolBars = new ShellToolBars(context);
                 regionHost = new DefaultShellRegionHost(context, slidingArea,
@@ -310,15 +316,22 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 throw ex;
             }
         }
-        branding = ShellBranding.select(context.lookup()).orElse(null);
-        if (branding != null) {
-            root.getStyleClass().addAll(branding.rootStyleClasses());
+        if (product != null) {
+            ProductAppearance.applyRoot(product, root);
+        } else {
+            branding = ShellBranding.select(context.lookup()).orElse(null);
+            if (branding != null) {
+                root.getStyleClass().addAll(branding.rootStyleClasses());
+            }
         }
 
         Scene scene = new Scene(root, AppState.DEFAULT_WIDTH, AppState.DEFAULT_HEIGHT);
         scene.getStylesheets().add(NbfxTabPane.stylesheet());
         NbfxTheme.apply(scene);
-        if (branding != null) {
+        if (product != null) {
+            ProductAppearance.applyScene(product, scene);
+            ProductAppearance.applyStage(product, stage);
+        } else if (branding != null) {
             scene.getStylesheets().addAll(branding.sceneStylesheets());
             if (!branding.icons().isEmpty()) {
                 stage.getIcons().setAll(branding.icons());
@@ -332,11 +345,13 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         }
         sceneReady(scene);
         stage.setScene(scene);
-        stage.setTitle(branding == null ? ShellBranding.DEFAULT_APPLICATION_NAME : branding.title(context));
-        if (branding != null) {
-            ObservableValue<String> title = branding.titleProperty(context);
-            if (title != null) {
-                titleSubscription = title.subscribe(stage::setTitle);
+        if (product == null) {
+            stage.setTitle(branding == null ? ShellBranding.DEFAULT_APPLICATION_NAME : branding.title(context));
+            if (branding != null) {
+                ObservableValue<String> title = branding.titleProperty(context);
+                if (title != null) {
+                    titleSubscription = title.subscribe(stage::setTitle);
+                }
             }
         }
         stage.setOnCloseRequest(event -> {
@@ -419,6 +434,7 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
         }
         closeShellFrame();
         shellContext = null;
+        product = null;
         applicationMenuInstalled = false;
         ShellWindowProviderService.set(null);
         NbfxTheme.dispose();
@@ -498,7 +514,13 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      * through without making startup fail.
      */
     static ShellProfileSelection selectMainProfile(Lookup lookup, String restoredProfileId) {
-        ChromeProfilePolicy policy = WindowChromeProfiles.productPolicy(lookup);
+        return selectMainProfile(lookup, restoredProfileId,
+                ProductComposition.resolve(lookup).orElse(null));
+    }
+
+    static ShellProfileSelection selectMainProfile(Lookup lookup, String restoredProfileId,
+            Product product) {
+        ChromeProfilePolicy policy = WindowChromeProfiles.productPolicy(lookup, product);
         List<ShellProfileSpec> profiles = ShellProfileRegistry.discover();
         ShellChromeProfile explicit = single(lookup, ShellChromeProfile.class, "ShellChromeProfile");
         ShellProfileHint hint = WindowChromeProfiles.hint(lookup);
@@ -638,6 +660,16 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
      */
     protected Lookup shellLookup() {
         return new ProxyLookup(Lookups.fixed(this, windowManager, contentManager), Lookup.getDefault());
+    }
+
+    /** The shell lookup with the resolved product metadata published for contexts and providers. */
+    private Lookup effectiveShellLookup() {
+        return withProduct(shellLookup());
+    }
+
+    private Lookup withProduct(Lookup base) {
+        Product current = product;
+        return current == null ? base : new ProxyLookup(Lookups.fixed(current), base);
     }
 
     /**

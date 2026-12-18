@@ -23,6 +23,7 @@ import javafx.beans.value.ObservableValue;
 import org.netbeans.api.nbfx.actions.ActionContext;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.actions.Command;
+import org.netbeans.api.nbfx.product.Product;
 import org.openide.util.Lookup;
 
 /**
@@ -52,6 +53,14 @@ public record ShellContext(Lookup lookup) {
     /** The running shell window, or {@code null} before the shell is started. */
     public ShellWindow window() {
         return lookup.lookup(ShellWindow.class);
+    }
+
+    /**
+     * The product metadata of this shell, or {@code null} on the neutral platform path without a
+     * product provider. The shell publishes the resolved product before frame creation.
+     */
+    public Product product() {
+        return lookup.lookup(Product.class);
     }
 
     /** The chrome profile for this context; defaults to {@link ShellChromeProfile#ALL}. */

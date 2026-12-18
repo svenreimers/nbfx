@@ -1,0 +1,205 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package org.netbeans.modules.nbfx.platform.shell;
+
+import java.util.List;
+import java.util.Map;
+import java.util.prefs.BackingStoreException;
+import java.util.prefs.Preferences;
+import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Stage;
+import org.junit.After;
+import org.junit.Test;
+import org.netbeans.api.nbfx.product.AboutInfo;
+import org.netbeans.api.nbfx.product.Product;
+import org.netbeans.api.nbfx.product.ProductIdentity;
+import org.netbeans.api.nbfx.product.ProductIcons;
+import org.netbeans.api.nbfx.product.ProductProvider;
+import org.netbeans.api.nbfx.product.ProductStyle;
+import org.netbeans.api.nbfx.resources.ResourceRef;
+import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
+import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
+import org.netbeans.api.nbfx.shell.ShellContext;
+import org.netbeans.api.nbfx.shell.ShellFrame;
+import org.netbeans.api.nbfx.shell.ShellProvider;
+import org.netbeans.api.nbfx.shell.ShellRegionContext;
+import org.netbeans.api.nbfx.shell.ShellRegionHost;
+import org.netbeans.api.nbfx.shell.ShellRegionKind;
+import org.netbeans.api.nbfx.shell.ShellRegionSpec;
+import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
+import org.openide.util.Lookup;
+import org.openide.util.lookup.Lookups;
+import org.openide.util.lookup.ProxyLookup;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+/** Product metadata drives shell presentation and is published before frame creation. */
+public class ShellProductCompositionTest {
+
+    private static final String ICON = "org/netbeans/modules/nbfx/platform/shell/element.png";
+    private static final String STYLESHEET = "org/netbeans/modules/nbfx/platform/shell/styles.css";
+
+    @After
+    public void hideWindows() throws InterruptedException {
+        JavaFxTestSupport.hideWindows();
+    }
+
+    @Test
+    public void productDrivesTitleStyleIconsAndContext() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Preferences prefs = Preferences.userRoot().node(
+                    "org/netbeans/modules/nbfx/shell-product-composition-test/"
+                    + System.nanoTime());
+            try {
+                Product product = product(
+                        List.of(ResourceRef.of("example", ICON)),
+                        List.of(ResourceRef.of("example", STYLESHEET)),
+                        List.of("product-test"));
+                ChromeProfilePolicy policy = new ChromeProfilePolicy("product:chrome",
+                        Map.of(WindowKind.MAIN, "main"), "main");
+                ShellProvider provider = (context, profile) -> {
+                    assertSame(product, context.product());
+                    assertSame(product, context.lookup().lookup(Product.class));
+                    return new Frame(context);
+                };
+                Application application = new Application(provider,
+                        Lookups.fixed((ChromeProfilePolicyProvider) () -> policy,
+                                (ProductProvider) () -> product),
+                        new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
+                application.start(new Stage());
+
+                assertEquals("Example App", application.getStage().getTitle());
+                assertTrue(application.getRoot().getStyleClass().contains("product-test"));
+                Scene scene = application.getStage().getScene();
+                assertTrue(scene.getStylesheets().stream()
+                        .anyMatch(stylesheet -> stylesheet.endsWith(STYLESHEET)));
+                assertEquals(1, application.getStage().getIcons().size());
+                assertTrue(application.getStage().getIcons().getFirst().getUrl()
+                        .endsWith(ICON));
+                return null;
+            } finally {
+                try {
+                    prefs.removeNode();
+                } catch (BackingStoreException ex) {
+                    throw new AssertionError(ex);
+                }
+            }
+        });
+    }
+
+    @Test
+    public void missingProductResourcesAreSkipped() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Stage stage = new Stage();
+            BorderPane root = new BorderPane();
+            Scene scene = new Scene(root);
+            Product product = product(
+                    List.of(ResourceRef.of("example", "missing/icon.png")),
+                    List.of(ResourceRef.of("example", "missing/product.css")),
+                    List.of("product-test"));
+
+            ProductAppearance.applyRoot(product, root);
+            ProductAppearance.applyScene(product, scene);
+            ProductAppearance.applyStage(product, stage);
+
+            assertEquals("Example App", stage.getTitle());
+            assertTrue(root.getStyleClass().contains("product-test"));
+            assertTrue(scene.getStylesheets().isEmpty());
+            assertTrue(stage.getIcons().isEmpty());
+            return null;
+        });
+    }
+
+    private static Product product(List<ResourceRef> icons, List<ResourceRef> stylesheets,
+            List<String> rootClasses) {
+        return new Product(
+                new ProductIdentity("example", "Example App", "1.0", null, null, null, null),
+                new ProductIcons(icons, null, List.of()),
+                new ProductStyle(stylesheets, List.of(), rootClasses),
+                "theme.default", "default", "shell.default", "product:chrome",
+                List.of(), new AboutInfo("", List.of(), List.of(), null));
+    }
+
+    private static final class Application extends ShellApplication {
+
+        private final ShellProvider provider;
+        private final Lookup extra;
+
+        private Application(ShellProvider provider, Lookup extra,
+                org.netbeans.modules.nbfx.platform.docking.ViewStateStore stateStore) {
+            super(stateStore);
+            this.provider = provider;
+            this.extra = extra;
+        }
+
+        @Override
+        protected Lookup shellLookup() {
+            return new ProxyLookup(Lookups.fixed(provider), extra, super.shellLookup());
+        }
+    }
+
+    private static final class Frame implements ShellFrame {
+
+        private final ShellContext context;
+        private final ShellRegionHost host;
+        private final StackPane root = new StackPane();
+        private ShellRegionSpec dock;
+        private Node dockNode;
+
+        private Frame(ShellContext context) {
+            this.context = context;
+            this.host = context.lookup().lookup(ShellRegionHost.class);
+        }
+
+        @Override
+        public Node root() {
+            return root;
+        }
+
+        @Override
+        public void setDockRoot(Node dockRoot) {
+            dock = host.regions(context.profile()).stream()
+                    .filter(region -> region.kind().equals(ShellRegionKind.DOCK))
+                    .findFirst().orElseThrow();
+            dockNode = host.mount(dock, new ShellRegionContext(context));
+            root.getChildren().add(dockNode);
+        }
+
+        @Override
+        public ShellRegionHost regions() {
+            return host;
+        }
+
+        @Override
+        public void close() {
+            if (dock != null && dockNode != null) {
+                host.dispose(dock, dockNode);
+                root.getChildren().remove(dockNode);
+                dock = null;
+                dockNode = null;
+            }
+        }
+    }
+}

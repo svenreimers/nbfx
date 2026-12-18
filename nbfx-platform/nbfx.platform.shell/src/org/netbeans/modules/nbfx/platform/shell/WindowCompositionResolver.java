@@ -26,12 +26,12 @@ import java.util.logging.Logger;
 import org.netbeans.api.nbfx.layout.LayoutRegistry;
 import org.netbeans.api.nbfx.layout.LayoutSpec;
 import org.netbeans.api.nbfx.product.Product;
-import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.views.ViewArea;
 import org.netbeans.api.nbfx.views.ViewAreaRegistry;
 import org.netbeans.modules.nbfx.platform.docking.DockTree;
 import org.netbeans.modules.nbfx.platform.docking.DockTrees;
 import org.netbeans.modules.nbfx.platform.docking.WindowLayoutRegistry;
+import org.netbeans.modules.nbfx.platform.product.ProductComposition;
 import org.netbeans.spi.nbfx.shell.WindowPane;
 import org.openide.util.Lookup;
 
@@ -59,12 +59,22 @@ public final class WindowCompositionResolver {
     }
 
     static WindowComposition resolve(Lookup lookup) {
-        return resolve(lookup, LayoutRegistry::find);
+        return resolve(lookup, ProductComposition.resolve(lookup).orElse(null),
+                LayoutRegistry::find);
+    }
+
+    static WindowComposition resolve(Lookup lookup, Product product) {
+        return resolve(lookup, product, LayoutRegistry::find);
     }
 
     static WindowComposition resolve(Lookup lookup, Function<String, Optional<LayoutSpec>> layouts) {
+        return resolve(lookup, ProductComposition.resolve(lookup).orElse(null), layouts);
+    }
+
+    private static WindowComposition resolve(Lookup lookup, Product product,
+            Function<String, Optional<LayoutSpec>> layouts) {
         List<WindowPane> panes = WindowPaneRegistry.discover();
-        Optional<LayoutSpec> selected = selectLayout(lookup, layouts);
+        Optional<LayoutSpec> selected = selectLayout(product, layouts);
         if (selected.isPresent()) {
             try {
                 return LayoutComposition.compose(selected.get(), panes);
@@ -78,13 +88,12 @@ public final class WindowCompositionResolver {
 
     static Optional<LayoutSpec> selectLayout(Lookup lookup,
             Function<String, Optional<LayoutSpec>> layouts) {
-        List<ProductProvider> products = List.copyOf(lookup.lookupAll(ProductProvider.class));
-        if (products.size() > 1) {
-            throw new IllegalStateException("Exactly one ProductProvider is allowed; found "
-                    + products.size());
-        }
-        if (products.size() == 1) {
-            Product product = ProductProvider.resolve(lookup);
+        return selectLayout(ProductComposition.resolve(lookup).orElse(null), layouts);
+    }
+
+    private static Optional<LayoutSpec> selectLayout(Product product,
+            Function<String, Optional<LayoutSpec>> layouts) {
+        if (product != null) {
             String productLayoutId = product.layoutId();
             Optional<LayoutSpec> layout = layouts.apply(productLayoutId);
             if (layout.isPresent()) {

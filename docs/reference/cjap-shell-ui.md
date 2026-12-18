@@ -160,7 +160,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
 | `platform.theme` | ThemeManager implementation |
-| `platform.product` | product metadata/build integration |
+| `platform.product` | product descriptor loading, provider generation and runtime composition (family/variant and NBM selection follow) |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
 | `platform.dialogs` | dialogs/notifications/About |
@@ -217,7 +217,8 @@ public record Product(
 `Product` is immutable metadata. It does not contain live `ShellProvider` or `LayoutProvider`
 objects. Product modules register their public no-argument provider with
 `@ServiceProvider(service = ProductProvider.class)`; the composition root resolves it before shell
-creation.
+creation. The provider is normally generated from the product descriptor (§5.7), but the runtime
+contract remains a plain `ProductProvider` service.
 
 Identity id/name/version and all four default policy/layout/shell/profile ids are required and
 nonblank. `ProductIdentity.name` is localized display text supplied by the provider; it is not a
@@ -225,6 +226,15 @@ bundle-key reference. Optional blank text is treated as absent. Website/support 
 collection fields are required, defensively copied and preserve order. `ResourceRef` values are not
 resolved by this API. A desktop association requires an action id and at least one extension, MIME
 type or URI scheme.
+
+The shell resolves zero or one product through the same exactly-one-provider rule. With a product it
+publishes the resolved metadata in `ShellContext` before `ShellProvider`/frame creation, uses
+`ProductIdentity.name` as the default window title, applies `ProductStyle` stylesheets and root
+style classes and loads `ProductIcons.windowIcons()` as the main-window icons. Missing resources are
+logged and skipped rather than aborting startup. The product is the single identity source on this
+path; the legacy `ShellBranding` adapters are consulted only when no product is present. Theme token
+resources, About metadata, desktop associations and the remaining policy ids stay available in
+`Product` for their owning subsystems.
 
 ### 5.2 Product identity
 
@@ -302,17 +312,77 @@ public record DesktopAssociation(
 
 ### 5.7 Build metadata
 
+The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 implementation
+module with three internal responsibilities:
+
+- **Descriptor loading** — `ProductDescriptorLoader` parses schema `1` strictly (unknown keys,
+  duplicate keys, wrong types and malformed values fail with the descriptor source and key path) and
+  constructs a validated `Product`. Resource paths are relative to `ProductIdentity.id()`, which is
+  the product's module/owner namespace for `ResourceRef`s.
+- **Provider generation** — `ProductProviderGenerator` emits the public no-argument
+  `ProductProvider` implementation for a validated descriptor. The generated class imports only
+  `api.product`, `api.resources` and `org.openide.util.lookup`; product modules never depend on
+  `platform.product` or another T0 module at compile time. The CLI entry point is
+  `ProductDescriptorTool validate <product.yaml>` or
+  `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>`.
+- **Runtime composition** — `ProductComposition.resolve(Lookup)` returns the optional product with
+  zero/one/duplicate/null-provider semantics; `platform.shell` uses it for first-run layout, main
+  profile policy and shell presentation. `platform.product`'s package is friend-only to
+  `platform.shell`.
+
+```yaml
+schema: 1
+id: com.example.notes
+name: Notes
+version: "1.2.3"
+vendor: Example Corp
+license: Apache-2.0
+website: https://example.com/notes
+copyright: Copyright 2026 Example Corp
+defaults:
+  theme: notes.theme
+  layout: notes.layout
+  shell: notes.shell
+  chromeProfile: notes.chrome
+icons:
+  window: [icons/window-32.png, icons/window-64.png]
+  aboutLogo: icons/about.svg
+  installer: [icons/installer.png]
+style:
+  stylesheets: [styles/product.css]
+  tokenResources: [styles/tokens.json]
+  rootStyleClasses: [notes-product]
+about:
+  description: Notes for teams
+  credits: [Example Corp, Contributors]
+  notices: [about/NOTICE.txt]
+  support: https://example.com/help
+associations:
+  - extension: notes
+    mimeType: text/x-notes
+    uriScheme: notes
+    actionId: notes.open
+```
+
+`schema`, `id`, `name`, `version` and the four `defaults` ids are required. `icons`, `style`,
+`about`, `associations` and optional text fields may be omitted; empty lists and blank optional text
+normalize to absent/empty values. `style.rootStyleClasses` entries must be single CSS class tokens.
+The schema deliberately has no module-graph or cluster/kit selection fields: NBM modules, clusters
+and kits remain the sole composition model.
+
 A single product metadata source drives:
 
 - runtime `Product`;
-- window title/icon;
+- window title/icon/style;
 - About/diagnostics;
 - installer name/icon/vendor/version;
 - desktop entries/file associations;
 - default theme/layout/profile;
 - product namespace.
 
-Product family/variant selection is build tooling, not runtime API.
+Product family/variant selection and NBM cluster/kit selection remain build tooling, not runtime
+API. They extend the same descriptor/build boundary in the following slice and do not introduce a
+second dependency graph or feature-pack manifest.
 
 ## 6. Layout model
 
@@ -1105,20 +1175,22 @@ placeholder is exposed in the wrong module.
 ### 9.2 `ShellContext`
 
 ```java
-public record ShellContext(
-        Product product,
-        ShellWindow window,
-        WindowManager windowManager,
-        WindowSystem windowSystem,
-        ContentManager contentManager,
-        ViewManager viewManager,
-        ActionRegistry actionRegistry,
-        ActionContext actionContext,
-        ThemeManager themeManager,
-        Lookup services) {}
+public record ShellContext(Lookup lookup) {
+    public Product product();          // resolved product, or null on the neutral path
+    public ShellWindow window();
+    public ActionRegistry actions();
+    public ActionContext actionContext();
+    public ShellChromeProfile profile();
+    public Command command(String id);
+    public Node icon(Command command, double size);
+}
 ```
 
-All optional services have explicit defaults or `Optional` access; no deprecated overloads.
+`ShellContext` stays lookup-backed so contributions can add services without growing the record
+surface. The shell publishes the resolved `Product` in that lookup before provider/frame creation,
+so `context.product()` and `context.lookup().lookup(Product.class)` return the same immutable
+instance. All optional services have explicit defaults or `null`/`Optional` access; no deprecated
+overloads.
 
 ### 9.3 `ShellWindow`
 

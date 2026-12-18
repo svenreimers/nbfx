@@ -69,8 +69,9 @@
 
   <answer id="arch-usecases">
     <ul>
-      <li>A product replaces the application name, title, icons and stylesheets with
-          <code>ShellBranding</code>.</li>
+      <li>A product supplies identity, icons and style through <code>Product</code>; the shell
+          publishes it in <code>ShellContext</code> and uses it for title, icons and styles.
+          Legacy <code>ShellBranding</code> remains the neutral/IDE compatibility path.</li>
       <li>A product supplies top/bottom chrome with <code>ShellChromeProvider</code>.</li>
       <li>A product registers a permanent pane with <code>WindowPaneProvider</code> and moves content
           through <code>WindowManager</code> using stable content and group ids.</li>

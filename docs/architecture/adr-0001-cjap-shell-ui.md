@@ -693,6 +693,26 @@ split/minimize/maximize/drop behavior and tests are preserved.
   a valid persisted MAIN profile before frame creation; complete per-window/multi-window restoration
   remains C3-3.
 
+### 20. Review resolution: product descriptor and composition
+
+- `product.yaml` is the single metadata source for runtime identity, title/icon/style, About,
+  associations and packaging metadata. `product.yaml` does not describe modules, clusters or kits.
+- The descriptor parser is strict and versioned (`schema: 1`); a typo must fail with source and key
+  path rather than silently falling back. Unknown sections are rejected so schema extensions are
+  explicit.
+- Product modules keep API/SPI-only compile dependencies through generated providers; the internal
+  loader and runtime composition live in `platform.product` and its friend package is limited to
+  `platform.shell`.
+- Runtime product resolution is zero-or-one for the neutral/product-native split; duplicate or null
+  providers fail before shell creation. The resolved metadata is published as `Product` in the
+  shell lookup and `ShellContext.product()` before any frame provider runs.
+- Product metadata owns title, window icons, stylesheets and root style classes when present.
+  Missing resources warn and skip; they do not prevent the shell from starting. `ShellBranding`
+  remains the legacy fallback only when no product is registered, avoiding conflicting identity
+  sources. Token resources, About/diagnostics, associations and secondary-window product defaults
+  wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
+- The generated provider carries `@ServiceProvider` and the product module must declare its normal
+  runtime lookup dependency; no priority, superseding or class-name selection is added.
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.
