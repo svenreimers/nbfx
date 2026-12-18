@@ -28,6 +28,7 @@ import javafx.scene.control.ToggleGroup;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
 import org.netbeans.api.nbfx.views.DynamicMenu;
 import org.netbeans.api.nbfx.views.DynamicMenuRegistration;
 import org.openide.util.Lookup;
@@ -68,10 +69,14 @@ public final class ThemeMenuFactory implements DynamicMenu.Factory {
             }
             Theme active = manager.theme().getValue();
             ThemeMode selectedMode = manager.mode();
+            boolean userSelectable = manager.policy().map(ThemePolicy::userSelectable).orElse(true);
             ToggleGroup modes = new ToggleGroup();
-            RadioMenuItem system = modeItem("Menu.view.theme.system", ThemeMode.SYSTEM, modes, manager);
-            RadioMenuItem light = modeItem("Menu.view.theme.light", ThemeMode.LIGHT, modes, manager);
-            RadioMenuItem dark = modeItem("Menu.view.theme.dark", ThemeMode.DARK, modes, manager);
+            RadioMenuItem system = modeItem("Menu.view.theme.system", ThemeMode.SYSTEM, modes, manager,
+                    userSelectable);
+            RadioMenuItem light = modeItem("Menu.view.theme.light", ThemeMode.LIGHT, modes, manager,
+                    userSelectable);
+            RadioMenuItem dark = modeItem("Menu.view.theme.dark", ThemeMode.DARK, modes, manager,
+                    userSelectable);
             system.setSelected(selectedMode == ThemeMode.SYSTEM);
             light.setSelected(selectedMode == ThemeMode.LIGHT);
             dark.setSelected(selectedMode == ThemeMode.DARK);
@@ -84,6 +89,7 @@ public final class ThemeMenuFactory implements DynamicMenu.Factory {
                 RadioMenuItem item = new RadioMenuItem(theme.displayName());
                 item.setToggleGroup(themes);
                 item.setSelected(theme.id().equals(currentId));
+                item.setDisable(!userSelectable);
                 item.setOnAction(event -> manager.setTheme(theme.id()));
                 menu.getItems().add(item);
             }
@@ -98,6 +104,7 @@ public final class ThemeMenuFactory implements DynamicMenu.Factory {
                         "Menu.view.theme.accent." + accent, accent));
                 item.setToggleGroup(accents);
                 item.setSelected(accent.equals(currentAccent));
+                item.setDisable(!userSelectable);
                 item.setOnAction(event -> manager.setAccentScheme(accent));
                 accentMenu.getItems().add(item);
             }
@@ -105,9 +112,10 @@ public final class ThemeMenuFactory implements DynamicMenu.Factory {
         }
 
         private static RadioMenuItem modeItem(String key, ThemeMode mode, ToggleGroup group,
-                ThemeManager manager) {
+                ThemeManager manager, boolean userSelectable) {
             RadioMenuItem item = new RadioMenuItem(NbBundle.getMessage(ThemeMenuFactory.class, key));
             item.setToggleGroup(group);
+            item.setDisable(!userSelectable);
             item.setOnAction(event -> manager.setMode(mode));
             return item;
         }

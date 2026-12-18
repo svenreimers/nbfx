@@ -280,8 +280,16 @@ A product module registers a public no-argument `ThemePolicyProvider` service wi
 `@ServiceProvider(service = ThemePolicyProvider.class)`. `ThemePolicyProvider.resolve(id, lookup)`
 returns the one matching policy, empty when none matches, and fails on a null provider/policy or
 duplicate matches. Policy defaults are validated (atomic non-blank ids, non-null mode, copied
-distinct accent ids). Wiring the resolved policy into the shell/product-manager startup follows the
-remaining CJAP-3 theme integration.
+distinct accent ids).
+
+The standalone `ShellApplication` resolves the provider matching `Product.themePolicyId()` from its
+shell lookup before creating the main scene; a missing provider fails startup deterministically. It
+passes the policy to `ThemeManager.configure(policy)`: `defaultTheme`, `mode` and the first shipped
+accent seed a fresh profile; existing user selections are preserved when `userSelectable` is true;
+a fixed policy (`userSelectable=false`) enforces its defaults and rejects theme/mode/accent
+mutations; accent selection is limited to `shippedAccents` (empty exposes only `default`), while
+unknown default themes/accents fail without mutating state. Embedded shells keep host-owned theming
+and do not configure the application theme manager from product metadata.
 
 ### 5.5 Chrome profile policy
 
@@ -1762,6 +1770,8 @@ public interface ThemeManager {
     List<Theme> themes();
     List<String> accentSchemes();
     ThemeMode mode();              // configured SYSTEM/LIGHT/DARK selection
+    void configure(ThemePolicy policy);
+    Optional<ThemePolicy> policy();
     void setTheme(String id);
     void setMode(ThemeMode mode);
     void setAccentScheme(String id);
@@ -1779,7 +1789,10 @@ public interface ThemeManager {
 ```
 
 `ThemeManager` is published as a service by `platform.theme`; the implementation module exports no
-public package and the legacy `NbfxTheme` engine facade is internal. `install()` starts
+public package and the legacy `NbfxTheme` engine facade is internal. `configure(ThemePolicy)` applies
+a product policy's defaults and selection constraints; `policy()` reports the active product policy,
+and the internal View > Theme menu disables selections when the policy is not user-selectable.
+`install()` starts
 application-wide theme application (OS color-scheme following and windows shown later),
 `dispose()` releases it, and `attach`/`attachIfInstalled` apply the active theme to scenes, windows
 or dialog panes. `attach` never installs application-wide following; `attachIfInstalled` is a
@@ -1824,8 +1837,9 @@ a custom `Theme` are resolved through the platform classloader (so host-module s
 Production call sites are migrated off the legacy static facade: shell windows/dialogs attach
 through `ThemeManager`, while editor/output/popup/dialog components are theme-neutral via
 `attachIfInstalled` and `SCENE_THEME_PROPERTY`; the internal View > Theme menu uses the manager
-for mode, theme and accent selection. Remaining CJAP-3 work is `@ThemeRegistration`, product
-`themePolicyId` wiring, the main/detached/dialog/popup live matrix and `platform.design`.
+for mode, theme and accent selection and honors product policy selection constraints. Remaining
+CJAP-3 work is `@ThemeRegistration`, the main/detached/dialog/popup live matrix and
+`platform.design`.
 
 ### 14.4 Layers
 

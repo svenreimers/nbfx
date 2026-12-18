@@ -35,6 +35,9 @@ import org.netbeans.api.nbfx.product.ProductIdentity;
 import org.netbeans.api.nbfx.product.ProductIcons;
 import org.netbeans.api.nbfx.product.ProductProvider;
 import org.netbeans.api.nbfx.product.ProductStyle;
+import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
+import org.netbeans.api.nbfx.theme.ThemePolicyProvider;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
 import org.netbeans.api.nbfx.shell.SessionState;
@@ -93,7 +96,7 @@ public class ShellProfileStartupTest {
                         List.of(), new AboutInfo("", List.of(), List.of(), null));
                 ProductProvider productProvider = () -> product;
                 Application application = new Application(provider,
-                        Lookups.fixed(policyProvider, productProvider),
+                        Lookups.fixed(policyProvider, themePolicyProvider(), productProvider),
                         new org.netbeans.modules.nbfx.platform.docking.ViewStateStore(prefs));
                 application.start(stage);
                 assertEquals("presentation", received.get().id());
@@ -113,6 +116,11 @@ public class ShellProfileStartupTest {
                 }
             }
         });
+    }
+
+    private static ThemePolicyProvider themePolicyProvider() {
+        return () -> new ThemePolicy("theme.default", "light", ThemeMode.SYSTEM, true,
+                List.of("default", "teal", "purple", "amber"));
     }
 
     private static final class Application extends ShellApplication {

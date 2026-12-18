@@ -51,6 +51,11 @@ public final class AccentSchemes {
         return SCHEMES.contains(value) ? value : DEFAULT;
     }
 
+    /** Whether an accent scheme has been stored in preferences. */
+    static boolean hasSelection() {
+        return NbPreferences.forModule(NbfxTheme.class).get(PREFERENCE_KEY, null) != null;
+    }
+
     /** Validates and stores {@code id} without applying it. */
     public static void setId(String id) {
         require(id);

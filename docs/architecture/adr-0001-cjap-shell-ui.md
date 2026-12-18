@@ -598,6 +598,48 @@ api.plugins (T1)        → api.layer, api.resources
   (populated ones survive), and composition failures fall back to the legacy tree/weights with a
   warning. `PaneCapabilities` prefers the running composition's pane declarations and defaults cover
   a neutral layout without duplicated capabilities.
+- C6-1a starts CJAP-3 by splitting the theme contracts into the new `api.theme` 1.0 module
+  (`ThemeMode`, `ThemeToken*`, `Theme`, `ThemeTokens`, `ThemeManager`, `ThemeScope`, `HostTheme`,
+  `ThemePolicy`, `ThemePolicyProvider`) and keeping the engine in `platform.theme` 1.1. The
+  themed manager service exposes an observable active theme, validates theme/accent selections,
+  resolves `SYSTEM` to a concrete `LIGHT`/`DARK` theme, applies built-in accents (`default`,
+  `teal`, `purple`, `amber` with light/dark CSS overlays after the theme and before brand/content
+  sheets), and requires the FX thread for UI mutation. Typed `ThemeTokens` snapshots follow token
+  aliases over registered component token defaults + the theme + the active accent overlay and
+  parse colors/lengths/numbers/fonts without exposing raw CSS parsing to API consumers.
+  `ThemeScope` adds only its own common-control/token-default/theme/accent stylesheets and the
+  `nbfx-theme-scope` class to its `Parent`, follows live manager changes, preserves pre-existing
+  stylesheets and classes, and removes only its own entries on idempotent FX-thread `close()`.
+  Built-in accent overlays are covered by the WCAG AA contrast test in every bundled theme.
+- C6-2 adds explicit host-owned theme scopes and embedded consumption. `ThemeManager` gains
+  `createScope(Parent, Theme)`: an explicit scope applies the given theme on its root only, does
+  not follow later manager changes, accepts `setTheme`, enforces FX-thread mutation and removes
+  exactly its own stylesheets/class on close. `EmbeddedShell` resolves `HostTheme` from the
+  supplied lookup and applies it through such a scope on the embedded root (common controls,
+  component token defaults, host theme/accent); the host scene's stylesheets, color scheme and
+  properties stay untouched, and an invalid/null host theme fails open cleanly with rollback.
+  Custom theme `ResourceRef`s resolve through the platform classloader (falling back to the
+  theme module resource loader), so host-module stylesheets work.
+- C6-3 migrates production call sites off public static `NbfxTheme` and internalizes the
+  implementation package. `ThemeManager` gains `SCENE_THEME_PROPERTY`, `install()`, `dispose()`,
+  `isInstalled()`, `attach(DialogPane)`, `attachIfInstalled(Scene)` and
+  `attachIfInstalled(DialogPane)`; `attach(Scene)` no longer implicitly installs application-wide
+  window following. `ShellApplication` owns `install`/`attach`/`dispose`; standalone custom
+  windows, panes and shell dialogs attach through the manager; editor completion/breadcrumb
+  popups, `CodeEditor`, `ConsolePane` and the project-problems dialog use
+  `attachIfInstalled`/`SCENE_THEME_PROPERTY` and remain theme-neutral in embedded hosts.
+  `platform.theme` 1.2 exports no public packages; consumers depend on `api.theme` and keep
+  `platform.theme` as runtime implementation. `ThemeTokenRegistry`, `ThemeMenuFactory` and the
+  legacy `NbfxTheme` engine facade are internal.
+- C6-4 wires product `themePolicyId` into the standalone shell. `ThemeManager.configure(ThemePolicy)`
+  validates the default theme and shipped accents before mutating state, seeds a fresh profile from
+  the policy defaults, preserves existing user selections when `userSelectable` is true, enforces
+  fixed-policy defaults and rejects theme/mode/accent mutation (with shipped accents limiting
+  accent selection), and exposes `policy()`; `NbfxTheme` gains internal selection/presence helpers.
+  `WindowThemePolicy` resolves exactly one `ThemePolicyProvider` for the product id (missing
+  provider fails startup); `ShellApplication` configures the manager before creating the main
+  scene, while embedded shells keep host-owned theming. The View > Theme menu disables controls
+  under a fixed policy.
 
 ### 15. Review resolution: custom-shell composition contract
 
@@ -783,10 +825,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changes reapply through the engine and update observable themes/scopes live; scopes follow
   manager changes and are idempotent on close; the embedded shell still never installs the legacy
   theme by itself.
-- Known follow-up kept explicit: `@ThemeRegistration` is contract-only, product `themePolicyId`
-  is not yet wired into the manager, and `platform.design` has not started. C6-3 migrates the
-  production call sites (including editor/completion popups) and removes the exported theme runtime
-  package; `NbfxTheme` remains an internal engine facade for the bundled engine.
+- Known follow-up kept explicit: `@ThemeRegistration` is contract-only and `platform.design` has
+  not started. C6-3 migrates the production call sites (including editor/completion popups) and
+  removes the exported theme runtime package; `NbfxTheme` remains an internal engine facade for the
+  bundled engine. C6-4 wires product theme policies into the manager.
 
 ### 23. Review resolution: embedded host theme scopes
 
@@ -830,6 +872,27 @@ split/minimize/maximize/drop behavior and tests are preserved.
   theming; embedded hosts and their editor/popup/dialog children no longer install or mutate a
   host theme. In embedded mode without a `HostTheme` or explicit stylesheet, component CSS tokens
   remain intentionally unresolved until the host supplies its theme.
+
+### 25. Review resolution: product theme policy wiring
+
+- Policy application is explicit on `ThemeManager`: `configure(ThemePolicy)` validates
+  `defaultTheme` against available themes and each shipped accent against built-in accent schemes
+  before changing anything; invalid policies fail with actionable `IllegalArgumentException` and
+  leave active state untouched. `policy()` exposes the active policy.
+- Fresh profiles take `defaultTheme`, `mode` and the first applicable shipped accent (an empty
+  shipped-accent list exposes only `default`). Existing user selections are preserved when
+  `userSelectable` is true; selections not allowed by the policy fall back to policy defaults. Fixed
+  policies (`userSelectable=false`) force defaults on each configure and reject theme, mode and
+  accent mutations with `IllegalStateException`; accents outside `shippedAccents` are rejected
+  deterministically even when selection is allowed.
+- The standalone `ShellApplication` resolves exactly one `ThemePolicyProvider` matching
+  `Product.themePolicyId()` from its shell lookup; a missing provider fails with the policy id.
+  Embedded shells do not configure the application manager because the host owns the theme.
+- UX review: fixed product policies expose current selections with disabled View > Theme menu
+  controls instead of throwing on click; fallback from unavailable user selections is deterministic;
+  policy defaults apply before the main scene is shown. Tests cover fresh-profile seeding, user
+  selection preservation, fixed-policy enforcement, invalid-policy no-mutation, off-FX rejection,
+  shell startup wiring and missing-provider failure.
 
 ## Consequences
 

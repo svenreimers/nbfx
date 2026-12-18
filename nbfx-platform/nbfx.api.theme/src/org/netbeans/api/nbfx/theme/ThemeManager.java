@@ -19,6 +19,7 @@
 package org.netbeans.api.nbfx.theme;
 
 import java.util.List;
+import java.util.Optional;
 import javafx.beans.value.ObservableValue;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -54,13 +55,37 @@ public interface ThemeManager {
     /** The configured color-mode selection ({@code SYSTEM}, {@code LIGHT} or {@code DARK}). */
     ThemeMode mode();
 
-    /** Selects a theme by id; an unknown id is an error. */
+    /**
+     * Applies a product theme policy. Its default theme, mode and first shipped accent seed a
+     * fresh profile; existing user selections are preserved when {@link ThemePolicy#userSelectable()}
+     * is {@code true}. When selection is not user-selectable, the policy defaults are enforced and
+     * theme/mode/accent mutations are rejected. Accent selection is limited to the policy's
+     * shipped accents (an empty list exposes only {@code default}); theme selection exposes all
+     * available themes unless fixed. Must run on the JavaFX Application Thread. Standalone
+     * application roots call this; embedded shells let the host own the theme.
+     *
+     * @param policy the product theme policy; never {@code null}
+     * @throws IllegalArgumentException when the default theme or a shipped accent is unknown
+     */
+    void configure(ThemePolicy policy);
+
+    /**
+     * The active product theme policy, or empty when none has been configured.
+     *
+     * @return the active policy, if any
+     */
+    Optional<ThemePolicy> policy();
+
+    /** Selects a theme by id; an unknown id or a fixed product policy is an error. */
     void setTheme(String id);
 
     /** Selects the color mode ({@code SYSTEM}, {@code LIGHT} or {@code DARK}). */
     void setMode(ThemeMode mode);
 
-    /** Selects a shipped accent scheme; the default scheme id is {@code default}. */
+    /**
+     * Selects a shipped accent scheme; the default scheme id is {@code default}. An accent not
+     * shipped by the active product policy or a fixed product policy is an error.
+     */
     void setAccentScheme(String id);
 
     /**
