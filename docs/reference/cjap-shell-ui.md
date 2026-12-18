@@ -160,7 +160,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `platform.design` | neutral design system |
 | `platform.nodes` | NodeView/property sheet |
 | `platform.theme` | ThemeManager implementation |
-| `platform.product` | product descriptor loading, provider generation and runtime composition (family/variant and NBM selection follow) |
+| `platform.product` | product descriptor loading, provider generation, family/variant NBM cluster/kit selection metadata and runtime composition |
 | `platform.workspaces` | workspace implementation |
 | `platform.settings` | settings implementation |
 | `platform.dialogs` | dialogs/notifications/About |
@@ -313,18 +313,34 @@ public record DesktopAssociation(
 ### 5.7 Build metadata
 
 The single product metadata source is `product.yaml`. `nbfx.platform.product` is a T0 implementation
-module with three internal responsibilities:
+module with internal responsibilities for descriptor loading, family/variant build metadata and
+runtime composition:
 
 - **Descriptor loading** — `ProductDescriptorLoader` parses schema `1` strictly (unknown keys,
   duplicate keys, wrong types and malformed values fail with the descriptor source and key path) and
-  constructs a validated `Product`. Resource paths are relative to `ProductIdentity.id()`, which is
-  the product's module/owner namespace for `ResourceRef`s.
+  constructs validated `Product` values plus optional `ProductFamily`/`ProductVariant` metadata.
+  Resource paths are relative to `ProductIdentity.id()`, which is the product's module/owner
+  namespace for `ResourceRef`s. Inherited `ResourceRef`s keep the namespace of the block that
+  declared them.
+- **Family/variant metadata** — a descriptor may declare one `family` and a non-empty `variants`
+  list. Each variant selects existing NBM clusters (`clusters`, non-empty `nb.cluster.*` ids) and
+  optional kit modules (`kits`, NBM module code names) and may replace top-level product metadata
+  through its `product` mapping. Omitted product fields inherit the base descriptor; present
+  fields/sections (`defaults`, `icons`, `style`, `about`, `associations`) replace that whole field,
+  with no deep merge. A variant without an explicit `name` uses its effective product name. The
+  schema has no module, dependency, feature or pack fields; variants select NBM clusters/kits, not a
+  parallel module graph.
 - **Provider generation** — `ProductProviderGenerator` emits the public no-argument
-  `ProductProvider` implementation for a validated descriptor. The generated class imports only
-  `api.product`, `api.resources` and `org.openide.util.lookup`; product modules never depend on
-  `platform.product` or another T0 module at compile time. The CLI entry point is
-  `ProductDescriptorTool validate <product.yaml>` or
-  `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>`.
+  `ProductProvider` implementation for a validated product (the base metadata or a selected
+  variant's effective metadata). The generated class imports only `api.product`, `api.resources`
+  and `org.openide.util.lookup`; product modules never depend on `platform.product` or another T0
+  module at compile time.
+- **Build tooling** — `ProductDescriptorTool validate <product.yaml>` validates the base product and
+  all variants. `ProductDescriptorTool generate <product.yaml> <output.java> <package> <ClassName>
+  [--variant <id>]` writes the provider; descriptors with variants require `--variant`, and
+  single-product descriptors reject it. `ProductDescriptorTool plan <product.yaml> --variant <id>`
+  prints the selected family/variant, effective product id/name/version and comma-separated
+  `clusters=`/`kits=` properties for downstream build wiring.
 - **Runtime composition** — `ProductComposition.resolve(Lookup)` returns the optional product with
   zero/one/duplicate/null-provider semantics; `platform.shell` uses it for first-run layout, main
   profile policy and shell presentation. `platform.product`'s package is friend-only to
@@ -362,13 +378,31 @@ associations:
     mimeType: text/x-notes
     uriScheme: notes
     actionId: notes.open
+family:
+  id: notes-family
+  name: Notes Family
+variants:
+  - id: community
+    name: Notes Community
+    clusters: [nb.cluster.nbfx-platform, nb.cluster.notes]
+  - id: pro
+    clusters: [nb.cluster.nbfx-platform, nb.cluster.notes]
+    kits: [org.example.notes.kit]
+    product:
+      name: Notes Pro
+      version: "1.3.0"
+      style:
+        stylesheets: [styles/pro.css]
+        rootStyleClasses: [notes-product, notes-pro]
 ```
 
 `schema`, `id`, `name`, `version` and the four `defaults` ids are required. `icons`, `style`,
-`about`, `associations` and optional text fields may be omitted; empty lists and blank optional text
-normalize to absent/empty values. `style.rootStyleClasses` entries must be single CSS class tokens.
-The schema deliberately has no module-graph or cluster/kit selection fields: NBM modules, clusters
-and kits remain the sole composition model.
+`about`, `associations`, `family`/`variants` and optional text fields may be omitted; empty lists
+and blank optional text normalize to absent/empty values. `style.rootStyleClasses` entries must be
+single CSS class tokens. `family` and `variants` are defined together; variant ids are unique and
+atomic. `clusters` entries are NBM cluster ids (`nb.cluster.*`); `kits` entries are NBM module code
+names; duplicates are rejected. The schema deliberately has no module-graph or feature-pack fields:
+NBM modules, clusters and kits remain the sole composition model.
 
 A single product metadata source drives:
 
@@ -380,9 +414,11 @@ A single product metadata source drives:
 - default theme/layout/profile;
 - product namespace.
 
-Product family/variant selection and NBM cluster/kit selection remain build tooling, not runtime
-API. They extend the same descriptor/build boundary in the following slice and do not introduce a
-second dependency graph or feature-pack manifest.
+Product family/variant selection and NBM cluster/kit selection are build tooling in this descriptor
+and tool boundary, not runtime API (`Product` never carries family/variant data). They select
+existing NBM clusters and kit modules and do not introduce a second dependency graph or feature-pack
+manifest. Implementing the downstream build template and `nbfx.extra.clusters` wiring that consumes
+the plan output remains CJAP-7 work.
 
 ## 6. Layout model
 
@@ -2067,8 +2103,10 @@ NBM modules remain the installation/lifecycle mechanism. No feature-pack API exi
 - NBM modules are the build/install unit.
 - Clusters group modules for distribution.
 - Kit modules group modules as one plugin-dialog feature.
-- Product variants select clusters/kits at build time.
-- `product.yaml` drives identity/packaging, not a second module graph.
+- Product variants select clusters/kits at build time (`family`/`variants` in `product.yaml`;
+  `ProductDescriptorTool plan --variant <id>` resolves the selected sets and effective metadata).
+- `product.yaml` drives identity/packaging, not a second module graph; variant metadata selects
+  existing clusters/kits and has no module/dependency/feature/pack fields.
 - `nbfx.extra.clusters` and fragments support downstream builds.
 - Gradle-built libraries are wrapped as NBM library modules when used by an NBM product.
 
