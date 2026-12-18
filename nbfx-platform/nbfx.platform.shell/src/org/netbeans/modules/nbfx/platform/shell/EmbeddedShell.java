@@ -52,6 +52,10 @@ import org.netbeans.api.nbfx.shell.ShellProvider;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowPaneHost;
+import org.netbeans.api.nbfx.theme.HostTheme;
+import org.netbeans.api.nbfx.theme.Theme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.api.nbfx.theme.ThemeScope;
 import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.views.PaneKind;
 import org.netbeans.modules.nbfx.platform.content.DefaultContentManager;
@@ -97,6 +101,7 @@ final class EmbeddedShell implements ShellEmbedding {
     private ActiveComponentContext activeComponents;
     private Subscription sceneSubscription = Subscription.EMPTY;
     private Subscription focusSubscription = Subscription.EMPTY;
+    private ThemeScope themeScope;
     private List<String> stylesheets = List.of();
     private boolean closed;
 
@@ -180,6 +185,7 @@ final class EmbeddedShell implements ShellEmbedding {
             if (product != null) {
                 ProductAppearance.applyRoot(product, root);
             }
+            applyHostTheme();
         } catch (RuntimeException | Error ex) {
             try {
                 frame.close();
@@ -206,6 +212,27 @@ final class EmbeddedShell implements ShellEmbedding {
         ownedStylesheets.addAll(ProductAppearance.productStylesheets(product));
         stylesheets = List.copyOf(ownedStylesheets);
         installFocusAndActionContext();
+    }
+
+    /** Applies a host-owned theme to the embedded root only; the host scene stays untouched. */
+    private void applyHostTheme() {
+        HostTheme hostTheme = contextLookup.lookup(HostTheme.class);
+        if (hostTheme == null) {
+            return;
+        }
+        Theme theme = hostTheme.theme();
+        if (theme == null) {
+            throw new IllegalStateException("HostTheme returned a null theme");
+        }
+        ThemeManager manager = contextLookup.lookup(ThemeManager.class);
+        if (manager == null) {
+            manager = Lookup.getDefault().lookup(ThemeManager.class);
+        }
+        if (manager == null) {
+            throw new IllegalStateException(
+                    "HostTheme requires a ThemeManager service; none is available");
+        }
+        themeScope = manager.createScope(root, theme);
     }
 
     private void instantiatePanes(WindowComposition composition, WindowPaneContext paneContext) {
@@ -318,6 +345,14 @@ final class EmbeddedShell implements ShellEmbedding {
         sceneSubscription = Subscription.EMPTY;
         focusSubscription.unsubscribe();
         focusSubscription = Subscription.EMPTY;
+        if (themeScope != null) {
+            try {
+                themeScope.close();
+            } catch (RuntimeException ex) {
+                LOG.log(Level.WARNING, "Cannot close embedded theme scope", ex);
+            }
+            themeScope = null;
+        }
         if (activeGroupListener != null) {
             NbfxTabPane.removeActivePaneListener(activeGroupListener);
             activeGroupListener = null;

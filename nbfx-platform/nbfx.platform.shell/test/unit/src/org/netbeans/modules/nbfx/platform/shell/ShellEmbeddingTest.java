@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.layout.BorderPane;
@@ -56,7 +57,13 @@ import org.netbeans.api.nbfx.shell.WindowId;
 import org.netbeans.api.nbfx.shell.WindowKind;
 import org.netbeans.api.nbfx.shell.WindowManager;
 import org.netbeans.api.nbfx.shell.WindowOptions;
+import org.netbeans.api.nbfx.theme.HostTheme;
+import org.netbeans.api.nbfx.theme.Theme;
+import org.netbeans.api.nbfx.theme.ThemeManager;
+import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemeTokens;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.modules.nbfx.platform.theme.ThemeTokenRegistry;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -189,6 +196,130 @@ public class ShellEmbeddingTest {
                     embedding.close();
                 }
             }
+            return null;
+        });
+    }
+
+    @Test
+    public void hostThemeIsScopedToEmbeddedRootWithoutTouchingHostScene()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            Theme dark = manager.themes().stream().filter(theme -> "dark".equals(theme.id()))
+                    .findFirst().orElseThrow();
+            HostTheme hostTheme = () -> dark;
+            StackPane hostRoot = new StackPane();
+            Scene hostScene = new Scene(hostRoot, 640, 480);
+            String hostSheet = "file:/host/host-theme.css";
+            hostScene.getStylesheets().add(hostSheet);
+            List<String> hostSheets = List.copyOf(hostScene.getStylesheets());
+
+            ShellEmbedding embedding = ShellEmbedding.open(Lookups.fixed(hostTheme));
+            boolean closed = false;
+            try {
+                assertSame(hostTheme, embedding.context().lookup().lookup(HostTheme.class));
+                Parent root = (Parent) embedding.root();
+                assertTrue("host theme is applied as a scope",
+                        root.getStyleClass().contains("nbfx-theme-scope"));
+                String controlsUrl = NbfxTheme.class.getResource("impl/controls.css")
+                        .toExternalForm();
+                String darkUrl = NbfxTheme.class.getResource("themes/dark.css")
+                        .toExternalForm();
+                assertTrue(root.getStylesheets().contains(controlsUrl));
+                assertTrue(root.getStylesheets().contains(darkUrl));
+                assertTrue(root.getStylesheets().containsAll(ThemeTokenRegistry.stylesheets()));
+                assertEquals("host scene stylesheets untouched",
+                        hostSheets, hostScene.getStylesheets());
+                assertNull("embedded shell must not theme the host scene",
+                        hostScene.getProperties().get(NbfxTheme.THEME_URL_KEY));
+
+                hostRoot.getChildren().add(embedding.root());
+                assertFalse("host theme stays scoped, not on the scene",
+                        hostScene.getStylesheets().contains(darkUrl));
+                embedding.close();
+                closed = true;
+                assertFalse("scope class removed on close",
+                        root.getStyleClass().contains("nbfx-theme-scope"));
+                assertFalse(root.getStylesheets().contains(darkUrl));
+                assertFalse(root.getStylesheets().contains(controlsUrl));
+                assertNull(Docking.runtime());
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void hostThemeResolvesItsOwnStylesheetResources() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            Theme custom = new Theme() {
+                @Override
+                public String id() {
+                    return "host-custom";
+                }
+
+                @Override
+                public String displayName() {
+                    return "Host Custom";
+                }
+
+                @Override
+                public ThemeMode mode() {
+                    return ThemeMode.DARK;
+                }
+
+                @Override
+                public String accentScheme() {
+                    return "default";
+                }
+
+                @Override
+                public List<ResourceRef> stylesheets() {
+                    return List.of(ResourceRef.of("host",
+                            "org/netbeans/modules/nbfx/platform/shell/dialogs.css"));
+                }
+
+                @Override
+                public ThemeTokens tokens() {
+                    return ThemeTokens.empty();
+                }
+            };
+            ShellEmbedding embedding = ShellEmbedding.open(
+                    Lookups.fixed((HostTheme) () -> custom));
+            boolean closed = false;
+            try {
+                Parent root = (Parent) embedding.root();
+                String customSheet = NbfxTabPane.class.getResource("dialogs.css")
+                        .toExternalForm();
+                assertTrue("host resource reference resolves on the embedded root",
+                        root.getStylesheets().contains(customSheet));
+                assertFalse("built-in theme is not forced over the host theme",
+                        root.getStylesheets().contains(NbfxTheme.class
+                                .getResource("themes/dark.css").toExternalForm()));
+                embedding.close();
+                closed = true;
+                assertFalse(root.getStylesheets().contains(customSheet));
+            } finally {
+                if (!closed) {
+                    embedding.close();
+                }
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void invalidHostThemeFailsCleanly() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            HostTheme invalid = () -> null;
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> ShellEmbedding.open(Lookups.fixed(invalid)));
+            assertTrue(failure.getMessage().contains("HostTheme"));
+            assertNull("failed open leaves no active runtime", Docking.runtime());
             return null;
         });
     }

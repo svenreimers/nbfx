@@ -1438,6 +1438,11 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
 - it never installs or applies the NBFX theme (`NbfxTheme.install`/`apply`); panes and shell-owned
   custom windows add only the shell component stylesheet, and shell dialogs skip theme application.
   The component stylesheet is inserted before an existing host theme so host rules still win;
+- when the supplied lookup publishes a `HostTheme`, the embedded root applies that theme through an
+  explicit `ThemeScope` (common controls, component token defaults, theme/accent styles) on the
+  root only; the host scene stylesheets/properties stay untouched and the scope is closed with the
+  embedding. A null host theme fails open cleanly without leaving an active runtime; without a
+  `HostTheme` the host styles the scene or the returned stylesheets itself;
 - `stylesheets()` returns the immutable component + resolved product stylesheets (missing product
   resources are logged and skipped) so the host can add or order them in its own theme;
 - it does not use `AppState`, restore or save window sessions, install a shutdown hook, publish
@@ -1452,9 +1457,10 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
   and clears the active runtime.
 
 As with the standalone shell, one active shell runtime (full or embedded) is supported per JVM
-(the docking/tab registries remain process-wide until the C8 migration). Legacy editor/completion
-components that still call `NbfxTheme` directly become theme-neutral through CJAP-3 `ThemeScope`/
-`HostTheme`; the embedded shell paths themselves never take over a host theme.
+(the docking/tab registries remain process-wide until the C8 migration). Embedded `HostTheme`
+consumption is landed through explicit root scopes; legacy editor/completion components that still
+call `NbfxTheme` directly become theme-neutral in the remaining call-site migration, and the
+embedded shell paths themselves never take over a host theme.
 
 ## 10. Actions and reusable registration
 
@@ -1769,10 +1775,13 @@ public interface ThemeManager {
     void attach(Window window);
     void attach(Scene scene);
     ThemeScope createScope(Parent root);
+    ThemeScope createScope(Parent root, Theme theme);
 }
 ```
 
-`ThemeManager` is published as a service by `platform.theme`. Its observable active `Theme` follows
+`ThemeManager` is published as a service by `platform.theme`. `createScope(Parent)` follows the
+live active theme; `createScope(Parent, Theme)` creates an explicit host-owned scope that does not
+follow later manager changes. Its observable active `Theme` follows
 mode, theme and accent changes, including legacy `NbfxTheme` notifications and OS scheme changes
 when the mode is `SYSTEM`. UI-mutating calls require the JavaFX Application Thread; unknown themes
 and accents fail with an actionable `IllegalArgumentException`. Built-in themes are `light`, `dark`,
@@ -1803,8 +1812,11 @@ preserves pre-existing host stylesheets/classes, and detaches all of its own ent
 on `close()`. `setTheme`, `close` and the manager UI-mutating calls require the JavaFX Application
 Thread and reject other threads. Bundled theme CSS uses `.root, .nbfx-theme-scope` so the same
 tokens apply to scoped subtrees. `HostTheme` is the host-owned theme hook for embedded content;
-embedded-shell consumption of it and full migration from legacy static `NbfxTheme` calls remain the
-next CJAP-3 slices (`platform.design` follows).
+`EmbeddedShell` resolves it from the supplied lookup and applies it through an explicit
+`ThemeScope` on the embedded root only, closing that scope with the embedding. Theme resources in
+a custom `Theme` are resolved through the platform classloader (so host-module stylesheets work),
+and full migration from legacy static `NbfxTheme` calls remains the next CJAP-3 slice
+(`platform.design` follows).
 
 ### 14.4 Layers
 
