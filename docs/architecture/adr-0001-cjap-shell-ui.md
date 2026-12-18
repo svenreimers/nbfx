@@ -744,6 +744,14 @@ split/minimize/maximize/drop behavior and tests are preserved.
   wait for their owning slices (CJAP-3/CJAP-6/CJAP-7).
 - The generated provider carries `@ServiceProvider` and the product module must declare its normal
   runtime lookup dependency; no priority, superseding or class-name selection is added.
+- Family and variant metadata are build-time only: `Product` and runtime lookup contain no variant
+  graph. A family declares one or more variants; each variant selects existing NBM clusters and
+  optional kit modules and may override top-level product metadata. Omitted fields inherit the base;
+  present fields/sections replace the base as a whole (no deep merge), and a variant without an
+  explicit display name uses its effective product name. The schema rejects module/dependency/
+  feature/pack keys so variants cannot become a parallel dependency graph or feature-pack manifest.
+  `ProductDescriptorTool plan` emits the selected cluster/kit sets for downstream builds; actual
+  `nbfx.extra.clusters`/template wiring and kit closure validation remain CJAP-7.
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.

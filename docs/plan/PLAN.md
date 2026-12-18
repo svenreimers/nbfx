@@ -413,7 +413,7 @@ generated, per-module report (`build/api-audit.txt`); it is a report, not a gate
 |---|---|---|
 | `platform.shell` | AppShell composition root: main window, docking, session, menu/toolbar/status wiring, active component and focus scope | landed with the generic core (tab panes, docking, sliding areas, toolbar, status helpers, file drag-and-drop, desktop actions, close/document adapters, tab-title SPI, action-context services, progress overlay, session state and restorer) and the default `ShellApplication`/`ShellAppProvider`; `ide.workbench` contributes the IDE assembly and overrides the app provider by priority. **Generic chrome landed:** the `api.shell` contracts/SPI, `DefaultShellChrome`/`ToolBarHost`, `ShellMenuBar`/`ShellToolBars`, `ShellChromeProfile`, `DynamicMenu`, `ShellBranding`, `ShellCommandResolver`, `ShellIconProvider`, `ShellCommandsProvider`, `DefaultWindowEnvironment` and status-bar composition (`platform.status`). The IDE main window and detached windows both use it and supply contributions; `ActionBars` has been removed. **M0 extraction landed (#186):** the API/SPI packages are `api.shell` (`org.netbeans.api.nbfx.shell`/`org.netbeans.spi.nbfx.shell`); `WindowPaneProvider` returns a `WindowPaneHost` created by `WindowPaneContext.createHost`; `PaneRole` and `WindowManager` are public; `NbfxTabPane` and the implementation root are internal, friend-only for `ide.workbench`, `project.ui` and `java.navigation` during the transition; the stable window facade is `ShellWindow` **Multiview host:** an editor tab whose file has more than one `MultiViewElement` registered shows the bar that picks among them (`MultiViewTab`); the shell registers the Source (`SourceElement`, every MIME type), keeps Split inside it, publishes the element's lookup with the tab's context, and saves the element shown with the session **Element tool bars:** the tool bar of the element shown is beside the buttons that pick it; the Source has the start of NetBeans' editor tool bar (find selection / previous / next, toggle highlight search, shift left / right, comment / uncomment), acting on its document through `EditorDocument` |
 | `platform.design` | neutral default design system (controls, cards, drawers, tables, trees, dialogs, notifications, density, icons, a11y); **T0**, no public package | planned — CJAP-3; used by the default shell and `platform.nodes`; products may use their own UI kit |
-| `platform.product` | product descriptor loading, product family/variant metadata, NBM cluster/kit selection and packaging integration | **landed (CJAP-2)** — strict `product.yaml` loader, API-only provider generator, CLI and optional runtime `ProductComposition`; friend-only T0 module. Family/variant metadata, NBM cluster/kit selection and packaging integration follow CJAP-7 |
+| `platform.product` | product descriptor loading, product family/variant metadata, NBM cluster/kit selection and packaging integration | **landed (CJAP-2)** — strict `product.yaml` loader, API-only provider generator, CLI (`validate`/`generate`/`plan`), family/variant metadata with NBM cluster/kit selections and optional runtime `ProductComposition`; friend-only T0 module. Downstream cluster/kit build validation/template wiring and packaging integration follow CJAP-7 |
 | `platform.docking` | CJAP layout/dock runtime: regions, groups, hosts, transfer, focus and persistence; **T0**, no public package; renamed from `platform.workspace` | replaces `nbfx.docking`/`nbfx.windows`. **M0 extraction landed (#187):** `ViewSpec`/`ViewRegistry`/`ViewAreaRegistry` are `api.views`; `WindowSystem`/`WindowSink`/`WindowState`/`AreaState`/`WindowSystemListener` are `api.shell`, with `DefaultWindowSystem` as the service implementation; `ViewStateStore` and the docking internals stay internal, friend-only for `platform.shell`/`ide.workbench`. **CJAP shell/docking foundation landed (#248–#252):** `DockRuntime`, DockArea/WindowManager lifecycle, content/view/editor adapters, transfer/drop routing, custom/floating windows, policies/undo and versioned session persistence; the module and package are renamed to `platform.docking`, and the product workspace is `platform.workspaces`; public presentation providers/hosts remain CJAP-5 |
 | `platform.extensions` | contribution ownership/invalidation, app-plugin/NBM policy and the ServiceLoader bridge | planned — CJAP-6; no feature-pack implementation |
 | `platform.diagnostics` | event/source-health log and diagnostic panel implementation | planned — CJAP-4 |
@@ -562,7 +562,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Editor core | `platform.editor` + `api.editor` | landed; the language SPI is on `api.editor`/`org.netbeans.spi.nbfx.editor`, `platform.editor` is T0, and consumer migration continues in M1 |
 | Projects | `api.project` + `ide.project` | **IDE-tier**; the AppShell starts without projects; `OpenProjects` is the documented bridge until M1 review |
 | File actions | platform file service + `ide.file` | drag-and-drop and desktop integration landed in `platform.shell`; IDE-specific file actions stay in `ide.file`; `api.file` is dissolved (#188) |
-| Product identity/build | `api.product` + `platform.product` | `api.product` and `platform.product` descriptor loading/generation/runtime composition landed — CJAP-2; product metadata drives runtime title/icons/style and `ShellContext.product()`, with legacy `ShellBranding` only as the no-product fallback. Family/variant and NBM cluster/kit selection plus packaging follow CJAP-7; one descriptor per distribution; no feature packs |
+| Product identity/build | `api.product` + `platform.product` | `api.product` and `platform.product` descriptor loading/generation/runtime composition, family/variant metadata and NBM cluster/kit selection plan landed — CJAP-2; product metadata drives runtime title/icons/style and `ShellContext.product()`, with legacy `ShellBranding` only as the no-product fallback. Downstream cluster/kit build validation/template wiring and packaging follow CJAP-7; one descriptor per distribution; no feature packs |
 | Layout/docking | `api.layout` + `api.docking` + `platform.docking` + `api.content` | `api.layout` and the `api.docking` policy/request split landed; `platform.docking` is renamed from `platform.workspace`; docking host/presentation and content runtime work follows CJAP-3/4/5; old `Docking`/`AppState` adapters remain |
 | Shell composition | `api.shell` (`ShellProvider`/`ShellFrame`/slots) + `platform.shell` | planned — CJAP-2; custom frame is a visual adapter over the platform runtime; default shell is one product |
 | Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | planned — CJAP-3; mode + accent, scoped/embedded themes, neutral replaceable design system |
@@ -1065,15 +1065,14 @@ not get NBM kit/update semantics.
 
 **Current status (2026-12-18):** the shell/UI foundation is landed through CJAP-0/CJAP-1/CJAP-2 plus
 parts of CJAP-4/CJAP-5 (layout/resource/product contracts, runtime product/neutral layout selection with legacy
-fallback, product descriptor loading/provider generation/runtime composition with shell presentation and
-`ShellContext.product()`, `api.docking` policy/request split and `platform.docking` rename from
-`platform.workspace` (all docking gesture routes now send composition-mapped logical areas through
-`DockRoles.layoutRole`; floating/area-less target semantics are documented), declarative
-regions/profiles/contributions/action references, DockRuntime/content/view/editor adapters, drop routing,
-window lifecycle/custom windows/policies/undo, multi-window session persistence and focus/window commands).
-Embedded mode, family/variant metadata and NBM cluster/kit selection remain in CJAP-2; CJAP-3, the rest of
-CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
-`cjap-shell-ui-implementation.md` §0 for the phase breakdown.
+fallback, product descriptor loading/provider generation/family-variant metadata and NBM cluster/kit selection
+plan/runtime composition with shell presentation and `ShellContext.product()`, `api.docking` policy/request
+split and `platform.docking` rename from `platform.workspace` (all docking gesture routes now send
+composition-mapped logical areas through `DockRoles.layoutRole`; floating/area-less target semantics are
+documented), declarative regions/profiles/contributions/action references, DockRuntime/content/view/editor
+adapters, drop routing, window lifecycle/custom windows/policies/undo, multi-window session persistence and
+focus/window commands). Embedded mode remains in CJAP-2; CJAP-3, the rest of CJAP-4/CJAP-5, CJAP-6, CJAP-7 and
+CJAP-8 remain; see `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
 
@@ -1300,10 +1299,11 @@ content/view/editor adapters, transfer/drop routing, multi-window lifecycle/pers
 commands. The neutral `default` layout and product `layoutId` selection from `LayoutRegistry` drive
 `WindowComposition` with the legacy `WindowLayoutRegistry` as fallback; `api.docking` (1.0) owns the
 policy/request contracts and `platform.docking` is the renamed workspace runtime; `platform.product` loads
-and validates `product.yaml`, generates the API-only `ProductProvider`, and publishes `Product` to the shell
-for identity/style/icons and `ShellContext.product()`. Before CJAP-3, close the remaining CJAP-1/CJAP-2 exit
-gap: embedded mode, product family/variant metadata and NBM cluster/kit selection. Then proceed with
-`refactor/cjap-theme-design` (CJAP-3).
+and validates `product.yaml`, generates the API-only `ProductProvider`, resolves family/variant NBM
+cluster/kit build plans, and publishes `Product` to the shell for identity/style/icons and
+`ShellContext.product()`. Before CJAP-3, close the remaining CJAP-1/CJAP-2 exit gap: embedded mode (downstream
+cluster/kit build validation/template wiring remains CJAP-7). Then proceed with `refactor/cjap-theme-design`
+(CJAP-3).
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 
