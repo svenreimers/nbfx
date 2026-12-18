@@ -89,6 +89,11 @@
       <li>A product registers a <code>ChromeProfilePolicyProvider</code>; pure
           <code>ShellProfileResolver</code> selection combines explicit options, hints, policy and
           neutral defaults without global lookup or JavaFX window access.</li>
+      <li>A host embeds the composed shell node in its own JavaFX scene with
+          <code>ShellEmbedding.open(lookup)</code>, keeping its stage, scene and theme. Embedded shell
+          panes never install or apply the NBFX theme; the host adds or orders
+          <code>ShellEmbedding.stylesheets()</code> in its own scene, and closes the embedding on the
+          JavaFX Application Thread.</li>
     </ul>
   </answer>
 
@@ -131,6 +136,9 @@
       the shell/content lookup. <code>ChromeProfilePolicyProvider</code> is an NBM service resolved by
       <code>nbfx.platform.shell</code> against the optional product's policy id;
       <code>@OnUiReady</code> is a named service under <code>NbFx/UIReady</code>.
+      <code>ShellEmbeddingProvider</code> is resolved once from the global lookup by
+      <code>ShellEmbedding.open</code>; the supplied composition lookup supplies product, profile,
+      frame and contribution services.
     </p>
   </answer>
 
@@ -169,7 +177,8 @@
       Node-free and stateless. Contribution construction creates fresh per-shell instances.
       Provider/frame creation and region
       mount/update/dispose run on the JavaFX Application Thread under the runtime mount owner's
-      lifecycle.
+      lifecycle. Embedded open/close and all embedded shell context/root access run on the JavaFX
+      Application Thread.
     </p>
   </answer>
 

@@ -73,6 +73,8 @@ public final class DockRuntime implements DockHost<TabPane> {
     private SlidingArea slides;
     /** The shell manager used to record keyboard/pointer layout gestures as undoable edits. */
     private WindowManager windowManager;
+    /** Whether panes of this runtime apply the NBFX theme to the scenes they attach to. */
+    private final boolean applyTheme;
     /**
      * The minimized pane whose tab is on loan to the sliding panel, if any. Such a pane is not
      * empty though its tab list may be, so the area must not dispose of it meanwhile.
@@ -87,6 +89,12 @@ public final class DockRuntime implements DockHost<TabPane> {
      * @param primaries   the concrete panes keyed by role name
      */
     public DockRuntime(WindowComposition composition, Map<String, NbfxTabPane> primaries) {
+        this(composition, primaries, true);
+    }
+
+    DockRuntime(WindowComposition composition, Map<String, NbfxTabPane> primaries,
+            boolean applyTheme) {
+        this.applyTheme = applyTheme;
         this.composition = composition;
         SequencedMap<String, TabPane> panes = new LinkedHashMap<>();
         for (Map.Entry<String, NbfxTabPane> entry : primaries.entrySet()) {
@@ -174,6 +182,11 @@ public final class DockRuntime implements DockHost<TabPane> {
     /** The installed shell manager, or {@code null} in isolated/headless runtimes. */
     public WindowManager windowManager() {
         return windowManager;
+    }
+
+    /** Whether panes of this runtime apply the NBFX theme to the scenes they attach to. */
+    boolean appliesTheme() {
+        return applyTheme;
     }
 
     /** The runtime's area, or {@code null} after {@link #dispose()}. */
@@ -315,6 +328,9 @@ public final class DockRuntime implements DockHost<TabPane> {
     /** Releases the runtime's references. Called when the owning shell stops. */
     public void dispose() {
         SlidingArea.clearMinimizedAvailable();
+        if (slides != null) {
+            slides.dispose();
+        }
         area = null;
         slides = null;
         composition = null;

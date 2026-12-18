@@ -81,9 +81,30 @@ public final class Docking {
      */
     public static DockArea<TabPane> create(WindowComposition composition,
             Map<String, NbfxTabPane> primaries) {
-        DockRuntime runtime = new DockRuntime(composition, primaries);
+        return create(composition, primaries, true);
+    }
+
+    /**
+     * Creates a runtime with an explicit theme-application policy. Embedded hosts pass
+     * {@code false} so panes never install or apply the NBFX theme to the host scene.
+     */
+    static DockArea<TabPane> create(WindowComposition composition,
+            Map<String, NbfxTabPane> primaries, boolean applyTheme) {
+        DockRuntime runtime = new DockRuntime(composition, primaries, applyTheme);
         active = runtime;
         return runtime.area();
+    }
+
+    /** Clears the active runtime when it is still {@code runtime}. */
+    static void clear(DockRuntime runtime) {
+        if (active == runtime) {
+            active = null;
+        }
+    }
+
+    /** Whether new pane scenes should receive the NBFX theme (true when no runtime is active). */
+    static boolean appliesTheme() {
+        return active == null || active.appliesTheme();
     }
 
     /** The window manager installed on the active runtime, or {@code null}. */

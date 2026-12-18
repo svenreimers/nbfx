@@ -98,6 +98,7 @@ final class DefaultWindowManager implements WindowManager {
     private final AppState appState;
     private final Predicate<List<EditorDocument>> closeConfirmation;
     private final Supplier<Lookup> chromeLookup;
+    private final boolean applyTheme;
     private final Map<NbfxTabPane, FloatingWindow> floating = new LinkedHashMap<>();
     private final Map<WindowId, CustomWindow> custom = new LinkedHashMap<>();
     private FocusController focusController = new FocusController();
@@ -222,12 +223,19 @@ final class DefaultWindowManager implements WindowManager {
     DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
             Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
             Predicate<List<EditorDocument>> closeConfirmation) {
+        this(contentManager, policies, mainState, appState, chromeLookup, closeConfirmation, true);
+    }
+
+    DefaultWindowManager(ContentManager contentManager, Supplier<Collection<? extends DockPolicy>> policies,
+            Supplier<WindowState> mainState, AppState appState, Supplier<Lookup> chromeLookup,
+            Predicate<List<EditorDocument>> closeConfirmation, boolean applyTheme) {
         this.contentManager = Objects.requireNonNull(contentManager, "contentManager");
         this.policies = Objects.requireNonNull(policies, "policies");
         this.mainState = Objects.requireNonNull(mainState, "mainState");
         this.appState = appState;
         this.closeConfirmation = Objects.requireNonNull(closeConfirmation, "closeConfirmation");
         this.chromeLookup = Objects.requireNonNull(chromeLookup, "chromeLookup");
+        this.applyTheme = applyTheme;
     }
 
     @Override
@@ -1180,7 +1188,7 @@ final class DefaultWindowManager implements WindowManager {
             }
         }
         Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
-        CustomWindow window = new CustomWindow(this, id, effective, content, configure);
+        CustomWindow window = new CustomWindow(this, id, effective, content, configure, applyTheme);
         custom.put(id, window);
         wireFocus(window.stage(), id);
         wireCustomActiveComponent(window);
@@ -1594,7 +1602,7 @@ final class DefaultWindowManager implements WindowManager {
                     current.closePolicy());
             WindowOptions effective = effectiveWindowOptions(restored, content.lookup());
             Consumer<Stage> configure = windowStageConfigurator(effective, x, y);
-            window = new CustomWindow(this, state.id(), effective, content, configure);
+            window = new CustomWindow(this, state.id(), effective, content, configure, applyTheme);
             if (custom.putIfAbsent(state.id(), window) != null) {
                 throw new IllegalStateException("Custom window already exists: " + state.id());
             }

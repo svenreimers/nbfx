@@ -51,17 +51,27 @@ final class ProductAppearance {
     }
 
     static void applyScene(Product product, Scene scene) {
-        ClassLoader loader = classLoader();
-        for (ResourceRef ref : product.style().stylesheets()) {
-            URL url = resource(ref, loader);
-            if (url == null) {
-                continue;
-            }
-            String stylesheet = url.toExternalForm();
+        for (String stylesheet : productStylesheets(product)) {
             if (!scene.getStylesheets().contains(stylesheet)) {
                 scene.getStylesheets().add(stylesheet);
             }
         }
+    }
+
+    /** Resolved product stylesheets in declaration order; missing resources are logged and skipped. */
+    static List<String> productStylesheets(Product product) {
+        if (product == null) {
+            return List.of();
+        }
+        ClassLoader loader = classLoader();
+        List<String> result = new ArrayList<>();
+        for (ResourceRef ref : product.style().stylesheets()) {
+            URL url = resource(ref, loader);
+            if (url != null) {
+                result.add(url.toExternalForm());
+            }
+        }
+        return List.copyOf(result);
     }
 
     static void applyStage(Product product, Stage stage) {

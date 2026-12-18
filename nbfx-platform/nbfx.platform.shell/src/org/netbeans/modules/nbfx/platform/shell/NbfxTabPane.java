@@ -3037,9 +3037,12 @@ public final class NbfxTabPane extends TabPane implements WindowPaneHost {
                 Scene scene = tabPane.getScene();
                 if (scene != null) {
                     if (!scene.getStylesheets().contains(STYLESHEET)) {
-                        scene.getStylesheets().add(STYLESHEET);
+                        // Put the component sheet before any host theme, so host rules still win.
+                        scene.getStylesheets().add(0, STYLESHEET);
                     }
-                    NbfxTheme.apply(scene);
+                    if (Docking.appliesTheme()) {
+                        NbfxTheme.apply(scene);
+                    }
                     tabPane.sceneProperty().removeListener(this);
                 }
             }

@@ -50,7 +50,9 @@ final class ShellDialogSupport {
         if (!pane.getStylesheets().contains(STYLESHEET)) {
             pane.getStylesheets().add(STYLESHEET);
         }
-        NbfxTheme.apply(pane);
+        if (Docking.appliesTheme()) {
+            NbfxTheme.apply(pane);
+        }
     }
 
     /** The focused showing stage, used as the dialog owner. */
