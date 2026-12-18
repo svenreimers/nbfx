@@ -27,6 +27,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.resources.ResourceRef;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
+import org.netbeans.modules.nbfx.platform.theme.ThemeRegistry;
 import org.openide.util.Lookup;
 
 /** Resolves theme resource references and keeps the module-resource convention in one place. */
@@ -36,6 +37,8 @@ public final class ThemeResources {
     public static final String MODULE = "org.netbeans.modules.nbfx.platform.theme";
     /** Pseudo-module id for user theme overlays in the nbfx-themes folder. */
     public static final String USER_THEMES = "nbfx.themes";
+    /** Pseudo-module id for themes registered with {@code @ThemeRegistration}. */
+    public static final String REGISTERED_THEMES = "nbfx.registered-themes";
 
     private static final Logger LOG = Logger.getLogger(ThemeResources.class.getName());
     private static final String PACKAGE = "org/netbeans/modules/nbfx/platform/theme/";
@@ -43,14 +46,20 @@ public final class ThemeResources {
     private ThemeResources() {
     }
 
-    /** The stylesheet reference for a theme id, preferring a user overlay over the bundled file. */
+    /**
+     * The stylesheet reference for a theme id, preferring a user overlay over the bundled file,
+     * then a stylesheet registered with {@code @ThemeRegistration}.
+     */
     public static ResourceRef themeRef(String id) {
         Objects.requireNonNull(id, "id");
         Path folder = NbfxTheme.folder();
         if (folder != null && Files.isRegularFile(folder.resolve(id + ".css"))) {
             return ResourceRef.of(USER_THEMES, id + ".css");
         }
-        return ResourceRef.of(MODULE, PACKAGE + "themes/" + id + ".css");
+        if (NbfxTheme.class.getResource("themes/" + id + ".css") != null) {
+            return ResourceRef.of(MODULE, PACKAGE + "themes/" + id + ".css");
+        }
+        return ResourceRef.of(REGISTERED_THEMES, id);
     }
 
     /** Resolves a theme resource reference to a URL, or {@code null} when it is missing. */
@@ -68,6 +77,9 @@ public final class ThemeResources {
                 }
             }
             return null;
+        }
+        if (REGISTERED_THEMES.equals(ref.module())) {
+            return ThemeRegistry.stylesheetUrl(ref.path());
         }
         ClassLoader loader = Lookup.getDefault().lookup(ClassLoader.class);
         if (loader != null) {
@@ -96,7 +108,10 @@ public final class ThemeResources {
         return controls == null ? List.of() : List.of(controls.toExternalForm());
     }
 
-    /** Resolves the URL of a theme's base stylesheet for token loading. */
+    /**
+     * Resolves the URL of a theme's base stylesheet: a user overlay first, then the bundled
+     * resource, then the stylesheet of a registered theme.
+     */
     public static URL themeUrl(String id) {
         Path folder = NbfxTheme.folder();
         if (folder != null) {
@@ -109,6 +124,7 @@ public final class ThemeResources {
                 }
             }
         }
-        return NbfxTheme.class.getResource("themes/" + id + ".css");
+        URL bundled = NbfxTheme.class.getResource("themes/" + id + ".css");
+        return bundled != null ? bundled : ThemeRegistry.stylesheetUrl(id);
     }
 }

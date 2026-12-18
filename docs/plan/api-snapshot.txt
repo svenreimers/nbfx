@@ -257,6 +257,8 @@ org.netbeans.api.nbfx.theme.ThemeManager
 org.netbeans.api.nbfx.theme.ThemeMode
 org.netbeans.api.nbfx.theme.ThemePolicy
 org.netbeans.api.nbfx.theme.ThemePolicyProvider
+org.netbeans.api.nbfx.theme.ThemeRegistration
+org.netbeans.api.nbfx.theme.ThemeRegistrations
 org.netbeans.api.nbfx.theme.ThemeScope
 org.netbeans.api.nbfx.theme.ThemeToken
 org.netbeans.api.nbfx.theme.ThemeTokenProvider

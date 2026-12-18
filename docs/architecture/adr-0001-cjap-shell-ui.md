@@ -640,6 +640,16 @@ api.plugins (T1)        → api.layer, api.resources
   provider fails startup); `ShellApplication` configures the manager before creating the main
   scene, while embedded shells keep host-owned theming. The View > Theme menu disables controls
   under a fixed policy.
+- C6-5 adds declarative theme registration. `api.theme` 1.1 provides `@ThemeRegistration`/
+  `ThemeRegistrations` (`id`, optional `displayName`, concrete `mode` defaulting to `LIGHT`, and
+  class-relative `stylesheet`) and `api.layer` 1.13 adds `LayerPaths.THEMES`. The annotation
+  processor validates ids, modes and paths and writes `NbFx/Themes/<id>` metadata (`owner`,
+  `stylesheet`, `mode`, `displayName`); the internal `ThemeRegistry` resolves class-relative
+  stylesheets with cached layer discovery and skips malformed, reserved `template`,
+  bundled-colliding or unresolvable entries with warnings. Registered themes participate in
+  discovery, display names, concrete color modes, token snapshots, live scene application/removal,
+  scopes and product theme policies; user `nbfx-themes` overlays replace only the stylesheet while
+  registered mode and name stay authoritative.
 
 ### 24. Review resolution: custom-shell composition contract
 
@@ -856,10 +866,10 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changes reapply through the engine and update observable themes/scopes live; scopes follow
   manager changes and are idempotent on close; the embedded shell still never installs the legacy
   theme by itself.
-- Known follow-up kept explicit: `@ThemeRegistration` is contract-only and `platform.design` has
-  not started. C6-3 migrates the production call sites (including editor/completion popups) and
-  removes the exported theme runtime package; `NbfxTheme` remains an internal engine facade for the
-  bundled engine. C6-4 wires product theme policies into the manager.
+- Known follow-up kept explicit: `platform.design` has not started. C6-3 migrates the production
+  call sites (including editor/completion popups) and removes the exported theme runtime package;
+  `NbfxTheme` remains an internal engine facade for the bundled engine. C6-4 wires product theme
+  policies into the manager; C6-5 adds declarative `@ThemeRegistration` discovery.
 
 ### 33. Review resolution: embedded host theme scopes
 
@@ -924,6 +934,34 @@ split/minimize/maximize/drop behavior and tests are preserved.
   policy defaults apply before the main scene is shown. Tests cover fresh-profile seeding, user
   selection preservation, fixed-policy enforcement, invalid-policy no-mutation, off-FX rejection,
   shell startup wiring and missing-provider failure.
+
+### 36. Review resolution: declarative theme registration
+
+- `@ThemeRegistration` is source-retained, repeatable on types and validated at compile time:
+  `id` is a file-safe atomic token, `stylesheet` is a trimmed class-relative path with no leading
+  slash, backslash, empty/`.`/`..` segments or control characters, and `mode` is `LIGHT` or `DARK`
+  (`LIGHT` default); `SYSTEM` fails compilation because a registered theme is concrete.
+  Duplicate ids within one compilation fail; `displayName` is optional and literal.
+- The processor writes `NbFx/Themes/<id>` with `owner` binary name, `stylesheet`, `mode` and
+  `displayName`; `ThemeRegistry` resolves the owner class without initialization through the
+  platform, context and module class loaders, caches entries until a layer event under
+  `NbFx/Themes` invalidates them, and isolates each entry so malformed metadata, wrong attribute
+  types, missing classes/resources, `template`, and bundled-id collisions are skipped with
+  warnings without breaking startup or the menu.
+- Registered themes integrate at every engine boundary: `NbfxTheme.themes()` includes them;
+  `displayName()` uses registered (or derived, including dotted/underscored ids) names;
+  `colorScheme()` uses the declared mode after brand overrides and before user sidecars;
+  `ThemeResources.themeUrl/themeRef/resolve` resolve classpath and pseudo-module references; token
+  snapshots parse registered CSS plus accent overlays; `isThemeSheet` recognizes registered sheets
+  so switching themes removes stale sheets from scenes; `ThemeScope` and `ThemeManager` selection,
+  policies and the View > Theme menu work unchanged. A user overlay in `nbfx-themes` with the same
+  id overrides the stylesheet while registered mode/name remain authoritative.
+- UX review: an invalid or missing registration cannot break theme discovery, menu rendering or
+  startup; blank display names remain readable; selecting a registered theme sets its declared
+  concrete mode; fixed product policies still disable theme menu controls and reject mutations
+  while accepting a registered default theme. Tests cover annotation defaults, processor output
+  and failures, registry validation/caching/invalidation, and live manager/token/scope/policy
+  integration.
 
 ## Consequences
 

@@ -89,6 +89,25 @@
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeTokenRegistry"/>
             <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeMenuFactory"/>
         </change>
+        <change id="theme.registration">
+            <api name="netbeansfx_theme"/>
+            <summary>Declaratively registered themes participate in the theme engine.</summary>
+            <version major="1" minor="3"/>
+            <date day="19" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the <code>@ThemeRegistration</code> processor writing
+                <code>NbFx/Themes/&lt;id&gt;</code> and the internal <code>ThemeRegistry</code>.
+                Registered CSS themes participate in discovery, display names, concrete color
+                modes, token snapshots, manager selection, scopes, policies and the applied scene
+                theme alongside bundled themes and user overlays. Invalid, reserved or
+                bundled-colliding registrations are skipped with warnings.
+            </description>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistry"/>
+            <class package="org.netbeans.modules.nbfx.platform.theme" name="ThemeRegistrationSupport"/>
+            <class package="org.netbeans.modules.nbfx.platform.theme.processors" name="ThemeRegistrationProcessor"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>
