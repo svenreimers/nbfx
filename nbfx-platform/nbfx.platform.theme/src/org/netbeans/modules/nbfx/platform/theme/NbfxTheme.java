@@ -495,12 +495,31 @@ public final class NbfxTheme {
                 .orElse(id);
     }
 
+    /** Whether a theme id has been stored in preferences. */
+    public static boolean hasSelectedTheme() {
+        return NbPreferences.forModule(NbfxTheme.class).get(PREFERENCE_KEY, null) != null;
+    }
+
+    /** Whether a mode has been stored in preferences. */
+    public static boolean hasSelectedMode() {
+        return NbPreferences.forModule(NbfxTheme.class).get(MODE_KEY, null) != null;
+    }
+
     /** Selects a theme file and sets the mode from its declared scheme. */
     public static void setTheme(String id) {
         Objects.requireNonNull(id);
+        selectTheme(id, colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT);
+    }
+
+    /**
+     * Stores an explicit theme id and mode together and applies them to every known scene. Used
+     * by the public theme manager for product policy defaults and direct mode selection.
+     */
+    public static void selectTheme(String id, ThemeMode mode) {
+        Objects.requireNonNull(id);
+        Objects.requireNonNull(mode);
         NbPreferences.forModule(NbfxTheme.class).put(PREFERENCE_KEY, id);
-        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY,
-                (colorScheme(id) == ColorScheme.DARK ? ThemeMode.DARK : ThemeMode.LIGHT).name());
+        NbPreferences.forModule(NbfxTheme.class).put(MODE_KEY, mode.name());
         applyToAll();
         ThemeEvents.fire();
     }

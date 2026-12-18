@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, and legacy call-site migration/internalized `NbfxTheme` landed) | `@ThemeRegistration`, product theme-policy wiring, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, and product theme-policy wiring landed) | `@ThemeRegistration`, `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -69,12 +69,15 @@ startup completes. The remaining T2 items are overlays and final API-surface cle
 cluster/kit build validation/template wiring remains CJAP-7). CJAP-3 has started: `api.theme` owns
 the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
 `ThemeScope` over the existing engine. Production call sites are migrated to
-`ThemeManager`/`ThemeScope`/theme-neutral `attachIfInstalled`, and `platform.theme` exports no public
-package; remaining CJAP-3 work is `@ThemeRegistration`, product theme-policy wiring, the
-main/detached/dialog/popup live matrix and the `platform.design` kit. The PR #308 docking-policy review
-was resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
-redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops,
-group moves, cross-area and redock, and documented area-less target/floating semantics.
+`ThemeManager`/`ThemeScope`/theme-neutral `attachIfInstalled`, `platform.theme` exports no public
+package, and the standalone shell wires product `themePolicyId` through `ThemePolicyProvider` into
+`ThemeManager.configure(policy)` (defaults for fresh profiles, preserved user selections, fixed
+policy enforcement, shipped-accent limits, menu disabling). Remaining CJAP-3 work is
+`@ThemeRegistration`, the main/detached/dialog/popup live matrix and the `platform.design` kit. The
+PR #308 docking-policy review was resolved: pointer/keyboard edge drops now map `MAIN` through
+`DockRoles.layoutRole` like moves and redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with
+layout-backed policy tests for edge drops, group moves, cross-area and redock, and documented
+area-less target/floating semantics.
 
 ## 1. Architectural decisions
 
@@ -631,8 +634,11 @@ internal engine facade and is no longer exported. The migration slice adds `Them
 windows/dialogs attach through the manager, editor/output/popup/dialog components use the neutral
 hooks, module dependencies expose only the `api.theme` contracts (with `platform.theme` as runtime
 implementation), and `platform.theme` 1.2 removes its exported package from the API snapshot.
-Remaining: `@ThemeRegistration` discovery, product `themePolicyId` wiring, main/detached/dialog/
-popup live test matrix and `platform.design`.
+Product theme-policy wiring landed too: the standalone shell resolves `ThemePolicyProvider` by
+`Product.themePolicyId()` and configures `ThemeManager` (missing providers fail; defaults seed a
+fresh profile; existing selections survive selectable policies; fixed policies enforce defaults and
+reject mutation; shipped accents constrain selection; menu items disable when fixed). Remaining:
+`@ThemeRegistration` discovery, main/detached/dialog/popup live test matrix and `platform.design`.
 
 #### T6.2 — Default design system
 

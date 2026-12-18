@@ -19,6 +19,8 @@
 package org.netbeans.modules.nbfx.platform.theme;
 
 import java.net.URL;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
@@ -32,6 +34,7 @@ import org.junit.Test;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
 import org.netbeans.api.nbfx.theme.ThemeScope;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
@@ -52,6 +55,11 @@ public class ThemeManagerTest {
     @After
     public void tearDown() throws InterruptedException {
         JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            if (manager != null && manager.policy().isPresent()) {
+                manager.configure(new ThemePolicy("test:open", "light", ThemeMode.SYSTEM, true,
+                        List.of("default", "teal", "purple", "amber")));
+            }
             NbfxTheme.dispose();
             NbPreferences.forModule(NbfxTheme.class).remove("theme");
             NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
@@ -188,6 +196,131 @@ public class ThemeManagerTest {
             manager.attachIfInstalled(later);
             assertTrue("disposed manager leaves later scenes untouched",
                     later.getStylesheets().isEmpty());
+            return null;
+        });
+    }
+
+    @Test
+    public void productPolicySeedsFreshProfileAndRestrictsAccents() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            NbPreferences.forModule(NbfxTheme.class).remove("theme");
+            NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+            AccentSchemes.clear();
+
+            ThemePolicy policy = new ThemePolicy("product:theme", "dark", ThemeMode.DARK, true,
+                    List.of("teal", "purple"));
+            manager.configure(policy);
+
+            assertEquals(Optional.of(policy), manager.policy());
+            assertEquals(ThemeMode.DARK, manager.mode());
+            assertEquals("dark", manager.theme().getValue().id());
+            assertEquals("teal", manager.theme().getValue().accentScheme());
+            assertEquals(List.of("teal", "purple"), manager.accentSchemes());
+
+            Scene scene = new Scene(new StackPane(), 200, 100);
+            manager.attach(scene);
+            String darkUrl = NbfxTheme.class.getResource("themes/dark.css").toExternalForm();
+            String tealUrl = AccentSchemes.url("teal", true);
+            assertTrue(scene.getStylesheets().contains(darkUrl));
+            assertTrue(scene.getStylesheets().contains(tealUrl));
+            assertEquals(scene.getStylesheets().indexOf(darkUrl) + 1,
+                    scene.getStylesheets().indexOf(tealUrl));
+
+            manager.setAccentScheme("purple");
+            assertEquals("purple", manager.theme().getValue().accentScheme());
+            assertThrows(IllegalArgumentException.class, () -> manager.setAccentScheme("amber"));
+            assertThrows(IllegalArgumentException.class, () -> manager.setAccentScheme("missing"));
+            return null;
+        });
+    }
+
+    @Test
+    public void productPolicyPreservesExistingUserSelectionWhenSelectable()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            NbPreferences.forModule(NbfxTheme.class).remove("theme");
+            NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+            AccentSchemes.clear();
+            manager.setTheme("light");
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setAccentScheme("purple");
+
+            manager.configure(new ThemePolicy("product:theme", "dark", ThemeMode.DARK, true,
+                    List.of("teal", "purple")));
+
+            assertEquals("light", manager.theme().getValue().id());
+            assertEquals(ThemeMode.LIGHT, manager.mode());
+            assertEquals("purple", manager.theme().getValue().accentScheme());
+            assertEquals(List.of("teal", "purple"), manager.accentSchemes());
+            return null;
+        });
+    }
+
+    @Test
+    public void fixedProductPolicyEnforcesDefaultsAndRejectsMutation()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            NbPreferences.forModule(NbfxTheme.class).remove("theme");
+            NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+            AccentSchemes.clear();
+            manager.setTheme("light");
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setAccentScheme("amber");
+
+            ThemePolicy fixed = new ThemePolicy("product:fixed", "dark", ThemeMode.DARK, false,
+                    List.of("teal", "purple"));
+            manager.configure(fixed);
+
+            assertEquals("dark", manager.theme().getValue().id());
+            assertEquals(ThemeMode.DARK, manager.mode());
+            assertEquals("teal", manager.theme().getValue().accentScheme());
+            assertThrows(IllegalStateException.class, () -> manager.setTheme("light"));
+            assertThrows(IllegalStateException.class, () -> manager.setMode(ThemeMode.LIGHT));
+            assertThrows(IllegalStateException.class, () -> manager.setAccentScheme("teal"));
+            assertThrows(IllegalStateException.class, () -> manager.setAccentScheme("purple"));
+            assertThrows(IllegalArgumentException.class, () -> manager.setAccentScheme("amber"));
+
+            ThemePolicy replacement = new ThemePolicy("product:other", "solarized-dark",
+                    ThemeMode.DARK, false, List.of("default"));
+            manager.configure(replacement);
+            assertEquals(Optional.of(replacement), manager.policy());
+            assertEquals("solarized-dark", manager.theme().getValue().id());
+            assertEquals("default", manager.theme().getValue().accentScheme());
+            assertEquals(List.of("default"), manager.accentSchemes());
+            return null;
+        });
+    }
+
+    @Test
+    public void invalidProductPolicyFailsWithoutMutatingState() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull(manager);
+            NbPreferences.forModule(NbfxTheme.class).remove("theme");
+            NbPreferences.forModule(NbfxTheme.class).remove("themeMode");
+            AccentSchemes.clear();
+            manager.setTheme("light");
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setAccentScheme("teal");
+            Theme active = manager.theme().getValue();
+
+            assertThrows(IllegalArgumentException.class, () -> manager.configure(
+                    new ThemePolicy("bad:theme", "missing", ThemeMode.LIGHT, true,
+                            List.of("teal"))));
+            assertThrows(IllegalArgumentException.class, () -> manager.configure(
+                    new ThemePolicy("bad:accent", "light", ThemeMode.LIGHT, true,
+                            List.of("missing"))));
+            assertEquals("light", manager.theme().getValue().id());
+            assertEquals("teal", manager.theme().getValue().accentScheme());
+            assertEquals(List.of("default", "teal", "purple", "amber"),
+                    manager.accentSchemes());
+            assertEquals(active, manager.theme().getValue());
             return null;
         });
     }
@@ -365,6 +498,9 @@ public class ThemeManagerTest {
         assertThrows(IllegalStateException.class, () -> manager.attach(dialogRef.get()));
         assertThrows(IllegalStateException.class, manager::install);
         assertThrows(IllegalStateException.class, manager::dispose);
+        assertThrows(IllegalStateException.class, () -> manager.configure(
+                new ThemePolicy("off:thread", "light", ThemeMode.LIGHT, true,
+                        List.of("default"))));
         assertThrows(IllegalStateException.class, () -> manager.createScope(root));
         assertThrows(IllegalStateException.class, () -> manager.createScope(root, scope.theme()));
         assertThrows(IllegalStateException.class, () -> scope.setTheme(scope.theme()));

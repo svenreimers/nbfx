@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import javafx.application.ColorScheme;
@@ -36,6 +37,7 @@ import javafx.stage.Window;
 import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
 import org.netbeans.api.nbfx.theme.ThemeScope;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.openide.util.lookup.ServiceProvider;
@@ -53,6 +55,7 @@ public final class DefaultThemeManager implements ThemeManager {
     private final Set<Window> attachedWindows =
             Collections.newSetFromMap(new WeakHashMap<>());
     private String lastKey;
+    private volatile ThemePolicy policy;
 
     public DefaultThemeManager() {
         ThemeEvents.addListener(this::refreshFromEvent);
@@ -130,7 +133,57 @@ public final class DefaultThemeManager implements ThemeManager {
 
     @Override
     public List<String> accentSchemes() {
-        return AccentSchemes.schemes();
+        ThemePolicy current = policy;
+        if (current == null) {
+            return AccentSchemes.schemes();
+        }
+        return current.shippedAccents().isEmpty()
+                ? List.of(AccentSchemes.DEFAULT) : current.shippedAccents();
+    }
+
+    @Override
+    public synchronized void configure(ThemePolicy policy) {
+        requireFxThread();
+        Objects.requireNonNull(policy, "policy");
+        List<String> themes = NbfxTheme.themes();
+        if (!themes.contains(policy.defaultTheme())) {
+            throw new IllegalArgumentException("Unknown default theme '" + policy.defaultTheme()
+                    + "' in theme policy '" + policy.id() + "' (available: "
+                    + String.join(", ", themes) + ")");
+        }
+        List<String> allowedAccents = policy.shippedAccents().isEmpty()
+                ? List.of(AccentSchemes.DEFAULT) : policy.shippedAccents();
+        for (String accent : allowedAccents) {
+            if (!AccentSchemes.schemes().contains(accent)) {
+                throw new IllegalArgumentException("Unknown accent scheme '" + accent
+                        + "' in theme policy '" + policy.id() + "' (available: "
+                        + String.join(", ", AccentSchemes.schemes()) + ")");
+            }
+        }
+        String theme = !policy.userSelectable() || !NbfxTheme.hasSelectedTheme()
+                ? policy.defaultTheme()
+                : NbfxTheme.selectedTheme();
+        if (!themes.contains(theme)) {
+            theme = policy.defaultTheme();
+        }
+        ThemeMode mode = !policy.userSelectable() || !NbfxTheme.hasSelectedMode()
+                ? policy.mode()
+                : NbfxTheme.mode();
+        String accent = !policy.userSelectable() || !AccentSchemes.hasSelection()
+                ? allowedAccents.getFirst()
+                : AccentSchemes.id();
+        if (!allowedAccents.contains(accent)) {
+            accent = allowedAccents.getFirst();
+        }
+        this.policy = policy;
+        AccentSchemes.setId(accent);
+        NbfxTheme.selectTheme(theme, mode);
+        refresh();
+    }
+
+    @Override
+    public Optional<ThemePolicy> policy() {
+        return Optional.ofNullable(policy);
     }
 
     @Override
@@ -142,6 +195,7 @@ public final class DefaultThemeManager implements ThemeManager {
     public void setTheme(String id) {
         requireFxThread();
         Objects.requireNonNull(id, "id");
+        requireUserSelectable("theme");
         if (!NbfxTheme.themes().contains(id)) {
             throw new IllegalArgumentException("Unknown theme '" + id + "' (available: "
                     + String.join(", ", NbfxTheme.themes()) + ")");
@@ -154,6 +208,7 @@ public final class DefaultThemeManager implements ThemeManager {
     public void setMode(ThemeMode mode) {
         requireFxThread();
         Objects.requireNonNull(mode, "mode");
+        requireUserSelectable("mode");
         NbfxTheme.setMode(mode);
         refresh();
     }
@@ -161,6 +216,15 @@ public final class DefaultThemeManager implements ThemeManager {
     @Override
     public void setAccentScheme(String id) {
         requireFxThread();
+        Objects.requireNonNull(id, "accentScheme");
+        List<String> allowed = accentSchemes();
+        if (!allowed.contains(id)) {
+            ThemePolicy current = policy;
+            throw new IllegalArgumentException("Accent scheme '" + id + "' is not available"
+                    + (current == null ? "" : " for product policy '" + current.id() + "'")
+                    + " (available: " + String.join(", ", allowed) + ")");
+        }
+        requireUserSelectable("accent scheme");
         String scheme = AccentSchemes.require(id);
         if (scheme.equals(AccentSchemes.id())) {
             return;
@@ -223,6 +287,14 @@ public final class DefaultThemeManager implements ThemeManager {
             throw new IllegalStateException("ThemeScope requires the JavaFX Application Thread");
         }
         return new ThemeScopeImpl(root, theme, null);
+    }
+
+    private void requireUserSelectable(String what) {
+        ThemePolicy current = policy;
+        if (current != null && !current.userSelectable()) {
+            throw new IllegalStateException("The product theme policy '" + current.id()
+                    + "' does not allow changing the " + what);
+        }
     }
 
     private static void requireFxThread() {
