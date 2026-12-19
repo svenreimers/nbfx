@@ -6,7 +6,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 
 | Figure | Value |
 |---|---|
-| nbfx modules | 77 |
+| nbfx modules | 78 |
 | nbfx source files | 1055 |
 | modules exporting packages (`<public-packages>`) | 53 |
 | of those, subtree exports (`<subpackages>`) | 15 |
@@ -25,7 +25,7 @@ Every number the plan states is derived here from the tree. Regenerate with
 | files using `NbBundle` | 221 |
 | `Bundle.properties` files | 79 |
 | test files | 265 |
-| modules with tests | 54 of 77 |
+| modules with tests | 54 of 78 |
 | upstream editor/Java modules (ide/editor*, java/java.source*, java.java.hints*) | 50 |
 | of their source files, Swing/AWT-touching | 847 of 1647 |
 | upstream modules depending on `org.openide.nodes` | 388 |

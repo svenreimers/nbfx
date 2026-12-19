@@ -478,10 +478,10 @@ public class ThemeManagerTest {
                 assertEquals("light", scope.theme().id());
                 assertTrue(scopeRoot.getStyleClass().contains("nbfx-theme-scope"));
                 URL lightUrl = NbfxTheme.class.getResource("themes/light.css");
-                URL controlsUrl = NbfxTheme.class.getResource("impl/controls.css");
-                assertNotNull("controls stylesheet", controlsUrl);
+                String controlsUrl = ThemeResources.commonStylesheets().get(0);
+                assertNotNull("design stylesheet", controlsUrl);
                 assertEquals("common control styles precede the scope theme",
-                        controlsUrl.toExternalForm(), scopeRoot.getStylesheets().get(0));
+                        controlsUrl, scopeRoot.getStylesheets().get(0));
                 assertTrue(scopeRoot.getStylesheets().contains(lightUrl.toExternalForm()));
                 assertTrue(scopeRoot.getStylesheets().containsAll(ThemeTokenRegistry.stylesheets()));
                 assertEquals("host scene is untouched", hostSheets, hostScene.getStylesheets());
@@ -568,7 +568,7 @@ public class ThemeManagerTest {
             manager.setTheme("light");
             Pane root = new Pane();
             String hostSheet = "file:/host/pre.css";
-            String controlsUrl = NbfxTheme.class.getResource("impl/controls.css").toExternalForm();
+            String controlsUrl = ThemeResources.commonStylesheets().get(0);
             String lightUrl = NbfxTheme.class.getResource("themes/light.css").toExternalForm();
             root.getStylesheets().addAll(hostSheet, controlsUrl, lightUrl);
             root.getStyleClass().add("nbfx-theme-scope");

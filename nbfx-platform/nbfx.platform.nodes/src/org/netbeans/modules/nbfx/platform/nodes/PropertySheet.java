@@ -35,6 +35,7 @@ import org.netbeans.api.nbfx.nodes.PropertyModel;
 import org.netbeans.api.nbfx.nodes.PropertySetModel;
 import org.netbeans.api.nbfx.nodes.PropertySubscription;
 import org.netbeans.api.nbfx.property.ObservablePropertyModel;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.openide.util.Lookup;
 import org.openide.util.NbBundle;
 
@@ -55,6 +56,7 @@ final class PropertySheet extends BorderPane {
     private boolean showExpert;
 
     public PropertySheet() {
+        getStyleClass().add(DesignSystem.PROPERTY_SHEET);
         TreeTableColumn<Object, String> nameColumn = new TreeTableColumn<>(message("PropertySheet.name"));
         nameColumn.setCellValueFactory(cell ->
                 new ReadOnlyStringWrapper(displayName(cell.getValue().getValue())));

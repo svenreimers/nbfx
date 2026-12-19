@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix landed) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix, plus `platform.design` neutral stylesheet/kit landed and used by the default shell/property sheet) | scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -77,7 +77,10 @@ processed into `NbFx/Themes/<id>`, resolved through the internal `ThemeRegistry`
 in discovery, modes, tokens, live application, scopes and policies. The live matrix verifies the
 main shell scene, detached windows (including hidden updates), shell dialogs, completion popups
 and scopes follow live theme/mode/accent changes, while embedded detached windows, dialogs and
-popups stay neutral. Remaining CJAP-3 work is the `platform.design` kit.
+popups stay neutral. The neutral default design system (`platform.design`) landed next: shared
+`design.css` controls/kit classes plus `DesignSystem` factories/helpers, wired into themes/scopes,
+the default shell and `platform.nodes` property sheet, with live theme and product restyle tests.
+Remaining CJAP-3 work is scoped status hosts and overlays/HUD.
 
 ## 1. Architectural decisions
 
@@ -161,7 +164,7 @@ The shell-region model is additional to #104:
 | `platform.docking` | `DockRuntime`, groups, hosts, transfer, persistence; renamed from `platform.workspace` |
 | `platform.content` | content registry/manager/routing |
 | `platform.views` | view registry/manager/routing |
-| `platform.design` | neutral component/design system |
+| `platform.design` | neutral component/design system (T0, friend-only; shared stylesheet and `DesignSystem` kit) |
 | `platform.nodes` | `NodeView` renderer and property sheet |
 | `platform.theme` | `ThemeManager` implementation |
 | `platform.product` | product descriptor/build integration |
@@ -647,7 +650,8 @@ policy support, with `nbfx-themes` overlays keeping registered metadata. The liv
 landed through integration tests for the main shell scene, detached windows (including hidden
 updates), shell dialogs, completion popups and scopes, with embedded counterparts verified
 theme-neutral. The completion popup footer measurement scene no longer joins the live theme's
-tracked scenes. Remaining: `platform.design`.
+tracked scenes. The default design system landed in T6.2; remaining T6 work is status scopes and
+overlay/HUD.
 
 #### T6.2 — Default design system
 
@@ -656,6 +660,18 @@ tracked scenes. Remaining: `platform.design`.
 - Product restyle without `!important`.
 
 Acceptance: default shell usable; custom shell needs no platform control imports.
+
+Landed: T0 `platform.design` (friend-only for `platform.theme`/`platform.shell`/`platform.nodes`;
+no public package/spec version) owns the neutral `design.css` stylesheet moved from
+`platform.theme/impl/controls.css` plus the `DesignSystem` kit (card, drawer, notification,
+empty state, typography, density, spacing, icon/focus/surface classes, accessibility helper and
+constants). `platform.theme` applies `DesignSystem.stylesheets()` to themes and scopes; the default
+shell scene carries it and `PropertySheet` adds `nbfx-property-sheet`. Tests verify every kit class
+without `!important`/raw palette colours, factory structure/accessibility/density, live
+light/dark theme changes, explicit scope styling, and a product sheet restyling `.nbfx-card`
+directly. NodeView consumption follows CJAP-4; dialogs/notifications/overlays consume the kit as
+those services land. The neutral control stylesheet is replaceable through product layering or a
+custom shell; no platform control internals are imported by products.
 
 #### T6.3 — Status scopes
 

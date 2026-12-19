@@ -33,6 +33,7 @@ import org.netbeans.api.nbfx.nodes.PropertyModel;
 import org.netbeans.api.nbfx.nodes.PropertySetModel;
 import org.netbeans.api.nbfx.nodes.SimplePropertyModel;
 import org.netbeans.api.nbfx.nodes.SimplePropertySetModel;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.openide.util.test.MockLookup;
 
 import static org.junit.Assert.assertEquals;
@@ -51,6 +52,8 @@ public class PropertySheetTest {
         try {
             JavaFxTestSupport.onFx(() -> {
                 PropertySheet sheet = new PropertySheet();
+                assertTrue("property sheet uses the neutral design surface",
+                        sheet.getStyleClass().contains(DesignSystem.PROPERTY_SHEET));
                 sheet.setContext("context");
                 assertEquals(1, sheet.tree().getRoot().getChildren().size());
                 assertEquals(1, sheet.tree().getRoot().getChildren().get(0).getChildren().size());

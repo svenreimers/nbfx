@@ -18,7 +18,7 @@
  */
 /*
  * The look of the tab panes - headers, tabs, the mark of the selected tab of the active pane - is
- * in the common control styles of the theme (controls.css, .nbfx-tab-pane), where the tab panes
+ * in the neutral design system's control styles (design.css, .nbfx-tab-pane), where the tab panes
  * inside views share it. What follows is what only the panes of the docking area have.
  */
 

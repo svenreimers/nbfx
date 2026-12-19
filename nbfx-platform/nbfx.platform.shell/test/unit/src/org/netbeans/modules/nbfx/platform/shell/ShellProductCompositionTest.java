@@ -25,7 +25,9 @@ import java.util.prefs.Preferences;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import org.junit.After;
 import org.junit.Test;
@@ -51,6 +53,7 @@ import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemePolicy;
 import org.netbeans.api.nbfx.theme.ThemePolicyProvider;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -67,6 +70,7 @@ public class ShellProductCompositionTest {
 
     private static final String ICON = "org/netbeans/modules/nbfx/platform/shell/element.png";
     private static final String STYLESHEET = "org/netbeans/modules/nbfx/platform/shell/styles.css";
+    private static final String RESTYLE = "org/netbeans/modules/nbfx/platform/shell/product-restyle.css";
 
     @After
     public void hideWindows() throws InterruptedException {
@@ -133,6 +137,43 @@ public class ShellProductCompositionTest {
                 } catch (BackingStoreException ex) {
                     throw new AssertionError(ex);
                 }
+            }
+        });
+    }
+
+    @Test
+    public void productStylesheetRestylesNeutralDesignClassesWithoutImportant()
+            throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            ThemeManager manager = Lookup.getDefault().lookup(ThemeManager.class);
+            assertNotNull("ThemeManager service", manager);
+            manager.configure(openPolicy("test:restyle"));
+            manager.setTheme("light");
+            manager.setMode(ThemeMode.LIGHT);
+            manager.setAccentScheme("default");
+            try {
+                Product product = product(List.of(), List.of(ResourceRef.of("example", RESTYLE)),
+                        List.of(), "theme.default");
+                Region card = new Region();
+                card.getStyleClass().add(DesignSystem.CARD);
+                Scene scene = new Scene(new BorderPane(card), 240, 120);
+                manager.attach(scene);
+                ProductAppearance.applyScene(product, scene);
+                assertTrue("design base sheet is in the themed scene",
+                        scene.getStylesheets().contains(DesignSystem.stylesheet()));
+                assertTrue("product sheet follows the theme in the scene",
+                        scene.getStylesheets().stream().anyMatch(sheet -> sheet.endsWith(RESTYLE)));
+
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+                assertEquals(Color.web("#123456"),
+                        card.getBackground().getFills().get(0).getFill());
+                return null;
+            } finally {
+                manager.configure(openPolicy("test:open"));
+                manager.setTheme("light");
+                manager.setMode(ThemeMode.LIGHT);
+                manager.setAccentScheme("default");
             }
         });
     }

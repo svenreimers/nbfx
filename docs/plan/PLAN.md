@@ -412,7 +412,7 @@ generated, per-module report (`build/api-audit.txt`); it is a report, not a gate
 | Module | Purpose | Notes |
 |---|---|---|
 | `platform.shell` | AppShell composition root: main window, docking, session, menu/toolbar/status wiring, active component and focus scope | landed with the generic core (tab panes, docking, sliding areas, toolbar, status helpers, file drag-and-drop, desktop actions, close/document adapters, tab-title SPI, action-context services, progress overlay, session state and restorer) and the default `ShellApplication`/`ShellAppProvider`; `ide.workbench` contributes the IDE assembly and overrides the app provider by priority. **Generic chrome landed:** the `api.shell` contracts/SPI, `DefaultShellChrome`/`ToolBarHost`, `ShellMenuBar`/`ShellToolBars`, `ShellChromeProfile`, `DynamicMenu`, `ShellBranding`, `ShellCommandResolver`, `ShellIconProvider`, `ShellCommandsProvider`, `DefaultWindowEnvironment` and status-bar composition (`platform.status`). The IDE main window and detached windows both use it and supply contributions; `ActionBars` has been removed. **M0 extraction landed (#186):** the API/SPI packages are `api.shell` (`org.netbeans.api.nbfx.shell`/`org.netbeans.spi.nbfx.shell`); `WindowPaneProvider` returns a `WindowPaneHost` created by `WindowPaneContext.createHost`; `PaneRole` and `WindowManager` are public; `NbfxTabPane` and the implementation root are internal, friend-only for `ide.workbench`, `project.ui` and `java.navigation` during the transition; the stable window facade is `ShellWindow` **Multiview host:** an editor tab whose file has more than one `MultiViewElement` registered shows the bar that picks among them (`MultiViewTab`); the shell registers the Source (`SourceElement`, every MIME type), keeps Split inside it, publishes the element's lookup with the tab's context, and saves the element shown with the session **Element tool bars:** the tool bar of the element shown is beside the buttons that pick it; the Source has the start of NetBeans' editor tool bar (find selection / previous / next, toggle highlight search, shift left / right, comment / uncomment), acting on its document through `EditorDocument` **Embedded mode landed:** `ShellEmbedding` mounts the composed default or product `ShellProvider` frame as a host-owned root without stage/scene/theme/session takeover; panes, shell dialogs and custom windows use a theme-neutral policy and expose component/product stylesheets for host ordering |
-| `platform.design` | neutral default design system (controls, cards, drawers, tables, trees, dialogs, notifications, density, icons, a11y); **T0**, no public package | planned — CJAP-3; used by the default shell and `platform.nodes`; products may use their own UI kit |
+| `platform.design` | neutral default design system (controls, cards, drawers, tables, trees, dialogs, notifications, density, icons, a11y); **T0**, no public package | **landed — CJAP-3 (T6.2)** — friend-only package for `platform.theme`/`platform.shell`/`platform.nodes`. Owns the shared `design.css` (token-mapped neutral controls, tables/trees/lists, tabs/menus, cards/drawers/notifications/empty states, typography, density, icons/focus, property-sheet surface) and `DesignSystem` factories/helpers/a11y; applied to every themed scene and scope ahead of theme/product sheets. The default shell and `platform.nodes` `PropertySheet` use it; product brand sheets restyle kit classes without `!important`. NodeView (CJAP-4) and dialogs/notifications/overlays (CJAP-6) consume the kit as they land |
 | `platform.product` | product descriptor loading, product family/variant metadata, NBM cluster/kit selection and packaging integration | **landed (CJAP-2)** — strict `product.yaml` loader, API-only provider generator, CLI (`validate`/`generate`/`plan`), family/variant metadata with NBM cluster/kit selections and optional runtime `ProductComposition`; friend-only T0 module. Downstream cluster/kit build validation/template wiring and packaging integration follow CJAP-7 |
 | `platform.docking` | CJAP layout/dock runtime: regions, groups, hosts, transfer, focus and persistence; **T0**, no public package; renamed from `platform.workspace` | replaces `nbfx.docking`/`nbfx.windows`. **M0 extraction landed (#187):** `ViewSpec`/`ViewRegistry`/`ViewAreaRegistry` are `api.views`; `WindowSystem`/`WindowSink`/`WindowState`/`AreaState`/`WindowSystemListener` are `api.shell`, with `DefaultWindowSystem` as the service implementation; `ViewStateStore` and the docking internals stay internal, friend-only for `platform.shell`/`ide.workbench`. **CJAP shell/docking foundation landed (#248–#252):** `DockRuntime`, DockArea/WindowManager lifecycle, content/view/editor adapters, transfer/drop routing, custom/floating windows, policies/undo and versioned session persistence; the module and package are renamed to `platform.docking`, and the product workspace is `platform.workspaces`; public presentation providers/hosts remain CJAP-5 |
 | `platform.extensions` | contribution ownership/invalidation, app-plugin/NBM policy and the ServiceLoader bridge | planned — CJAP-6; no feature-pack implementation |
@@ -424,7 +424,7 @@ generated, per-module report (`build/api-audit.txt`); it is a report, not a gate
 | `platform.status` | status bar + element rendering; **T0**, no public package | replaces `nbfx.statusbar`; friend of `platform.shell` |
 | `platform.dialogs` | dialog host, notification line, toasts, exception reporting | Not yet created; `api.dialogs` is partial (`ErrorReporter` only), while notifications/exception/About/file chooser/close guards remain CJAP-6 |
 | `platform.progress` | progress UI (status line, all-tasks popup, task details) | replaces `nbfx.progress` (landed, PR #2 — §18) |
-| `platform.theme` | theme manager, light/dark palettes, branding, editor syntax palettes | **landed legacy + CJAP-3 foundation (1.2 internal implementation)** (light/dark palettes, token providers, OS light/dark; `DefaultThemeManager` service, live mode+accent overlays, typed token snapshots and theme-scoped `Parent` stylesheets; no exported package, legacy `NbfxTheme` facade internal) |
+| `platform.theme` | theme manager, light/dark palettes, branding, editor syntax palettes | **landed legacy + CJAP-3 foundation (1.3 internal implementation)** (light/dark palettes, token providers, OS light/dark; `DefaultThemeManager` service, live mode+accent overlays, typed token snapshots and theme-scoped `Parent` stylesheets receiving `platform.design`'s shared sheet; no exported package, legacy `NbfxTheme` facade internal) |
 | `platform.settings` | settings storage UI (preferences browser, export/import) | planned — M1 |
 | `platform.options` | options window (categories, tabs, search, validity) | **T0** implementation; the panel SPI and displayer live in `api.options` (#162); no public package, spec, arch or apichanges |
 | `platform.nodes` | FX node views + generic property sheet; project/editor property contributors live in `ide.workbench` | property sheet on `api.nodes`/`api.property` landed; node views planned M1; T0 implementation with no public package |
@@ -554,7 +554,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Execution | `platform.execution` + `api.execution` | planned — M1 (process first) |
 | Terminal | `platform.terminal` + `api.terminal` | planned — M2; M1 chooses the VT parser/library |
 | Quick search | `platform.quicksearch` + `api.search` | **API partial; search contract + palette M1** |
-| Theme/branding/design | `platform.theme` + `api.theme` + `platform.design` | legacy light/dark/token/OS landed; CJAP-3 foundation landed: `api.theme` contracts, `DefaultThemeManager`, live mode+accent, typed `ThemeTokens`, `ThemeScope`, `@ThemeRegistration` discovery and live main/detached/dialog/popup matrix; remaining: the neutral replaceable `platform.design` (legacy call sites migrated; public `NbfxTheme` removed; product theme policy wired) |
+| Theme/branding/design | `platform.theme` + `api.theme` + `platform.design` | legacy light/dark/token/OS landed; CJAP-3 foundation landed: `api.theme` contracts, `DefaultThemeManager`, live mode+accent, typed `ThemeTokens`, `ThemeScope`, `@ThemeRegistration` discovery, live main/detached/dialog/popup matrix, and the neutral replaceable `platform.design` kit (shared `design.css`, `DesignSystem` factories/a11y, default shell + property sheet, live theme and product restyle tests; legacy call sites migrated, public `NbfxTheme` removed, product theme policy wired); scoped status hosts and overlays/HUD remain |
 | Credentials | `platform.credentials` | planned — M1 |
 | Favorites | `platform.favorites` | planned — M1 |
 | Templates | `platform.templates` + `api.templates` | planned — M1 |
@@ -565,7 +565,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Product identity/build | `api.product` + `platform.product` | `api.product` and `platform.product` descriptor loading/generation/runtime composition, family/variant metadata and NBM cluster/kit selection plan landed — CJAP-2; product metadata drives runtime title/icons/style and `ShellContext.product()`, with legacy `ShellBranding` only as the no-product fallback. Downstream cluster/kit build validation/template wiring and packaging follow CJAP-7; one descriptor per distribution; no feature packs |
 | Layout/docking | `api.layout` + `api.docking` + `platform.docking` + `api.content` | `api.layout` and the `api.docking` policy/request split landed; `platform.docking` is renamed from `platform.workspace`; docking host/presentation and content runtime work follows CJAP-3/4/5; old `Docking`/`AppState` adapters remain |
 | Shell composition | `api.shell` (`ShellProvider`/`ShellFrame`/slots/`ShellEmbedding`) + `platform.shell` | landed — CJAP-2; custom frame is a visual adapter over the platform runtime; default shell is one product; embedded hosts mount the composed root in their own scene without stage, theme or session takeover |
-| Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | CJAP-3 foundation landed (`api.theme` contracts, `DefaultThemeManager`, mode+accent, typed tokens, scoped `ThemeScope`, embedded `HostTheme`, migrated/internalized theme call sites, product theme-policy wiring, `@ThemeRegistration` discovery and live main/detached/dialog/popup matrix); the neutral replaceable design system remains |
+| Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | CJAP-3 foundation and neutral design system landed (`api.theme` contracts, `DefaultThemeManager`, mode+accent, typed tokens, scoped `ThemeScope`, embedded `HostTheme`, migrated/internalized theme call sites, product theme-policy wiring, `@ThemeRegistration` discovery, live main/detached/dialog/popup matrix, and `platform.design` shared stylesheet/kit used by the default shell and property sheet with product restyle support); scoped status hosts and overlays/HUD remain |
 | Content/documents/sources | `api.content` + `api.editor` (`Document`/`EditorProvider`) + `api.views` + `api.nodes` | planned — CJAP-4; source→content, stable nodes, render/overlay and diagnostic tasks |
 | Workspace/settings/dialogs/extensions | `api.workspace`/`platform.workspaces` + `api.settings`/`api.dialogs` + `api.extensions` | planned — CJAP-6; product workspace, scoped settings, notifications/About, contribution ownership |
 | CJAP conformance | reference product + four usage scenarios (§10.5.7) | planned — CJAP-8; platform-only distribution, no T0 imports, no platform feel |
@@ -995,10 +995,12 @@ Layers and order:
 3. product brand/style;
 4. plugin style.
 
-`platform.design` (T0) provides a neutral, replaceable default design system: buttons/fields/controls,
-toolbars/status, cards/drawers, tables/trees/tree-tables/lists, dialogs/notifications, density/typography/
-icons and accessibility. The default shell and `platform.nodes` use it; a product can restyle it or replace
-the shell entirely. No `!important` hacks, no platform control classes in product code.
+`platform.design` (T0, friend-only package, no public API) provides a neutral, replaceable default
+design system: shared control stylesheet and kit classes/factories for controls, cards/drawers,
+notifications/empty states, tables/trees/tree-tables/lists, density/typography, icons/focus and
+accessibility. The default shell and `platform.nodes` property sheet use it; products restyle kit
+classes with later product stylesheets (no `!important` hacks) or replace the shell entirely, and
+product code never imports platform control classes.
 
 #### 10.5.6 Content, documents, sources, windows
 
@@ -1070,10 +1072,11 @@ plan/runtime composition with shell presentation and `ShellContext.product()`, `
 split and `platform.docking` rename from `platform.workspace`, declarative regions/profiles/contributions/action
 references, DockRuntime/content/view/editor adapters, drop routing, window lifecycle/custom windows/policies/
 undo, multi-window session persistence and focus/window commands, plus embedded shell mode without
-stage/theme/session takeover, and the CJAP-3 theme foundation (`api.theme` contracts, `DefaultThemeManager`,
-mode+accent overlays, typed `ThemeTokens`, `ThemeScope`, product theme-policy wiring, `@ThemeRegistration`
-discovery and live main/detached/dialog/popup theme matrix)). The rest of CJAP-3, CJAP-4/CJAP-5,
-CJAP-6, CJAP-7 and CJAP-8 remain; see
+stage/theme/session takeover, and the CJAP-3 theme foundation + neutral design system (`api.theme`
+contracts, `DefaultThemeManager`, mode+accent overlays, typed `ThemeTokens`, `ThemeScope`, product
+theme-policy wiring, `@ThemeRegistration` discovery, live main/detached/dialog/popup theme matrix, and
+`platform.design`'s shared stylesheet/kit used by the default shell and property sheet)). The rest of
+CJAP-3 (status scopes/overlays), CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
@@ -1309,7 +1312,8 @@ stage, theme or session takeover. The remaining T2 items are overlays and final 
 owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
 `ThemeScope`; embedded `HostTheme` scopes, legacy call-site migration (public `NbfxTheme` internalized),
 product theme-policy wiring, `@ThemeRegistration` discovery and the live main/detached/dialog/popup
-theme matrix landed; `platform.design` follows.
+theme matrix landed; `platform.design`'s neutral shared stylesheet/kit followed with live theme,
+scope, property-sheet and product-restyle coverage. Scoped status hosts and overlays/HUD remain.
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 

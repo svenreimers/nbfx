@@ -148,6 +148,7 @@ An expired exemption fails the build. No exemption for `javax.swing.text.Documen
 | platform.editor       | codearea/processor internals              | java.editor, ide.editor.xml/css         | consumer migration | M1 |
 | platform.status       | StatusBar/registry internals              | platform.shell                          | shell composes the status bar | M1 review |
 | platform.theme        | implementation package                    | platform.shell/editor                   | token application | M1 review |
+| platform.design       | design package (`design.css`, `DesignSystem`) | platform.theme, platform.shell, platform.nodes | shared neutral control styles and kit used by themes, the default shell and the property sheet; products restyle via tokens/classes, not T0 imports | M1 review |
 ```
 
 W2b moves both tables to machine-readable `docs/plan/api-exemptions.txt`/`api-friends.txt` so the guard can

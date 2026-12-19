@@ -102,7 +102,7 @@ public class CompletionPopupThemeTest {
                 assertNull(scene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
                 assertFalse(scene.getStylesheets().stream().anyMatch(sheet ->
                         sheet.contains("/themes/") || sheet.contains("accents/")
-                                || sheet.contains("impl/controls.css")
+                                || sheet.contains("design/design.css")
                                 || sheet.contains("impl/defaults.css")));
             } finally {
                 if (neutral != null) {

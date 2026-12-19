@@ -842,11 +842,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changes reapply through the engine and update observable themes/scopes live; scopes follow
   manager changes and are idempotent on close; the embedded shell still never installs the legacy
   theme by itself.
-- Known follow-up kept explicit: `platform.design` has not started. C6-3 migrates the production
-  call sites (including editor/completion popups) and removes the exported theme runtime package;
-  `NbfxTheme` remains an internal engine facade for the bundled engine. C6-4 wires product theme
-  policies into the manager; C6-5 adds declarative `@ThemeRegistration` discovery; C6-6 verifies
-  the live main/detached/dialog/popup matrix.
+- Known follow-up kept explicit at this stage: `platform.design` was not part of the theme
+  foundation and lands in C6-7. C6-3 migrates the production call sites (including
+  editor/completion popups) and removes the exported theme runtime package; `NbfxTheme` remains an
+  internal engine facade for the bundled engine. C6-4 wires product theme policies into the
+  manager; C6-5 adds declarative `@ThemeRegistration` discovery; C6-6 verifies the live
+  main/detached/dialog/popup matrix.
 
 ### 23. Review resolution: embedded host theme scopes
 
@@ -965,6 +966,43 @@ split/minimize/maximize/drop behavior and tests are preserved.
   does not touch developer preferences. Tests cover main live theme/mode/accent, detached hidden
   and visible updates, standalone dialog live updates, embedded detached/dialog neutrality, and
   shown/neutral completion popup behavior.
+
+### 28. Review resolution: neutral default design system
+
+- `platform.design` is a new T0 module with no public package, no specification version and no
+  public API snapshot entry; its package is friend-only for `platform.theme`, `platform.shell` and
+  `platform.nodes`. `platform.theme` depends on it to supply the shared stylesheet; `platform.shell`
+  and `platform.nodes` depend on it for the neutral kit (`PropertySheet` adds
+  `DesignSystem.PROPERTY_SHEET`). The module is included in the `nbfx-platform` cluster fragment.
+- The former `platform.theme/impl/controls.css` moved to `platform.design/design.css` and is owned
+  by `DesignSystem.stylesheets()`. `NbfxTheme`/`ThemeResources` delegate to `DesignSystem`; no
+  module loads the old path. Existing controls, table/tree/list cells, scroll bars, tabs, menus and
+  the JavaFX/Modena token mapping remain unchanged in behavior while the stylesheet gains the
+  neutral kit classes.
+- `design.css` defines only token-driven neutral rules (no raw palette colours; black-alpha
+  elevation shadows only) and no `!important`. The neutral token mapping keeps standard JavaFX
+  controls themed even for a registered theme without overrides, and the design sheet is applied
+  ahead of token defaults, theme, accent and product/content sheets.
+- `DesignSystem` adds factories/helpers over the stylesheet: `card`, `drawer`,
+  `notification(Severity, ...)`, `emptyState`, title/heading/caption labels, `density(node,
+  Density)`, `accessible(node, text, help)`, style-class constants and spacing/radius/motion
+  scales. Accessibility review: notification and empty-state containers are not in the tab order,
+  expose combined accessible text, leave action controls focusable, wrap long labels, and do not
+  rely on severity colour alone (title/message carry meaning; warning uses the semantic
+  `-nbfx-output-warning` token). Card/drawer bodies are wrapped in dedicated header/body/footer
+  containers with their own style classes; `density` and `accessible` are idempotent and blank
+  accessible values do not clear an existing name.
+- Restyling works through layering, not specificity hacks: a product stylesheet placed after the
+  theme overrides `.nbfx-card` (and other kit classes) directly. Integration tests verify live
+  light/dark token changes on cards/fields, explicit host scopes receive the design sheet on their
+  own root only, the default shell scene carries it, `PropertySheet` carries the property-sheet
+  class, and a product sheet restyles a card without `!important`.
+- UX/architecture review fixes: keep standard control styling in the neutral shared sheet rather
+  than shell chrome CSS; use semantic output-warning/danger/success tokens; avoid misleading
+  always-on focus styles (focus-ring class documents self-managed focus outlines); retain the full
+  token mapping for Modena controls; document the exact class/helper contract, replacement
+  boundary and friend register. Plain neutral defaults are usable out of the box, while products
+  can restyle classes or replace the shell without importing platform control internals.
 
 ## Consequences
 
