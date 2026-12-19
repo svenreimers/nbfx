@@ -363,7 +363,7 @@ final class CompletionPopup extends PopupControl {
         Scene scene = new Scene(group);
         scene.getStylesheets().add(
                 Objects.requireNonNull(CompletionPopup.class.getResource("completion-popup.css")).toExternalForm());
-        attachIfInstalled(scene);
+        // The measurement scene is not displayed and its metrics do not depend on theme colors.
         group.applyCss();
         group.layout();
         return (int) Math.ceil(group.getLayoutBounds().getWidth());
