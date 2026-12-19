@@ -17,15 +17,39 @@
  * under the License.
  */
 /*
- * nbfx common control styles.
+ * nbfx neutral default design system.
  *
- * NbfxTheme adds this sheet to every scene as its window is shown, ahead of the scene's own
+ * The theme manager adds this sheet to every scene and theme scope ahead of the scene's own
  * stylesheets, so the main window, detached windows, dialogs and popups of any module share the
- * same look for the standard JavaFX controls without loading a stylesheet themselves.
+ * neutral look for standard JavaFX controls and the design-system classes without loading a
+ * stylesheet themselves. Control and text colours come from the active theme's -nbfx-* tokens
+ * (elevation shadows keep a neutral black alpha); a product restyles these classes with its own
+ * stylesheet layered after the theme, without !important.
  *
- * Only rules for standard controls belong here. Rules for shell chrome (tabs, toolbars, sliding
- * sides, status bar) stay in the shell's styles.css, and a component keeps its own sheet.
+ * Rules for shell chrome (tabs, toolbars, sliding sides, status bar) stay in the shell's
+ * styles.css, and a component keeps its own sheet. Cards, drawers, notifications, empty states,
+ * typography, density, icon sizing and focus-ring classes are the neutral kit used by the shell
+ * and platform.nodes and documented in the CJAP shell/UI reference.
  */
+
+.root, .nbfx-theme-scope {
+    /* Neutral mapping from theme tokens to the JavaFX Modena control variables. Themes may
+       override these variables; a registered theme without overrides still gets neutral controls. */
+    -fx-base: -nbfx-neutral;
+    -fx-background: -nbfx-canvas;
+    -fx-control-inner-background: -nbfx-surface;
+    -fx-control-inner-background-alt: -nbfx-surface;
+    -fx-default-button: -nbfx-accent;
+    -fx-text-background-color: -nbfx-text-strong;
+    -fx-text-base-color: -nbfx-text;
+    -fx-text-box-border: -nbfx-border;
+    -fx-focus-color: -nbfx-accent;
+    -fx-faint-focus-color: transparent;
+    -fx-selection-bar: -nbfx-accent;
+    -fx-selection-bar-non-focused: -nbfx-neutral;
+    -fx-selection-bar-text: -nbfx-on-accent;
+    -fx-hyperlink-color: -nbfx-accent-text;
+}
 
 /** TreeCell, TreeView **/
 
@@ -775,4 +799,233 @@
     -fx-background-insets: 0;
     -fx-background-radius: 0;
     -fx-padding: 0;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Neutral design-system classes. Colours come from the active theme tokens; spacing, radius and
+ * type sizes are the neutral scale. Products may override any of these in a later stylesheet.
+ * ------------------------------------------------------------------------------------------- */
+
+/* Cards and drawers */
+
+.nbfx-card {
+    -fx-background-color: -nbfx-border, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-padding: 10;
+    -fx-spacing: 8;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.16), 12, 0.12, 0, 4);
+}
+.nbfx-card-header {
+    -fx-spacing: 2;
+}
+.nbfx-card-title {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-card-subtitle {
+    -fx-font-size: 11px;
+    -fx-text-fill: -nbfx-text-muted;
+}
+.nbfx-card-body {
+    -fx-spacing: 8;
+}
+
+.nbfx-drawer {
+    -fx-background-color: -nbfx-border, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0;
+    -fx-padding: 10;
+    -fx-spacing: 8;
+    -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.18), 14, 0.14, 0, 3);
+}
+.nbfx-drawer-header {
+    -fx-padding: 0 0 6 0;
+    -fx-border-color: transparent transparent -nbfx-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+.nbfx-drawer-title {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-drawer-body {
+    -fx-spacing: 8;
+}
+.nbfx-drawer-footer {
+    -fx-padding: 6 0 0 0;
+    -fx-border-color: -nbfx-border transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-spacing: 6;
+}
+
+/* Notifications and empty states */
+
+.nbfx-notification {
+    -fx-background-color: -nbfx-border, -nbfx-surface;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 6, 5;
+    -fx-border-color: -nbfx-accent;
+    -fx-border-width: 0 0 0 4;
+    -fx-border-insets: 0;
+    -fx-padding: 8 10 8 12;
+    -fx-spacing: 10;
+}
+.nbfx-notification-info {
+    -fx-border-color: -nbfx-accent;
+}
+.nbfx-notification-success {
+    -fx-border-color: -nbfx-output-success;
+}
+.nbfx-notification-warning {
+    -fx-border-color: -nbfx-output-warning;
+}
+.nbfx-notification-danger {
+    -fx-border-color: -nbfx-danger;
+}
+.nbfx-notification-body {
+    -fx-spacing: 2;
+}
+.nbfx-notification-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-notification-message {
+    -fx-font-size: 12px;
+    -fx-text-fill: -nbfx-text;
+}
+.nbfx-notification-actions {
+    -fx-spacing: 6;
+    -fx-alignment: center-right;
+}
+
+.nbfx-empty-state {
+    -fx-alignment: center;
+    -fx-spacing: 6;
+    -fx-padding: 24;
+}
+.nbfx-empty-state-title {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-empty-state-message {
+    -fx-font-size: 12px;
+    -fx-text-fill: -nbfx-text-muted;
+}
+
+/* Property sheet surface used by platform.nodes */
+
+.nbfx-property-sheet {
+    -fx-background-color: -nbfx-surface;
+    -fx-padding: 4;
+}
+
+/* Typography scale */
+
+.nbfx-text-title {
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-text-heading {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -nbfx-text-strong;
+}
+.nbfx-text-caption {
+    -fx-font-size: 11px;
+    -fx-text-fill: -nbfx-text-muted;
+}
+.nbfx-text-muted {
+    -fx-text-fill: -nbfx-text-muted;
+}
+.nbfx-text-monospace {
+    -fx-font-family: "Monospaced";
+}
+
+/* Density */
+
+.nbfx-density-compact .tree-cell,
+.nbfx-density-compact .table-row-cell,
+.nbfx-density-compact .tree-table-row-cell,
+.nbfx-density-compact .list-cell {
+    -fx-cell-size: 22;
+}
+.nbfx-density-compact .button,
+.nbfx-density-compact .toggle-button,
+.nbfx-density-compact .check-box,
+.nbfx-density-compact .radio-button {
+    -fx-padding: 2 6 2 6;
+}
+.nbfx-density-compact .text-field,
+.nbfx-density-compact .combo-box-base,
+.nbfx-density-compact .spinner {
+    -fx-padding: 2 5 2 5;
+}
+.nbfx-density-comfortable .tree-cell,
+.nbfx-density-comfortable .table-row-cell,
+.nbfx-density-comfortable .tree-table-row-cell,
+.nbfx-density-comfortable .list-cell {
+    -fx-cell-size: 28;
+}
+.nbfx-density-comfortable .button,
+.nbfx-density-comfortable .toggle-button,
+.nbfx-density-comfortable .check-box,
+.nbfx-density-comfortable .radio-button {
+    -fx-padding: 5 10 5 10;
+}
+.nbfx-density-comfortable .text-field,
+.nbfx-density-comfortable .combo-box-base,
+.nbfx-density-comfortable .spinner {
+    -fx-padding: 6 8 6 8;
+}
+
+/* Spacing utilities for containers */
+
+.nbfx-gap-xs {
+    -fx-spacing: 2;
+}
+.nbfx-gap-sm {
+    -fx-spacing: 4;
+}
+.nbfx-gap-md {
+    -fx-spacing: 8;
+}
+.nbfx-gap-lg {
+    -fx-spacing: 12;
+}
+
+/* Icon host sizes and custom focus ring */
+
+.nbfx-icon-small {
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+}
+.nbfx-icon-medium {
+    -fx-min-width: 20;
+    -fx-pref-width: 20;
+    -fx-max-width: 20;
+    -fx-min-height: 20;
+    -fx-pref-height: 20;
+    -fx-max-height: 20;
+}
+.nbfx-icon-large {
+    -fx-min-width: 24;
+    -fx-pref-width: 24;
+    -fx-max-width: 24;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
+}
+.nbfx-focus-ring {
+    -fx-border-color: -nbfx-accent;
+    -fx-border-width: 2;
+    -fx-border-radius: 4;
 }

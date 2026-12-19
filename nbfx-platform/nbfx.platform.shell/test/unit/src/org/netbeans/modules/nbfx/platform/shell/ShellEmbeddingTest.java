@@ -62,6 +62,7 @@ import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemeTokens;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -124,7 +125,7 @@ public class ShellEmbeddingTest {
                         hostScene.getProperties().get(ThemeManager.SCENE_THEME_PROPERTY));
                 assertFalse("embedded shell must not apply NBFX theme stylesheets",
                         sheets.stream().anyMatch(sheet ->
-                                sheet.contains("/themes/") || sheet.contains("impl/controls.css")
+                                sheet.contains("/themes/") || sheet.equals(DesignSystem.stylesheet())
                                         || sheet.contains("defaults.css")));
 
                 DockWindow custom = context.lookup().lookup(WindowManager.class)
@@ -228,8 +229,7 @@ public class ShellEmbeddingTest {
                 Parent root = (Parent) embedding.root();
                 assertTrue("host theme is applied as a scope",
                         root.getStyleClass().contains("nbfx-theme-scope"));
-                String controlsUrl = resource(
-                        "org/netbeans/modules/nbfx/platform/theme/impl/controls.css");
+                String controlsUrl = DesignSystem.stylesheet();
                 String darkUrl = themeStylesheet(dark);
                 assertTrue(root.getStylesheets().contains(controlsUrl));
                 assertTrue(root.getStylesheets().contains(darkUrl));

@@ -50,6 +50,7 @@ import javafx.stage.Window;
 import javafx.util.Subscription;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.netbeans.modules.nbfx.platform.theme.impl.AccentSchemes;
 import org.netbeans.modules.nbfx.platform.theme.impl.ThemeEvents;
 import org.netbeans.modules.nbfx.platform.theme.impl.ThemeResources;
@@ -106,9 +107,7 @@ public final class NbfxTheme {
      * controls. They go ahead of the scene's own stylesheets, so a component sheet, the theme and
      * the brand sheets still override them.
      */
-    private static final List<String> COMMON_STYLESHEETS = List.of(
-            Objects.requireNonNull(NbfxTheme.class.getResource("impl/controls.css"),
-                    "impl/controls.css").toExternalForm());
+    private static final List<String> COMMON_STYLESHEETS = DesignSystem.stylesheets();
 
     private static final Map<Scene, Boolean> SCENES =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -539,7 +538,7 @@ public final class NbfxTheme {
     }
 
     /**
-     * The stylesheets added to every scene ahead of its own: the common control styles.
+     * The stylesheets added to every scene ahead of its own: the neutral design control styles.
      *
      * @return the stylesheet URLs, in the order they are applied
      */

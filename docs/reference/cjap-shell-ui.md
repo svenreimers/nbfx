@@ -1448,9 +1448,9 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
   application. The component stylesheet is inserted before an existing host theme so host rules
   still win;
 - when the supplied lookup publishes a `HostTheme`, the embedded root applies that theme through an
-  explicit `ThemeScope` (common controls, component token defaults, theme/accent styles) on the
-  root only; the host scene stylesheets/properties stay untouched and the scope is closed with the
-  embedding. A null host theme fails open cleanly without leaving an active runtime; without a
+  explicit `ThemeScope` (neutral design stylesheet, component token defaults, theme/accent
+  styles) on the root only; the host scene stylesheets/properties stay untouched and the scope is
+  closed with the embedding. A null host theme fails open cleanly without leaving an active runtime; without a
   `HostTheme` the host styles the scene or the returned stylesheets itself;
 - `stylesheets()` returns the immutable component + resolved product stylesheets (missing product
   resources are logged and skipped) so the host can add or order them in its own theme;
@@ -1871,11 +1871,11 @@ public interface HostTheme {
 ```
 
 `ThemeScope` applies/removes only its own stylesheets, style class (`nbfx-theme-scope`) and token
-set on its `Parent` root. It adds the common control stylesheet first (so stock controls are styled
-inside a host that did not install the global theme), then the component token defaults and the
-theme/accent stylesheets, never mutates the host scene, follows live manager theme/accent changes,
-preserves pre-existing host stylesheets/classes, and detaches all of its own entries idempotently
-on `close()`. `setTheme`, `close` and the manager UI-mutating calls require the JavaFX Application
+set on its `Parent` root. It adds the neutral design-system stylesheet first (`DesignSystem.stylesheets()`,
+so stock controls and kit classes are styled inside a host that did not install the global theme),
+then the component token defaults and the theme/accent stylesheets, never mutates the host scene,
+follows live manager theme/accent changes, preserves pre-existing host stylesheets/classes, and
+detaches all of its own entries idempotently on `close()`. `setTheme`, `close` and the manager UI-mutating calls require the JavaFX Application
 Thread and reject other threads. Bundled theme CSS uses `.root, .nbfx-theme-scope` so the same
 tokens apply to scoped subtrees. `HostTheme` is the host-owned theme hook for embedded content;
 `EmbeddedShell` resolves it from the supplied lookup and applies it through an explicit
@@ -1888,9 +1888,12 @@ for mode, theme and accent selection and honors product policy selection constra
 matrix covers the main shell scene, detached windows (including live updates while hidden), shell
 dialogs, completion popups and scopes: all follow theme, mode and accent changes and remove stale
 theme sheets. Embedded detached windows, dialogs and popups stay theme-neutral while host scenes
-and explicit host-theme scopes stay untouched. Remaining CJAP-3 work is `platform.design`.
+and explicit host-theme scopes stay untouched. `platform.design` supplies the neutral default
+design system (§15); remaining CJAP-3 work is scoped status hosts and overlays/HUD.
 
 ### 14.5 Layers
+
+The neutral design-system stylesheet (`DesignSystem.stylesheets()`) precedes all layers, then:
 
 1. component token defaults;
 2. active theme;
@@ -1926,18 +1929,68 @@ Canvas/3D content reads typed tokens.
 
 ## 15. Design system
 
-`platform.design` is an internal neutral component kit:
+`platform.design` is an internal neutral component kit (T0, no public package, no specification
+version). Its package is a friend package of `platform.theme`, `platform.shell` and `platform.nodes`.
+It contains the shared `design.css` stylesheet and the `DesignSystem` helper class for the neutral
+building blocks; there is no public API type for the kit.
 
-- buttons, toggles, fields, combo boxes, spinners, check/radio, progress, sliders;
-- toolbars, status bars, cards, drawers, collapsible sections, empty states;
-- tables, trees, tree-tables, lists;
-- dialogs, notifications, About, file chooser;
-- tabs, menus, context menus, breadcrumbs;
-- density, typography, spacing, radius, focus ring, icon sizing, motion;
-- accessibility roles, names, keyboard traversal and contrast.
+### 15.1 Shared stylesheet
 
-Products may use it, restyle it or replace it. The public contract is tokens/style classes/a11y,
-not concrete platform control classes.
+`DesignSystem.stylesheets()` (equivalently `design.css`) is the common stylesheet applied ahead of
+component token defaults, the active theme, accent overlays, product brand sheets, area/content
+sheets and scoped plugin sheets. `platform.theme` adds it to every themed scene and `ThemeScope`;
+`NbfxTheme`/`ThemeResources` delegate to `DesignSystem`, so there is one owner of the neutral
+control styles. The sheet:
+
+- maps the theme's `-nbfx-*` tokens onto JavaFX/Modena control variables (`-fx-base`,
+  `-fx-background`, `-fx-control-inner-background`, text/selection/focus variables), so standard
+  buttons, fields, combo boxes, spinners, check/radio, sliders, progress, trees, tables, lists,
+  scroll bars, tabs, menus and context menus follow the active theme without each module loading
+  CSS;
+- styles neutral controls, table/tree/list cells, scroll bars, menus, tabs and the neutral kit
+  classes below. Shell chrome-only rules remain in `platform.shell`'s `styles.css`, and component
+  sheets stay with their components;
+- uses only theme tokens for control/text colours (elevation shadows keep neutral black alpha);
+  there are no raw palette colours and no `!important` declarations.
+
+### 15.2 Neutral kit contract
+
+`DesignSystem` exposes style-class constants and small factories over the stylesheet:
+
+| Area | Classes / helpers |
+|---|---|
+| Card | `.nbfx-card`, `.nbfx-card-header`, `.nbfx-card-title`, `.nbfx-card-subtitle`, `.nbfx-card-body`; `card(body)` and `card(title, subtitle, body)` |
+| Drawer | `.nbfx-drawer`, `.nbfx-drawer-header`, `.nbfx-drawer-title`, `.nbfx-drawer-body`, `.nbfx-drawer-footer`; `drawer(title, body, footer)` |
+| Notification | `.nbfx-notification` with info/success/warning/danger variants, `.nbfx-notification-body/title/message/actions`; `notification(Severity, title, message, actions...)` |
+| Empty state | `.nbfx-empty-state`, `.nbfx-empty-state-title`, `.nbfx-empty-state-message`; `emptyState(title, message, action)` |
+| Typography | `.nbfx-text-title`, `.nbfx-text-heading`, `.nbfx-text-caption`, `.nbfx-text-muted`, `.nbfx-text-monospace`; `title`, `heading`, `caption` label factories |
+| Density / spacing | `.nbfx-density-compact`, `.nbfx-density-comfortable`; `.nbfx-gap-xs/sm/md/lg`; `density(node, Density)` |
+| Icons / focus | `.nbfx-icon-small/medium/large`, `.nbfx-focus-ring` for custom nodes that manage their own focus outline |
+| Surfaces | `.nbfx-property-sheet`, applied by `platform.nodes`' `PropertySheet` |
+| Scales / motion | spacing and radius constants (`SPACE_*`, `RADIUS_*`) and motion durations (`MOTION_*`); `Severity` and `Density` enums |
+| Accessibility | `accessible(node, text, help)` sets nonblank accessible name/help; notifications and empty states expose combined accessible text, keep containers out of the tab order and leave actions focusable; severity is conveyed by title/message as well as the border accent |
+
+The default shell uses the shared stylesheet through `ThemeManager`; `platform.nodes` adds the
+property-sheet class. Cards, drawers, notifications, empty states, typography, density and icons are
+available to the shell and later CJAP-4/CJAP-6 components (NodeView, dialogs, notifications,
+overlays) without importing platform control internals.
+
+### 15.3 Restyling, replacement and live themes
+
+Products may use the kit, restyle it or replace the shell/kit:
+
+- a product brand sheet is layered after the theme and active accent, so it overrides kit classes
+  (for example `.nbfx-card`) directly with ordinary CSS specificity and no `!important`;
+- products style through tokens and documented style classes, not concrete platform control
+  classes; `platform.design` is not a public API and does not appear in the API snapshot;
+- a product that replaces the shell/frame may omit platform kit widgets and supply its own visuals;
+  the shared stylesheet only defines defaults and never forces product content into them.
+
+Kit pieces follow live theme, mode and accent changes on attached scenes and explicit scopes:
+cards/fields resolve from the active `-nbfx-*` tokens, and scopes carrying the design sheet restyle
+their own subtree only. Tests cover every kit class in `design.css` (no `!important`/raw hex),
+factory structure/accessibility/density idempotence, live light/dark changes, scope application and
+a product stylesheet restyling a neutral class.
 
 ## 16. Status bars
 

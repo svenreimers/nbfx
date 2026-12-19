@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.netbeans.api.nbfx.resources.ResourceRef;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.netbeans.modules.nbfx.platform.theme.NbfxTheme;
 import org.netbeans.modules.nbfx.platform.theme.ThemeRegistry;
 import org.openide.util.Lookup;
@@ -99,13 +100,12 @@ public final class ThemeResources {
     }
 
     /**
-     * The common control stylesheet URLs, which must precede component and theme sheets.
+     * The neutral design control stylesheet URLs, which must precede component and theme sheets.
      *
-     * @return the control stylesheet URLs, or an empty list when the resource is missing
+     * @return the design stylesheet URLs
      */
     public static List<String> commonStylesheets() {
-        URL controls = NbfxTheme.class.getResource("impl/controls.css");
-        return controls == null ? List.of() : List.of(controls.toExternalForm());
+        return DesignSystem.stylesheets();
     }
 
     /**

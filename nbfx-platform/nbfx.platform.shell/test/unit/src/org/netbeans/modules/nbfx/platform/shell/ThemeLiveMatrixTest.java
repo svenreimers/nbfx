@@ -50,6 +50,7 @@ import org.netbeans.api.nbfx.theme.Theme;
 import org.netbeans.api.nbfx.theme.ThemeManager;
 import org.netbeans.api.nbfx.theme.ThemeMode;
 import org.netbeans.api.nbfx.theme.ThemePolicy;
+import org.netbeans.modules.nbfx.platform.design.DesignSystem;
 import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
@@ -98,6 +99,8 @@ public class ThemeLiveMatrixTest {
                 Scene scene = stage.getScene();
                 assertNotNull("main scene", scene);
                 assertTrue("standalone shell installs the theme", manager.isInstalled());
+                assertTrue("the default shell uses the neutral design system",
+                        scene.getStylesheets().contains(DesignSystem.stylesheet()));
                 assertTrue(scene.getStylesheets().contains(NbfxTabPane.stylesheet()));
                 String light = themeUrl(manager, "light");
                 assertSceneTheme(scene, light, ColorScheme.LIGHT);
@@ -382,7 +385,7 @@ public class ThemeLiveMatrixTest {
         assertFalse("no NBFX theme stylesheets in " + scene.getStylesheets(),
                 scene.getStylesheets().stream().anyMatch(sheet ->
                         sheet.contains("/themes/") || sheet.contains("accents/")
-                                || sheet.contains("impl/controls.css")
+                                || sheet.equals(DesignSystem.stylesheet())
                                 || sheet.contains("impl/defaults.css")));
     }
 
