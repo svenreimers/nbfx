@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring and `@ThemeRegistration` landed) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix landed) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -74,8 +74,10 @@ package, and the standalone shell wires product `themePolicyId` through `ThemePo
 `ThemeManager.configure(policy)` (defaults for fresh profiles, preserved user selections, fixed
 policy enforcement, shipped-accent limits, menu disabling). `@ThemeRegistration` declarations are
 processed into `NbFx/Themes/<id>`, resolved through the internal `ThemeRegistry`, and participate
-in discovery, modes, tokens, live application, scopes and policies. Remaining CJAP-3 work is the
-main/detached/dialog/popup live matrix and the `platform.design` kit.
+in discovery, modes, tokens, live application, scopes and policies. The live matrix verifies the
+main shell scene, detached windows (including hidden updates), shell dialogs, completion popups
+and scopes follow live theme/mode/accent changes, while embedded detached windows, dialogs and
+popups stay neutral. Remaining CJAP-3 work is the `platform.design` kit.
 
 ## 1. Architectural decisions
 
@@ -641,8 +643,11 @@ registration slice adds `@ThemeRegistration`/`ThemeRegistrations` in `api.theme`
 internal `ThemeRegistry` resolves class-relative stylesheets with cache invalidation, skipping
 invalid, `template`, bundled-colliding and unresolvable entries with warnings. Registered themes
 have concrete modes, display names, token snapshots, live scene application, scopes and product
-policy support, with `nbfx-themes` overlays keeping registered metadata. Remaining:
-main/detached/dialog/popup live test matrix and `platform.design`.
+policy support, with `nbfx-themes` overlays keeping registered metadata. The live theme matrix
+landed through integration tests for the main shell scene, detached windows (including hidden
+updates), shell dialogs, completion popups and scopes, with embedded counterparts verified
+theme-neutral. The completion popup footer measurement scene no longer joins the live theme's
+tracked scenes. Remaining: `platform.design`.
 
 #### T6.2 — Default design system
 

@@ -650,6 +650,13 @@ api.plugins (T1)        → api.layer, api.resources
   discovery, display names, concrete color modes, token snapshots, live scene application/removal,
   scopes and product theme policies; user `nbfx-themes` overlays replace only the stylesheet while
   registered mode and name stay authoritative.
+- C6-6 covers the live theme matrix. The main shell scene, detached windows (including live
+  updates while hidden and restore), shell dialogs, completion popups and scopes follow live
+  theme, mode and accent changes, dropping stale theme sheets and keeping the accent overlay
+  immediately after the active theme sheet. Embedded detached windows, dialogs and popups remain
+  theme-neutral and host scenes/explicit host-theme scopes stay untouched. The completion popup's
+  footer measurement scene no longer attaches to the live application theme; its metrics come
+  from the component stylesheet and only displayed popup scenes join theme tracking.
 
 ### 15. Review resolution: custom-shell composition contract
 
@@ -838,7 +845,8 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Known follow-up kept explicit: `platform.design` has not started. C6-3 migrates the production
   call sites (including editor/completion popups) and removes the exported theme runtime package;
   `NbfxTheme` remains an internal engine facade for the bundled engine. C6-4 wires product theme
-  policies into the manager; C6-5 adds declarative `@ThemeRegistration` discovery.
+  policies into the manager; C6-5 adds declarative `@ThemeRegistration` discovery; C6-6 verifies
+  the live main/detached/dialog/popup matrix.
 
 ### 23. Review resolution: embedded host theme scopes
 
@@ -931,6 +939,32 @@ split/minimize/maximize/drop behavior and tests are preserved.
   while accepting a registered default theme. Tests cover annotation defaults, processor output
   and failures, registry validation/caching/invalidation, and live manager/token/scope/policy
   integration.
+
+### 27. Review resolution: live theme matrix
+
+- Live application is verified on the real surfaces, not only direct `ThemeManager.attach` calls:
+  a started standalone shell (`ShellApplication` with custom frame), detached `NbfxTabPane`
+  windows via `Docking.create(..., applyTheme=true)`, shell dialogs through `ShellDialogSupport`,
+  and the actual completion popup (`CompletionPopup`, shown over an owner stage). Each follows
+  theme, mode and accent switches live with the theme stylesheet replaced, stale sheets removed,
+  `SCENE_THEME_PROPERTY` updated, `ColorScheme` updated on scenes, and the accent overlay kept
+  immediately after the active theme sheet.
+- Hidden detached windows continue to receive live theme updates because attached scenes remain
+  tracked; showing them again keeps the current theme. Embedded runtimes (`applyTheme=false`)
+  leave detached windows, dialogs and popups without NBFX theme stylesheets or scene property and
+  never install the application theme.
+- UX/architecture review fix: `CompletionPopup.measureFooterWidth()` previously attached the
+  throwaway measurement `Scene` to the application theme. That scene is not displayed, its
+  component metrics (font size, padding) do not depend on theme colors, and tracking it only
+  retained a weak scene entry and made every theme switch restyle a dead scene. The measurement now
+  uses the component stylesheet only; the displayed popup scene remains attached through
+  `ThemeManager.attachIfInstalled`. Scopes (live-following and explicit host-owned) remain
+  covered by `ThemeManagerTest`; embedded shell host-theme scopes remain covered by
+  `ShellEmbeddingTest`.
+- The editor test module uses memory preferences for its popup theme test so theme selection
+  does not touch developer preferences. Tests cover main live theme/mode/accent, detached hidden
+  and visible updates, standalone dialog live updates, embedded detached/dialog neutrality, and
+  shown/neutral completion popup behavior.
 
 ## Consequences
 

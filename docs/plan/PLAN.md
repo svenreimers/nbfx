@@ -554,7 +554,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Execution | `platform.execution` + `api.execution` | planned — M1 (process first) |
 | Terminal | `platform.terminal` + `api.terminal` | planned — M2; M1 chooses the VT parser/library |
 | Quick search | `platform.quicksearch` + `api.search` | **API partial; search contract + palette M1** |
-| Theme/branding/design | `platform.theme` + `api.theme` + `platform.design` | legacy light/dark/token/OS landed; CJAP-3 foundation landed: `api.theme` contracts, `DefaultThemeManager`, live mode+accent, typed `ThemeTokens`, `ThemeScope` and `@ThemeRegistration` discovery; remaining: the neutral replaceable `platform.design` (legacy call sites migrated; public `NbfxTheme` removed; product theme policy wired) |
+| Theme/branding/design | `platform.theme` + `api.theme` + `platform.design` | legacy light/dark/token/OS landed; CJAP-3 foundation landed: `api.theme` contracts, `DefaultThemeManager`, live mode+accent, typed `ThemeTokens`, `ThemeScope`, `@ThemeRegistration` discovery and live main/detached/dialog/popup matrix; remaining: the neutral replaceable `platform.design` (legacy call sites migrated; public `NbfxTheme` removed; product theme policy wired) |
 | Credentials | `platform.credentials` | planned — M1 |
 | Favorites | `platform.favorites` | planned — M1 |
 | Templates | `platform.templates` + `api.templates` | planned — M1 |
@@ -565,7 +565,7 @@ works), `partial` (the API/SPI is not yet the contract a plugin can implement), 
 | Product identity/build | `api.product` + `platform.product` | `api.product` and `platform.product` descriptor loading/generation/runtime composition, family/variant metadata and NBM cluster/kit selection plan landed — CJAP-2; product metadata drives runtime title/icons/style and `ShellContext.product()`, with legacy `ShellBranding` only as the no-product fallback. Downstream cluster/kit build validation/template wiring and packaging follow CJAP-7; one descriptor per distribution; no feature packs |
 | Layout/docking | `api.layout` + `api.docking` + `platform.docking` + `api.content` | `api.layout` and the `api.docking` policy/request split landed; `platform.docking` is renamed from `platform.workspace`; docking host/presentation and content runtime work follows CJAP-3/4/5; old `Docking`/`AppState` adapters remain |
 | Shell composition | `api.shell` (`ShellProvider`/`ShellFrame`/slots/`ShellEmbedding`) + `platform.shell` | landed — CJAP-2; custom frame is a visual adapter over the platform runtime; default shell is one product; embedded hosts mount the composed root in their own scene without stage, theme or session takeover |
-| Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | CJAP-3 foundation landed (`api.theme` contracts, `DefaultThemeManager`, mode+accent, typed tokens, scoped `ThemeScope`, embedded `HostTheme`, migrated/internalized theme call sites, product theme-policy wiring and `@ThemeRegistration` discovery); the neutral replaceable design system remains |
+| Theme/brand/design | `api.theme` + `platform.theme` + `platform.design` + `api.status`/`api.theme` tokens | CJAP-3 foundation landed (`api.theme` contracts, `DefaultThemeManager`, mode+accent, typed tokens, scoped `ThemeScope`, embedded `HostTheme`, migrated/internalized theme call sites, product theme-policy wiring, `@ThemeRegistration` discovery and live main/detached/dialog/popup matrix); the neutral replaceable design system remains |
 | Content/documents/sources | `api.content` + `api.editor` (`Document`/`EditorProvider`) + `api.views` + `api.nodes` | planned — CJAP-4; source→content, stable nodes, render/overlay and diagnostic tasks |
 | Workspace/settings/dialogs/extensions | `api.workspace`/`platform.workspaces` + `api.settings`/`api.dialogs` + `api.extensions` | planned — CJAP-6; product workspace, scoped settings, notifications/About, contribution ownership |
 | CJAP conformance | reference product + four usage scenarios (§10.5.7) | planned — CJAP-8; platform-only distribution, no T0 imports, no platform feel |
@@ -1071,8 +1071,9 @@ split and `platform.docking` rename from `platform.workspace`, declarative regio
 references, DockRuntime/content/view/editor adapters, drop routing, window lifecycle/custom windows/policies/
 undo, multi-window session persistence and focus/window commands, plus embedded shell mode without
 stage/theme/session takeover, and the CJAP-3 theme foundation (`api.theme` contracts, `DefaultThemeManager`,
-mode+accent overlays, typed `ThemeTokens`, `ThemeScope`, product theme-policy wiring and `@ThemeRegistration`
-discovery)). The rest of CJAP-3, CJAP-4/CJAP-5, CJAP-6, CJAP-7 and CJAP-8 remain; see
+mode+accent overlays, typed `ThemeTokens`, `ThemeScope`, product theme-policy wiring, `@ThemeRegistration`
+discovery and live main/detached/dialog/popup theme matrix)). The rest of CJAP-3, CJAP-4/CJAP-5,
+CJAP-6, CJAP-7 and CJAP-8 remain; see
 `cjap-shell-ui-implementation.md` §0 for the phase breakdown.
 
 #### 10.5.10 M0 exit for CJAP
@@ -1307,7 +1308,8 @@ stage, theme or session takeover. The remaining T2 items are overlays and final 
 (downstream cluster/kit build validation/template wiring remains CJAP-7). CJAP-3 has started: `api.theme`
 owns the theme contracts and `platform.theme` implements `ThemeManager`, typed tokens, mode+accent and
 `ThemeScope`; embedded `HostTheme` scopes, legacy call-site migration (public `NbfxTheme` internalized),
-product theme-policy wiring and `@ThemeRegistration` discovery landed; `platform.design` follows.
+product theme-policy wiring, `@ThemeRegistration` discovery and the live main/detached/dialog/popup
+theme matrix landed; `platform.design` follows.
 
 **W3a — AppShell chrome (landed).** The `feature/shell` branches are on `main`:
 

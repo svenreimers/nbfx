@@ -1873,8 +1873,11 @@ a custom `Theme` are resolved through the platform classloader (so host-module s
 Production call sites are migrated off the legacy static facade: shell windows/dialogs attach
 through `ThemeManager`, while editor/output/popup/dialog components are theme-neutral via
 `attachIfInstalled` and `SCENE_THEME_PROPERTY`; the internal View > Theme menu uses the manager
-for mode, theme and accent selection and honors product policy selection constraints. Remaining
-CJAP-3 work is the main/detached/dialog/popup live matrix and `platform.design`.
+for mode, theme and accent selection and honors product policy selection constraints. The live
+matrix covers the main shell scene, detached windows (including live updates while hidden), shell
+dialogs, completion popups and scopes: all follow theme, mode and accent changes and remove stale
+theme sheets. Embedded detached windows, dialogs and popups stay theme-neutral while host scenes
+and explicit host-theme scopes stay untouched. Remaining CJAP-3 work is `platform.design`.
 
 ### 14.5 Layers
 
