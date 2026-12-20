@@ -26,6 +26,32 @@
         <apidef name="netbeansfx_status">NetBeansFX Status API</apidef>
     </apidefs>
     <changes>
+        <change id="status.scopes">
+            <api name="netbeansfx_status"/>
+            <summary>Host-scoped status elements: StatusScope, StatusHost, scoped registration and registry loading.</summary>
+            <version major="1" minor="3"/>
+            <date day="20" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>StatusScope</code> (<code>WINDOW</code>, <code>AREA</code>,
+                <code>GROUP</code>, <code>CONTENT</code>) and <code>StatusHost</code> to identify
+                a status host by scope and target. <code>@StatusRegistration</code> gains
+                <code>scope</code> (default <code>WINDOW</code>) and <code>target</code> metadata;
+                the generated layer entry carries both. <code>StatusElementSpec</code> exposes the
+                scope and target (with a backwards-compatible constructor defaulting to the window
+                scope). <code>StatusElementRegistry.discover(StatusHost)</code>/
+                <code>load(StatusHost, ...)</code> select elements of the host scope whose target
+                is empty or matches the host target. <code>StatusElement.init(StatusHost, Lookup)</code>
+                lets an element observe the host it serves.
+            </description>
+            <class package="org.netbeans.api.nbfx.status" name="StatusScope"/>
+            <class package="org.netbeans.api.nbfx.status" name="StatusHost"/>
+            <class package="org.netbeans.api.nbfx.status" name="StatusElementSpec"/>
+            <class package="org.netbeans.api.nbfx.status" name="StatusElementRegistry"/>
+            <class package="org.netbeans.api.nbfx.status" name="StatusElement"/>
+            <class package="org.netbeans.api.nbfx.status" name="StatusRegistration"/>
+        </change>
         <change id="status.contract">
             <api name="netbeansfx_status"/>
             <summary>The JavaFX status element SPI, metadata-only discovery and per-shell loading contract.</summary>

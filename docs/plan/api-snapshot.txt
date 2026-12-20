@@ -249,8 +249,10 @@ org.netbeans.api.nbfx.status.StatusElement
 org.netbeans.api.nbfx.status.StatusElementEntry
 org.netbeans.api.nbfx.status.StatusElementRegistry
 org.netbeans.api.nbfx.status.StatusElementSpec
+org.netbeans.api.nbfx.status.StatusHost
 org.netbeans.api.nbfx.status.StatusMessageService
 org.netbeans.api.nbfx.status.StatusRegistration
+org.netbeans.api.nbfx.status.StatusScope
 org.netbeans.api.nbfx.theme.HostTheme
 org.netbeans.api.nbfx.theme.Theme
 org.netbeans.api.nbfx.theme.ThemeManager

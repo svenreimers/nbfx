@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix, plus `platform.design` neutral stylesheet/kit landed and used by the default shell/property sheet) | scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix, `platform.design` neutral stylesheet/kit used by default shell/property sheet, and scoped status hosts landed) | `OverlayHost`/HUD/`ShellFrame.overlays()` |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -80,8 +80,9 @@ and scopes follow live theme/mode/accent changes, while embedded detached window
 popups stay neutral. The neutral default design system (`platform.design`) landed next: shared
 `design.css` controls/kit classes plus `DesignSystem` factories/helpers, wired into themes/scopes,
 the default shell and `platform.nodes` property sheet, with live theme and product restyle tests.
-Remaining CJAP-3 work is scoped status hosts and overlays/HUD. The PR #308 docking-policy review was
-resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
+Scoped status hosts landed next (`StatusScope`/`StatusHost`, scoped registration and window/area/
+group/content host loading); remaining CJAP-3 work is overlays/HUD. The PR #308 docking-policy review
+was resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
 redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops,
 group moves, cross-area and redock, and documented area-less target/floating semantics.
 
@@ -156,7 +157,7 @@ The shell-region model is additional to #104:
 | `api.diagnostics` | M | event/source-health model |
 | `api.plugins` | T1 | contribution ownership/invalidation; install/update later |
 | `api.layer` | T1 | typed layer reader/registry |
-| `api.status` | T2-FX | existing status element/registry contract, extended with scope |
+| `api.status` | T2-FX | status element/registry contract extended with `StatusScope`/`StatusHost`, scoped registration and host-aware loading |
 
 ### Implementation modules
 
@@ -653,7 +654,7 @@ policy support, with `nbfx-themes` overlays keeping registered metadata. The liv
 landed through integration tests for the main shell scene, detached windows (including hidden
 updates), shell dialogs, completion popups and scopes, with embedded counterparts verified
 theme-neutral. The completion popup footer measurement scene no longer joins the live theme's
-tracked scenes. The default design system landed in T6.2; remaining T6 work is status scopes and
+tracked scenes. The default design system landed in T6.2; scoped status hosts landed in T6.3; remaining T6 work is
 overlay/HUD.
 
 #### T6.2 — Default design system
@@ -683,6 +684,19 @@ custom shell; no platform control internals are imported by products.
 - Multiple status hosts.
 
 Acceptance: window and content-local status bars coexist.
+
+Landed: `api.status` 1.3 adds `StatusScope` and `StatusHost` (scope plus atomic target),
+`@StatusRegistration.scope()/target()` metadata (generated into the layer), `StatusElementSpec`
+scope/target, `StatusElement.init(StatusHost, Lookup)`, and `StatusElementRegistry.discover(StatusHost)`/
+`load(StatusHost, ...)`; existing window/default overloads remain compatible and malformed
+scope/target metadata is skipped with a warning. `platform.status.StatusBar` accepts a
+`StatusHost`/host lookup, adds `status-bar-<scope>` styling and accessible naming, and the default
+shell/legacy chrome use the active chrome profile id as their `WINDOW` target. The default
+`StatusMessageElement` stays window-only and resolves its service from the host lookup, removing
+its listener on dispose. Tests cover layer scope/target parsing/skipping, host matching and
+initialization, processor validation/output, window/content bar coexistence, the started shell
+main-profile bar, and message-element lookup/disposal. Outside the shell friend boundary, local
+hosts use the public registry plus element nodes; `platform.status` remains the T0 renderer.
 
 #### T6.4 — Overlay/HUD
 

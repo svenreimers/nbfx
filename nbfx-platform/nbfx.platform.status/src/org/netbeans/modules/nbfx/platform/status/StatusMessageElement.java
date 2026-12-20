@@ -42,10 +42,16 @@ public final class StatusMessageElement implements StatusElement {
     private final Consumer<String> listener = this::textChanged;
     private Label node;
     private StatusMessageService service;
+    private Lookup services;
 
     @Override
     public String getId() {
         return "message";
+    }
+
+    @Override
+    public void init(Lookup services) {
+        this.services = services;
     }
 
     @Override
@@ -56,7 +62,8 @@ public final class StatusMessageElement implements StatusElement {
             node.setTextOverrun(OverrunStyle.ELLIPSIS);
             node.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(node, Priority.ALWAYS);
-            service = Lookup.getDefault().lookup(StatusMessageService.class);
+            Lookup lookup = services == null ? Lookup.getDefault() : services;
+            service = lookup.lookup(StatusMessageService.class);
             if (service != null) {
                 service.addListener(listener);
                 textChanged(service.getMessage());
@@ -84,5 +91,6 @@ public final class StatusMessageElement implements StatusElement {
             service = null;
         }
         node = null;
+        services = null;
     }
 }

@@ -289,15 +289,22 @@ No `File`/`Edit`/`View`/`Window` switch.
 
 ### 5.6 Status
 
-`platform.status` owns `StatusBar`; `api.status` owns `StatusElement`/`@StatusRegistration`. `ShellStatusComposer` in `platform.shell` only composes:
+`platform.status` owns `StatusBar`; `api.status` owns `StatusElement`/`@StatusRegistration`,
+`StatusScope`/`StatusHost` and the scoped registry (`discover(StatusHost)`/`load(StatusHost, ...)`).
+The shell composes the window host from the active chrome profile id:
 
 ```java
-StatusBar statusBar = new StatusBar(StatusElementRegistry.discover());
+StatusHost host = StatusHost.window(context.profile().id());
+StatusBar statusBar = new StatusBar(host, context.lookup());
 ```
 
-- No `ShellStatusBar` renderer.
+- No `ShellStatusBar` renderer; window, area, group and content hosts use the same element
+  contract. A host outside the shell friend modules can render `StatusElementRegistry.load(host,
+  lookup)` nodes itself without importing T0 classes.
 - `CaretStatusElement`/`LineSeparatorStatusElement` are platform `@StatusRegistration`s; they resolve the active document via `EditorContexts` and own their subscriptions in implementation.
 - `ProjectStatusElement` is an IDE `@StatusRegistration` that follows `ProjectRegistry` on its own.
+- `StatusMessageElement` is `WINDOW`/empty and therefore appears only in window bars; local hosts
+  load only their own scope/target elements.
 - No `EditorDocument` in status SPI.
 
 ### 5.7 `ShellBranding`

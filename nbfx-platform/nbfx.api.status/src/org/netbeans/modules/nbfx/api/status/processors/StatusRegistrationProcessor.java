@@ -56,11 +56,26 @@ public class StatusRegistrationProcessor extends LayerGeneratingProcessor {
             if (registration == null) {
                 continue;
             }
+            String target = registration.target();
+            if (!target.isEmpty() && !isToken(target)) {
+                throw new LayerGenerationException(
+                        "@StatusRegistration target must be empty or an atomic token", element);
+            }
             File file = layer(element).instanceFile(LayerPaths.STATUS, registration.id(), StatusElement.class);
             file.stringvalue("alignment", registration.alignment().name());
             file.intvalue("position", registration.position());
+            file.stringvalue("scope", registration.scope().name());
+            if (!target.isEmpty()) {
+                file.stringvalue("target", target);
+            }
             file.write();
         }
         return true;
+    }
+
+    private static boolean isToken(String value) {
+        return value != null && !value.isBlank()
+                && value.chars().noneMatch(character -> Character.isWhitespace(character)
+                        || Character.isISOControl(character) || character == ',');
     }
 }

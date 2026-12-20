@@ -31,10 +31,14 @@ import org.junit.After;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.shell.ShellFrame;
+import org.netbeans.api.nbfx.status.StatusHost;
+import org.netbeans.api.nbfx.status.StatusScope;
 import org.netbeans.modules.nbfx.platform.status.StatusBar;
 import org.openide.util.Lookup;
 import org.openide.util.lookup.Lookups;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -76,9 +80,33 @@ public class PlatformChromeFixtureTest {
                     !new ViewMenuFactory().create(Lookups.singleton(toolBars)).items().isEmpty());
 
             StatusBar statusBar = findNode(frame.root(), StatusBar.class);
+            assertNotNull("window status bar missing", statusBar);
+            assertEquals(StatusHost.window("main"), statusBar.host());
+            assertEquals(StatusScope.WINDOW, statusBar.host().scope());
             assertTrue("the annotated status element is missing",
                     statusBar.elements().stream()
                             .anyMatch(element -> "conformance.status".equals(element.id())));
+            assertTrue("the main-profile status element is missing",
+                    statusBar.elements().stream()
+                            .anyMatch(element -> "conformance.window.main".equals(element.id())));
+            assertFalse("content-local status elements must not appear in the window bar",
+                    statusBar.elements().stream()
+                            .anyMatch(element -> "conformance.content.status".equals(element.id())));
+
+            // A content-local status bar coexists with the shell window bar and loads only its own
+            // scope/target elements plus the generic content ones, not the window status line.
+            StatusBar contentBar = new StatusBar(
+                    StatusHost.content("nbfx:conformance.content"), Lookup.getDefault());
+            try {
+                assertTrue(contentBar.elements().stream()
+                        .anyMatch(element -> "conformance.content.status".equals(element.id())));
+                assertFalse(contentBar.elements().stream()
+                        .anyMatch(element -> "conformance.window.main".equals(element.id())));
+                assertFalse(contentBar.elements().stream()
+                        .anyMatch(element -> "message".equals(element.id())));
+            } finally {
+                contentBar.dispose();
+            }
             return null;
         });
     }

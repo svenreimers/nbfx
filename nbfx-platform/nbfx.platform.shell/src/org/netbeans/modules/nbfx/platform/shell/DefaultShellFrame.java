@@ -38,7 +38,7 @@ import org.netbeans.api.nbfx.shell.ShellRegionId;
 import org.netbeans.api.nbfx.shell.ShellRegionKind;
 import org.netbeans.api.nbfx.shell.ShellRegionRenderer;
 import org.netbeans.api.nbfx.shell.ShellRegionSpec;
-import org.netbeans.api.nbfx.status.StatusElementRegistry;
+import org.netbeans.api.nbfx.status.StatusHost;
 import org.netbeans.modules.nbfx.platform.status.StatusBar;
 
 /** Neutral default frame arranged from declarative shell regions. */
@@ -238,7 +238,8 @@ final class DefaultShellFrame implements ShellFrame {
 
                     @Override
                     public Node render(ShellRegionSpec region, ShellRegionContext regionContext) {
-                        return new StatusBar(StatusElementRegistry.load(regionContext.shell().lookup()));
+                        StatusHost host = StatusHost.window(regionContext.profile().id());
+                        return new StatusBar(host, regionContext.shell().lookup());
                     }
 
                     @Override

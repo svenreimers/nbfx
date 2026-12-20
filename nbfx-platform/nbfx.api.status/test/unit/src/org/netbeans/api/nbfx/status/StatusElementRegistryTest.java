@@ -32,6 +32,7 @@ import org.openide.util.lookup.Lookups;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 
 /**
  * Verifies the ordering and layer metadata applied to registered status elements: by slot, then
@@ -82,12 +83,32 @@ public class StatusElementRegistryTest {
     }
 
     @Test
+    public void initializesElementsWithTheirStatusHost() {
+        AtomicReference<StatusHost> hostReceived = new AtomicReference<>();
+        AtomicReference<Lookup> lookupReceived = new AtomicReference<>();
+        StatusElement element = new Element("contextual", StatusAlignment.LEFT, 0) {
+            @Override
+            public void init(StatusHost host, Lookup services) {
+                hostReceived.set(host);
+                lookupReceived.set(services);
+            }
+        };
+        Lookup services = Lookups.fixed();
+        StatusHost host = StatusHost.content("acme:doc");
+        StatusElementRegistry.load(host, List.of(element), services);
+        assertSame(host, hostReceived.get());
+        assertSame(services, lookupReceived.get());
+    }
+
+    @Test
     public void readsAttributesFromLayerEntries() throws IOException {
         FileSystem fs = FileUtil.createMemoryFileSystem();
         FileObject folder = FileUtil.createFolder(fs.getRoot(), "NbFx/Status");
         FileObject file = folder.createData("registered", "instance");
         file.setAttribute("alignment", "RIGHT");
         file.setAttribute("position", 7);
+        file.setAttribute("scope", "CONTENT");
+        file.setAttribute("target", "acme:doc");
 
         List<StatusElementSpec> elements = StatusElementRegistry.read(
                 List.of(new LayerRegistration<>(file, Element.class)));
@@ -96,6 +117,96 @@ public class StatusElementRegistryTest {
         assertEquals(StatusAlignment.RIGHT, elements.get(0).alignment());
         assertEquals(7, elements.get(0).position());
         assertEquals(Element.class, elements.get(0).type());
+        assertEquals(StatusScope.CONTENT, elements.get(0).scope());
+        assertEquals("acme:doc", elements.get(0).target());
+        assertEquals(StatusScope.WINDOW, spec("legacy", StatusAlignment.LEFT, 0).scope());
+        assertEquals("", spec("legacy", StatusAlignment.LEFT, 0).target());
+    }
+
+    @Test
+    public void defaultsLegacyLayerEntriesToWindowScopeAndEmptyTarget() throws IOException {
+        FileSystem fs = FileUtil.createMemoryFileSystem();
+        FileObject folder = FileUtil.createFolder(fs.getRoot(), "NbFx/Status");
+        FileObject file = folder.createData("legacy", "instance");
+        file.setAttribute("alignment", "LEFT");
+
+        StatusElementSpec spec = StatusElementRegistry.read(
+                List.of(new LayerRegistration<>(file, Element.class))).get(0);
+
+        assertEquals(StatusScope.WINDOW, spec.scope());
+        assertEquals("", spec.target());
+    }
+
+    @Test
+    public void selectsElementsByScopeAndTargetForEachHost() throws IOException {
+        FileSystem fs = FileUtil.createMemoryFileSystem();
+        List<StatusElementSpec> all = StatusElementRegistry.read(List.of(
+                registration(fs, "window-any", "WINDOW", null),
+                registration(fs, "window-main", "WINDOW", "main"),
+                registration(fs, "window-floating", "WINDOW", "floating-editor"),
+                registration(fs, "area-any", "AREA", null),
+                registration(fs, "area-editor", "AREA", "editor"),
+                registration(fs, "group-nbfx", "GROUP", "nbfx:group"),
+                registration(fs, "content-any", "CONTENT", null),
+                registration(fs, "content-doc", "CONTENT", "acme:doc")));
+
+        assertEquals(List.of("window-any", "window-main"), ids(
+                StatusElementRegistry.select(all, StatusHost.window("main"))));
+        assertEquals(List.of("window-any"), ids(
+                StatusElementRegistry.select(all, StatusHost.window())));
+        assertEquals(List.of("area-any", "area-editor"), ids(
+                StatusElementRegistry.select(all, StatusHost.area("editor"))));
+        assertEquals(List.of("group-nbfx"), ids(
+                StatusElementRegistry.select(all, StatusHost.group("nbfx:group"))));
+        assertEquals(List.of("content-any", "content-doc"), ids(
+                StatusElementRegistry.select(all, StatusHost.content("acme:doc"))));
+        assertEquals(List.of("content-any"), ids(
+                StatusElementRegistry.select(all, StatusHost.content("other"))));
+    }
+
+    @Test
+    public void skipsMalformedScopeOrTargetMetadata() throws IOException {
+        FileSystem fs = FileUtil.createMemoryFileSystem();
+        FileObject folder = FileUtil.createFolder(fs.getRoot(), "NbFx/Status");
+        FileObject badScope = folder.createData("bad-scope", "instance");
+        badScope.setAttribute("scope", "WINDOWISH");
+        FileObject badTarget = folder.createData("bad-target", "instance");
+        badTarget.setAttribute("scope", "CONTENT");
+        badTarget.setAttribute("target", "bad target");
+        FileObject good = folder.createData("good", "instance");
+        good.setAttribute("scope", "CONTENT");
+        good.setAttribute("target", "acme:doc");
+
+        List<StatusElementSpec> elements = StatusElementRegistry.read(List.of(
+                new LayerRegistration<>(badScope, Element.class),
+                new LayerRegistration<>(badTarget, Element.class),
+                new LayerRegistration<>(good, Element.class)));
+
+        assertEquals(List.of("good"), ids(elements));
+    }
+
+    @Test
+    public void hostTargetsMustBeEmptyOrAtomicTokens() {
+        assertEquals(StatusHost.area("editor"), new StatusHost(StatusScope.AREA, "editor"));
+        assertEquals("", new StatusHost(StatusScope.CONTENT, null).target());
+        assertThrows(IllegalArgumentException.class, () -> StatusHost.content("bad target"));
+        assertThrows(IllegalArgumentException.class, () -> StatusHost.window("bad,target"));
+        assertThrows(NullPointerException.class, () -> new StatusHost(null, ""));
+    }
+
+    private static LayerRegistration<StatusElement> registration(FileSystem fs, String id,
+            String scope, String target) throws IOException {
+        FileObject folder = FileUtil.createFolder(fs.getRoot(), "NbFx/Status");
+        FileObject file = folder.createData(id, "instance");
+        file.setAttribute("scope", scope);
+        if (target != null) {
+            file.setAttribute("target", target);
+        }
+        return new LayerRegistration<>(file, Element.class);
+    }
+
+    private static List<String> ids(List<StatusElementSpec> specs) {
+        return specs.stream().map(StatusElementSpec::id).toList();
     }
 
     private static StatusElementSpec spec(String id, StatusAlignment alignment, int position) {

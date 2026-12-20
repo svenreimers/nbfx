@@ -28,7 +28,7 @@ import java.lang.annotation.Target;
  * <p>
  * The annotated class must be public, must have a public no-argument constructor and must implement
  * {@link StatusElement}. It is published in the generated layer under
- * {@code NbFx/Status/<id>.instance} together with its alignment and position.
+ * {@code NbFx/Status/<id>.instance} together with its alignment, position, scope and target.
  *
  * @since 1.0
  */
@@ -44,4 +44,22 @@ public @interface StatusRegistration {
 
     /** The position of the element relative to the other elements in the same slot. */
     int position() default 0;
+
+    /**
+     * The status host scope this element belongs to. The default {@link StatusScope#WINDOW} keeps
+     * existing registrations in the shell window status bar; a scoped element is loaded only by
+     * hosts of this scope.
+     *
+     * @since 1.3
+     */
+    StatusScope scope() default StatusScope.WINDOW;
+
+    /**
+     * The stable target within {@link #scope()}: a window/profile id, area id, dock group id or
+     * content id. Empty applies to every host of the scope; otherwise the target must be an atomic
+     * token and the element is loaded only by the matching host.
+     *
+     * @since 1.3
+     */
+    String target() default "";
 }

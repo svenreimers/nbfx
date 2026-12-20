@@ -60,7 +60,47 @@ public class StatusRegistrationProcessorTest {
         assertTrue(xml, xml.contains("name=\"demo.status.instance\""));
         assertTrue(xml, xml.contains("alignment\" stringvalue=\"RIGHT\""));
         assertTrue(xml, xml.contains("intvalue=\"5\""));
+        assertTrue(xml, xml.contains("scope\" stringvalue=\"WINDOW\""));
+        assertTrue(xml, !xml.contains("target\""));
         assertLayerPath(xml, LayerPaths.STATUS);
+    }
+
+    @Test
+    public void writesScopeAndTargetMetadata() throws Exception {
+        String source =
+                "package demo;\n"
+                + "import org.netbeans.api.nbfx.status.*;\n"
+                + "@StatusRegistration(id = \"demo.content\", alignment = StatusAlignment.LEFT,"
+                + " scope = StatusScope.CONTENT, target = \"acme:doc\")\n"
+                + "public class DemoContentStatus implements StatusElement {\n"
+                + "    public String getId() { return \"demo.content\"; }\n"
+                + "    public javafx.scene.Node getNode() { return null; }\n"
+                + "}\n";
+        String xml = ProcessorTestSupport.compile(
+                "org.netbeans.modules.nbfx.api.status.processors.StatusRegistrationProcessor",
+                Map.of("demo/DemoContentStatus.java", source));
+
+        assertTrue(xml, xml.contains("name=\"demo.content.instance\""));
+        assertTrue(xml, xml.contains("scope\" stringvalue=\"CONTENT\""));
+        assertTrue(xml, xml.contains("target\" stringvalue=\"acme:doc\""));
+    }
+
+    @Test
+    public void rejectsInvalidTarget() throws Exception {
+        String source =
+                "package demo;\n"
+                + "import org.netbeans.api.nbfx.status.*;\n"
+                + "@StatusRegistration(id = \"demo.bad-target\", scope = StatusScope.AREA,"
+                + " target = \"bad target\")\n"
+                + "public class BadTargetStatus implements StatusElement {\n"
+                + "    public String getId() { return \"demo.bad-target\"; }\n"
+                + "    public javafx.scene.Node getNode() { return null; }\n"
+                + "}\n";
+        AssertionError rejected = assertThrows(AssertionError.class, () ->
+                ProcessorTestSupport.compile(
+                        "org.netbeans.modules.nbfx.api.status.processors.StatusRegistrationProcessor",
+                        Map.of("demo/BadTargetStatus.java", source)));
+        assertTrue(rejected.getMessage(), rejected.getMessage().contains("target"));
     }
 
     @Test

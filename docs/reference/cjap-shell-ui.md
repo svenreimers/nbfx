@@ -1889,7 +1889,8 @@ matrix covers the main shell scene, detached windows (including live updates whi
 dialogs, completion popups and scopes: all follow theme, mode and accent changes and remove stale
 theme sheets. Embedded detached windows, dialogs and popups stay theme-neutral while host scenes
 and explicit host-theme scopes stay untouched. `platform.design` supplies the neutral default
-design system (§15); remaining CJAP-3 work is scoped status hosts and overlays/HUD.
+design system (§15); a four-scope status-bar host model landed (§16); remaining CJAP-3 work is
+overlays/HUD.
 
 ### 14.5 Layers
 
@@ -2001,18 +2002,57 @@ public enum StatusScope {
     GROUP,
     CONTENT
 }
+
+public record StatusHost(StatusScope scope, String target) {
+    static StatusHost window();
+    static StatusHost window(String target);
+    static StatusHost area(String target);
+    static StatusHost group(String target);
+    static StatusHost content(String target);
+}
 ```
 
-`@StatusRegistration` gains scope/target metadata. `StatusElement` remains the contribution
-contract. `StatusBar` remains the renderer.
+`@StatusRegistration` gains `scope()` (default `WINDOW`) and `target()` (default empty). The
+generated layer entry `NbFx/Status/<id>.instance` carries `alignment`, `position`, `scope` and,
+when nonblank, `target`. `StatusElement` remains the contribution contract and gains
+`init(StatusHost, Lookup)` (default delegating to `init(Lookup)`), so an element can observe the
+host it serves before `getNode()`.
 
-Multiple hosts are allowed:
+`StatusHost.target` is an opaque atomic token (no whitespace, control characters or commas) chosen
+by the host owner: a window chrome profile/custom-window id for `WINDOW`, an area id for `AREA`, a
+dock group id for `GROUP` or a content id for `CONTENT`. Matching is exact within a scope:
+`spec.scope == host.scope` and either `spec.target` is empty (applies to every host of that scope)
+or equals `host.target`. A host with an empty target receives only elements registered with an
+empty target. `StatusElementRegistry.discover()` lists all registrations;
+`discover(StatusHost)` returns the matching specs. Existing `load()`/`load(Lookup)`/
+`load(List<StatusElement>, Lookup)` retain the generic `WINDOW` host behavior; `load(StatusHost)` and
+`load(StatusHost, Lookup)` load that host's matching registrations, and
+`load(StatusHost, List<StatusElement>, Lookup)` also includes programmatic host-owned elements.
+Malformed scope/target metadata is skipped with a warning rather than leaking into a window bar.
 
-- shell window status bar;
+`StatusBar` remains the default T0 renderer and accepts a `StatusHost` (and optional host lookup);
+it adds `status-bar` plus `status-bar-<scope>` style classes, exposes its host and elements, sets an
+accessible status-bar name, and disposes every element. The no-argument bar is the generic window
+host. `StatusMessageElement` keeps the default `WINDOW`/empty registration, so only window bars
+show the global transient status line; it resolves `StatusMessageService` from the supplied host
+lookup and removes its listener on dispose. A host outside the shell friend modules can use the
+public registry and `StatusElement.getNode()` to render its own local status host without importing
+T0 classes.
+
+Multiple hosts are allowed and coexist:
+
+- shell window status bar (the default shell uses the active chrome profile id as the window target,
+  so `WINDOW` elements can target `main`, `floating-editor` or custom profiles);
 - area-local status;
 - group-local status;
 - content-local status;
-- custom-window status.
+- custom-window status (a `WINDOW` host with the custom window/profile target).
+
+The default shell window bar and a content-local bar load disjoint scope/target sets: the content
+bar receives content-registered and content-wildcard elements only, never window elements or the
+window message line. Tests cover layer metadata parsing/skipping, host selection and matching,
+host-aware initialization, processor output/validation, renderer coexistence, message lookup, and
+the started shell's main-profile window bar.
 
 ## 17. Overlays and HUD
 

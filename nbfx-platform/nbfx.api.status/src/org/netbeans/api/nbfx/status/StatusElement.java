@@ -63,6 +63,19 @@ public interface StatusElement {
     default void init(Lookup services) {
     }
 
+    /**
+     * Initializes the element for one status host with its shell services. Called before the status
+     * bar creates the node; the default forwards to {@link #init(Lookup)} so existing elements keep
+     * working. Elements that vary by scope or target override this method.
+     *
+     * @param host     the status host requesting this element
+     * @param services the shell or host lookup
+     * @since 1.3
+     */
+    default void init(StatusHost host, Lookup services) {
+        init(services);
+    }
+
     /** The JavaFX node shown in the status bar. Must be called on the JavaFX Application Thread. */
     Node getNode();
 

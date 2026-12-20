@@ -1035,6 +1035,41 @@ split/minimize/maximize/drop behavior and tests are preserved.
   boundary and friend register. Plain neutral defaults are usable out of the box, while products
   can restyle classes or replace the shell without importing platform control internals.
 
+### 39. Review resolution: scoped status hosts
+
+- `api.status` 1.3 adds the T2-FX `StatusScope` enum (`WINDOW`, `AREA`, `GROUP`, `CONTENT`) and
+  `StatusHost` value (scope plus atomic target, with `window`/`area`/`group`/`content` factories) to
+  identify a status host. `@StatusRegistration` gains `scope` (default `WINDOW`) and `target`
+  (default empty); the processor writes scope and nonblank target to `NbFx/Status/<id>.instance`
+  and rejects whitespace/control/comma targets. `StatusElementSpec` exposes scope/target while
+  keeping the old four-argument constructor as a window/empty default, and existing registry
+  `load` overloads keep the generic window host behavior.
+- Matching is host-scoped: same `StatusScope`, and the registered target is empty (wildcard for
+  every host of that scope) or equals the host target. The registry exposes metadata-only
+  `discover(StatusHost)`, host-aware `load(StatusHost, ...)`, and package selection used by
+  `StatusElementRegistryTest`. Malformed scope or target metadata is skipped with a warning instead
+  of falling back into the window bar. `StatusElement` gains default
+  `init(StatusHost, Lookup)` delegating to `init(Lookup)`, so existing elements are unaffected and
+  scoped elements can inspect their host before creating nodes.
+- `platform.status.StatusBar` remains the T0 default renderer: constructors accept `StatusHost` and
+  host lookup, the bar exposes its host/elements, adds `status-bar-<scope>` style classes, exposes
+  a localized accessible name, and disposes its elements. The default shell and legacy default
+  chrome create a `WINDOW` host targeted by the active chrome profile id, so profile-targeted
+  elements (`main`, `floating-editor`, custom windows) coexist with wildcard window elements. The
+  default `StatusMessageElement` remains `WINDOW`/empty and therefore never appears in area, group
+  or content bars. Review fix: it now resolves `StatusMessageService` from the host lookup passed
+  to `init` instead of always using the global lookup, and removes its listener on dispose so
+  short-lived local hosts do not leak.
+- Public API for non-shell hosts: a content/area/group host outside the shell friend modules can
+  call `StatusElementRegistry.load(StatusHost, Lookup)` and render the returned element nodes
+  itself; it does not import `platform.status`. The fallback `platform.status` renderer stays
+  friend-only for the shell.
+- UX/architecture review: scoped hosts are additive, avoid cross-scope element leakage, preserve
+  all existing default window registrations, expose an explicit host identity for diagnostics/tests,
+  keep accessible status-bar naming localized, and avoid color/control coupling. The default shell
+  window status bar and a content-local status bar are verified to coexist with disjoint element
+  sets in the started shell and renderer tests.
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.

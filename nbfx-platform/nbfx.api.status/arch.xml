@@ -33,8 +33,9 @@
   <answer id="arch-what">
     <p>
       The <b>nbfx Status API</b> defines the JavaFX status bar element SPI
-      (<code>StatusElement</code>), the <code>StatusAlignment</code> enum, the
-      <code>StatusMessageService</code> contract for the transient status line, the
+      (<code>StatusElement</code>), the <code>StatusAlignment</code>, <code>StatusScope</code>
+      and <code>StatusHost</code> types, the <code>StatusMessageService</code> contract for the
+      transient status line, the
       <code>StatusElementRegistry</code>/<code>StatusElementSpec</code>/<code>StatusElementEntry</code> discovery and loading contract, and the
       <code>@StatusRegistration</code> annotation with its processor.
     </p>
@@ -43,27 +44,31 @@
   <answer id="arch-overall">
     <p>
       A module implements <code>StatusElement</code> and declares it with
-      <code>@StatusRegistration</code>. The processor writes the id, alignment and position to
-      <code>NbFx/Status/&lt;id&gt;.instance</code>; <code>StatusElementRegistry</code> reads the
-      class-based entries through <code>LayerInstances</code> and returns
-      <code>StatusElementSpec</code> values. <code>platform.status</code> is the T0 renderer and owns
-      the themed status bar.
+      <code>@StatusRegistration</code>. The processor writes the id, alignment, position, scope
+      and target to <code>NbFx/Status/&lt;id&gt;.instance</code>; <code>StatusElementRegistry</code>
+      reads the class-based entries through <code>LayerInstances</code> and returns
+      <code>StatusElementSpec</code> values. Hosts are described by <code>StatusHost</code>
+      (scope plus atomic target); a host loads elements of its scope whose target is empty or
+      matches the host target, so window, area, group and content status bars coexist.
+      <code>platform.status</code> is the T0 renderer and owns the themed status bar.
     </p>
   </answer>
 
   <answer id="arch-usecases">
     <p>
       A module contributes the caret, line-separator, project, progress, VCS or application-specific
-      status element with API/SPI imports only; the shell composes the registered elements and
-      initializes each one with its lookup before creating the node.
+      status element with API/SPI imports only; the shell or a local host composes the matching
+      registered elements for its <code>StatusHost</code> and initializes each one with the host and
+      its lookup before creating the node.
     </p>
   </answer>
 
   <answer id="arch-quality">
     <p>
-      <code>StatusElementRegistryTest</code> covers the layer metadata, ordering and additional
-      elements. <code>StatusRegistrationProcessorTest</code> covers the generated fragment and the
-      rejection of a class that does not implement <code>StatusElement</code>. The API is under
+      <code>StatusElementRegistryTest</code> covers the layer metadata, ordering, host scope/target
+      matching and additional elements. <code>StatusRegistrationProcessorTest</code> covers the
+      generated fragment, scope/target metadata and the rejection of a class that does not
+      implement <code>StatusElement</code>. The API is under
       development until the MVP freeze, after which API signature tests (<code>sigtest</code>) are
       enabled.
     </p>
@@ -106,7 +111,7 @@
   <answer id="resources-read">
     <p>
       <code>StatusElementRegistry</code> reads <code>NbFx/Status</code> through
-      <code>LayerInstances</code>; discovery creates the registered elements.
+      <code>LayerInstances</code>; discovery reads metadata only and load creates matching elements.
     </p>
   </answer>
 
