@@ -307,6 +307,11 @@ StatusBar statusBar = new StatusBar(host, context.lookup());
   load only their own scope/target elements.
 - No `EditorDocument` in status SPI.
 
+Window overlays/HUD follow the same runtime-owned pattern: `ShellFrame.overlays()` returns the
+runtime `OverlayHost` published in the shell context; the OVERLAY shell region mounts its node, and
+`PASS_THROUGH`/`HUD` layers are mouse-transparent/non-focusable while interactive layers publish
+and restore their action-context lookup and focus.
+
 ### 5.7 `ShellBranding`
 
 ```java

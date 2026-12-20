@@ -19,9 +19,11 @@
 package org.netbeans.api.nbfx.shell;
 
 import org.junit.Test;
+import org.netbeans.api.nbfx.content.OverlayHost;
 import org.openide.util.Lookup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 
 /** Tests the additive shell frame/provider contracts. */
@@ -52,6 +54,30 @@ public class ShellFrameApiTest {
             }
         };
         assertEquals("floating-editor", custom.id());
+    }
+
+    @Test
+    public void shellFrameExposesANoOpOverlayHostByDefault() {
+        ShellFrame frame = new ShellFrame() {
+            @Override
+            public javafx.scene.Node root() {
+                return null;
+            }
+
+            @Override
+            public void setDockRoot(javafx.scene.Node dockRoot) {
+            }
+
+            @Override
+            public ShellRegionHost regions() {
+                return null;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        assertSame(OverlayHost.NONE, frame.overlays());
     }
 
     @Test

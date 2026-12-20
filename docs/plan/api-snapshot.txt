@@ -63,6 +63,12 @@ org.netbeans.api.nbfx.content.DropRegistrations
 org.netbeans.api.nbfx.content.DropRequest
 org.netbeans.api.nbfx.content.DropTarget
 org.netbeans.api.nbfx.content.DropTargetKind
+org.netbeans.api.nbfx.content.OverlayAnchor
+org.netbeans.api.nbfx.content.OverlayContent
+org.netbeans.api.nbfx.content.OverlayHost
+org.netbeans.api.nbfx.content.OverlayId
+org.netbeans.api.nbfx.content.OverlayInputMode
+org.netbeans.api.nbfx.content.OverlaySpec
 org.netbeans.api.nbfx.content.TransferKind
 org.netbeans.api.nbfx.content.TransferMode
 org.netbeans.api.nbfx.content.TransferSource

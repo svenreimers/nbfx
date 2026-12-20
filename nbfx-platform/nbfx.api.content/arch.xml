@@ -31,18 +31,20 @@
   &api-questions;
 
   <answer id="arch-what">
-    <p>The <b>NetBeansFX Content API</b> provides neutral content identity, classification and the
-      persisted-state vocabulary shared by docking, drop handlers and content stores. It lets a
-      product name content, classify it by an extensible kind and capture the opaque state needed to
-      recreate it, without exposing any editor or window implementation type.</p>
+    <p>The <b>NetBeansFX Content API</b> provides neutral content identity, classification, the
+      persisted-state vocabulary shared by docking, drop handlers and content stores, the transfer
+      and drop contracts, and the overlay/HUD host contract. It lets a product name content,
+      classify it by an extensible kind and capture the opaque state needed to recreate it, without
+      exposing any editor or window implementation type.</p>
   </answer>
 
   <answer id="arch-overall">
     <p>Identities use the single namespaced {@code namespace:name} form shared by the other nbfx
       typed ids. Kinds are extensible: neutral built-ins exist for editor, view, output, terminal and
       canvas content, and products define their own kinds. State records defensively copy their
-      payloads. This slice contains no JavaFX type, no content factory and no manager; the content
-      lifecycle contracts land in the following slices of the same domain.</p>
+      payloads. Content lifecycle, transfer/drop and overlay/HUD contracts are published as additive
+      API slices; overlay specs/hosts are toolkit-facing (JavaFX <code>Node</code>) contracts while
+      the host implementation stays in the platform shell.</p>
     <api name="org.netbeans.api.nbfx.content" group="java" type="export" category="devel"
          url="@TOP@/org/netbeans/api/nbfx/content/package-summary.html">
       Neutral content identity, classification and persisted-state vocabulary. This API remains
@@ -56,11 +58,12 @@
 
   <answer id="arch-quality">
     <p>Unit tests cover id parsing and rejection, built-in and custom kind resolution, payload
-      immutability and instance-key validation.</p>
+      immutability, instance-key validation, transfer/drop contracts and overlay spec/id/anchor
+      validation.</p>
   </answer>
 
   <answer id="dep-jrejdk">
-    <p>A JDK is required only to compile.</p>
+    <p>A JDK is required to compile; overlay contracts use JavaFX <code>Node</code> at runtime.</p>
   </answer>
 
   <answer id="deploy-packages">
@@ -88,7 +91,8 @@
   </answer>
 
   <answer id="exec-threading">
-    <p>All types are immutable and thread-safe.</p>
+    <p>Value types are immutable and thread-safe. <code>OverlayHost</code> mutations require the
+      JavaFX Application Thread; host implementations enforce the rule.</p>
   </answer>
 
   <answer id="perf-startup">

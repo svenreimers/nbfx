@@ -38,6 +38,8 @@ import javafx.scene.control.Button;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import org.netbeans.api.nbfx.actions.ActionContextMetadata;
+import org.netbeans.api.nbfx.content.OverlayAnchor;
+import org.netbeans.api.nbfx.view.ActiveComponentContext;
 import org.netbeans.api.nbfx.actions.ActionLayerReader;
 import org.netbeans.api.nbfx.actions.ActionRef;
 import org.netbeans.api.nbfx.actions.Command;
@@ -70,6 +72,7 @@ public final class DefaultShellRegionHost implements ShellRegionHost, AutoClosea
     private final Function<String, List<ShellRegionSpec>> regionSupplier;
     private final BiFunction<ShellRegionId, String, List<ShellContributionEntry>> contributionSupplier;
     private final Function<ShellRegionId, FileObject> folderSupplier;
+    private final DefaultOverlayHost overlayHost;
     private final Map<Node, Mount> mounts = new IdentityHashMap<>();
     private final Map<ShellRegionId, Node> mountsById = new LinkedHashMap<>();
 
@@ -96,6 +99,16 @@ public final class DefaultShellRegionHost implements ShellRegionHost, AutoClosea
         this.contributionSupplier = Objects.requireNonNull(
                 contributionSupplier, "contributionSupplier");
         this.folderSupplier = Objects.requireNonNull(folderSupplier, "folderSupplier");
+        ActiveComponentContext active = context.lookup().lookup(ActiveComponentContext.class);
+        if (active == null) {
+            active = Lookup.getDefault().lookup(ActiveComponentContext.class);
+        }
+        this.overlayHost = new DefaultOverlayHost(OverlayAnchor.WINDOW, active);
+    }
+
+    /** The window-level overlay host mounted by the OVERLAY shell region. */
+    DefaultOverlayHost overlayHost() {
+        return overlayHost;
     }
 
     Node dockRoot() {
@@ -122,6 +135,11 @@ public final class DefaultShellRegionHost implements ShellRegionHost, AutoClosea
         Objects.requireNonNull(regionContext, "regionContext");
         if (mountsById.containsKey(region.id())) {
             throw new IllegalStateException("Shell region already mounted: " + region.id());
+        }
+        if (region.kind().equals(ShellRegionKind.OVERLAY)
+                && mounts.values().stream().anyMatch(mount ->
+                        mount.spec.kind().equals(ShellRegionKind.OVERLAY))) {
+            throw new IllegalStateException("Only one OVERLAY region can be mounted");
         }
         if (region.kind().equals(ShellRegionKind.DOCK)) {
             if (dockRoot == null) {
@@ -213,6 +231,7 @@ public final class DefaultShellRegionHost implements ShellRegionHost, AutoClosea
                 dispose(mount.spec, mounted);
             }
         }
+        overlayHost.clear();
     }
 
     private void fill(Mount mount, ShellRegionContext regionContext) {
@@ -259,6 +278,12 @@ public final class DefaultShellRegionHost implements ShellRegionHost, AutoClosea
             ordered.forEach(node -> box.getChildren().add(node.node));
         } else if (mount.wrapper instanceof StackPane stack) {
             ordered.forEach(node -> stack.getChildren().add(node.node));
+            if (mount.spec.kind().equals(ShellRegionKind.OVERLAY)) {
+                if (overlayHost.getParent() != null) {
+                    throw new IllegalStateException("Overlay host is already mounted");
+                }
+                stack.getChildren().add(overlayHost);
+            }
         }
     }
 

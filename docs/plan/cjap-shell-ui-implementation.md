@@ -45,7 +45,7 @@ and focus/window commands. The remaining plan phases are:
 | T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router) | `ContentSource`/`SourceHandler`, `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, overlays/render-loop contract |
 | T5 Nodes and scoped actions | not started (only property model/landed property sheet; action resolve/context read exists) | `NodeModel`/children/explorer context, `NodeView`, `NodeContextMenuBuilder`, remove old context-menu contributor APIs |
-| T6 Theme, design, status and overlays | partial (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, embedded `HostTheme` scopes, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live main/detached/dialog/popup theme matrix, `platform.design` neutral stylesheet/kit used by default shell/property sheet, and scoped status hosts landed) | `OverlayHost`/HUD/`ShellFrame.overlays()` |
+| T6 Theme, design, status and overlays | landed (`api.theme` module and contracts, DefaultThemeManager/ThemeScope/typed tokens/mode+accent, embedded `HostTheme`, legacy call-site migration/internalized `NbfxTheme`, product theme-policy wiring, `@ThemeRegistration` and live matrix, `platform.design` neutral stylesheet/kit, scoped status hosts, and `api.content` overlay/HUD contract plus runtime `OverlayHost` and `ShellFrame.overlays()`) | follow-ups noted in ADR (content/area/group overlay host integration with CJAP-4/5 content and dock groups) |
 | T7 Services, extensions and build | not started | workspace/settings/dialogs/diagnostics/extensions modules, NBM/product packaging and templates |
 | T8 Migration, conformance and freeze | not started | consumer migration and old-API deletion, reference product, four usage scenarios, a11y/perf/leak gates and API freeze |
 
@@ -81,9 +81,12 @@ popups stay neutral. The neutral default design system (`platform.design`) lande
 `design.css` controls/kit classes plus `DesignSystem` factories/helpers, wired into themes/scopes,
 the default shell and `platform.nodes` property sheet, with live theme and product restyle tests.
 Scoped status hosts landed next (`StatusScope`/`StatusHost`, scoped registration and window/area/
-group/content host loading); remaining CJAP-3 work is overlays/HUD. The PR #308 docking-policy review
-was resolved: pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and
-redock (neutral `nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops,
+group/content host loading). Overlays/HUD landed last: `api.content` 1.7 overlay host/spec/mode
+contract, `ShellFrame.overlays()`, runtime window `DefaultOverlayHost` mounted in the OVERLAY
+region, input/focus/action-context rules and shell/default-frame/custom-frame coverage. CJAP-3
+(T6) is complete; CJAP-4/CJAP-5 continue. The PR #308 docking-policy review was resolved:
+pointer/keyboard edge drops now map `MAIN` through `DockRoles.layoutRole` like moves and redock
+(neutral `nbfx:editor` vs legacy `nbfx:main`), with layout-backed policy tests for edge drops,
 group moves, cross-area and redock, and documented area-less target/floating semantics.
 
 ## 1. Architectural decisions
@@ -392,8 +395,8 @@ Acceptance: one command appears in menu, toolbar, ribbon and brand bar; scoped e
 #### T2.5 — Shell provider/frame/context
 
 - `ShellProvider`, `ShellFrame`, `ShellRegionHost`, `ShellRegionContext`, `ShellRegionRenderer`.
-- `ShellFrame` exposes root, dock-root mounting, region host and close. `overlays()` is deferred to
-  C6-2 with `OverlayHost` in `api.content`.
+- `ShellFrame` exposes root, dock-root mounting, region host, overlay host and close. `overlays()`
+  was delivered in T6.4 with `OverlayHost` in `api.content` (compatibility default `NONE`).
 - `ShellApplication` becomes the default composition root, not a subclassing API.
 - Default shell consumes `ShellRegionRegistry`; custom shells use `ShellRegionHost`.
 - Runtime region host/default frame implement stable mount/update/dispose and DOCK-by-kind ownership.
@@ -654,8 +657,8 @@ policy support, with `nbfx-themes` overlays keeping registered metadata. The liv
 landed through integration tests for the main shell scene, detached windows (including hidden
 updates), shell dialogs, completion popups and scopes, with embedded counterparts verified
 theme-neutral. The completion popup footer measurement scene no longer joins the live theme's
-tracked scenes. The default design system landed in T6.2; scoped status hosts landed in T6.3; remaining T6 work is
-overlay/HUD.
+tracked scenes. The default design system landed in T6.2; scoped status hosts landed in T6.3; overlays/HUD
+landed in T6.4, completing the T6 slices.
 
 #### T6.2 — Default design system
 
@@ -707,6 +710,20 @@ hosts use the public registry plus element nodes; `platform.status` remains the 
 - Scoped theme/focus/input.
 
 Acceptance: HUD does not steal map drag; palette overlay works.
+
+Landed: `api.content` 1.7 adds `OverlayId`, `OverlayAnchor`, `OverlayInputMode`, `OverlaySpec`,
+`OverlayHost` (`NONE` no-op) and optional `OverlayContent`; specs reject focusable non-interactive
+overlays and ids use the namespaced form. `api.shell` 1.32 adds `ShellFrame.overlays()` with a
+compatible `NONE` default; the runtime publishes the window host in shell context. `platform.shell`
+`DefaultOverlayHost` layers nodes by layer/insertion, enforces anchor/duplicate/parented/off-FX
+rules, makes PASS_THROUGH/HUD subtrees mouse-transparent and non-focusable, and publishes/restores
+an interactive overlay's lookup and focus through `ActiveComponentContext` on focus/dismissal.
+`DefaultShellRegionHost` mounts the host in the single OVERLAY region slot; `DefaultShellFrame`
+returns it and clears it on close; custom frames receive the runtime host from context lookup.
+Tests cover validation, HUD/pass-through map-drag safety, ordering/visibility, interactive
+lookup/focus restoration, shell overlay slot mounting and the started shell/API-only frame.
+Content/area/group owners expose anchor-bound hosts through `OverlayContent`; integrating those
+with dynamic content/dock hosts follows CJAP-4/5.
 
 ### Phase 7 — Services, extensions and build
 
@@ -825,7 +842,8 @@ Acceptance: CJAP API set frozen for release.
 - `WindowStateStore` owns `SessionState`; `ContentStateStore` owns only content payloads.
 - `WindowManager` uses `ContentId`/`DockGroupId`; `ShellWindow` exposes `WindowManager`/
   `WindowSystem`, not `mainPane` or T0 `DockRuntime`.
-- Custom shells receive `ShellRegionHost` and `OverlayHost`; dockable custom shells must mount `DOCK`.
+- Custom shells receive `ShellRegionHost` and `OverlayHost` from context lookup; dockable custom
+  shells must mount `DOCK` and custom frames returning overlays mount the runtime OVERLAY region.
 - Overlay modes, multiwindow close policy, focus precedence and drop routing are normative before runtime
   API freeze.
 - Existing `DockArea` interaction behavior is adapted, not rewritten.

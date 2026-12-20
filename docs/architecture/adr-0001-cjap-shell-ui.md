@@ -1070,6 +1070,41 @@ split/minimize/maximize/drop behavior and tests are preserved.
   window status bar and a content-local status bar are verified to coexist with disjoint element
   sets in the started shell and renderer tests.
 
+### 40. Review resolution: overlays and HUD
+
+- `api.content` 1.7 adds the T2-FX overlay/HUD vocabulary: `OverlayId` (namespaced id),
+  `OverlayAnchor` (`CONTENT`/`GROUP`/`AREA`/`WINDOW`), `OverlayInputMode`
+  (`PASS_THROUGH`/`HUD`/`INTERACTIVE`), `OverlaySpec`, `OverlayHost` (with `NONE` compatibility
+  no-op) and optional `OverlayContent extends Content { OverlayHost overlays(); }`. `OverlaySpec`
+  rejects `focusable=true` unless the mode is `INTERACTIVE`; ids use the shared
+  `namespace:name` grammar. `api.shell` 1.32 adds `ShellFrame.overlays()` with an
+  `OverlayHost.NONE` compatibility default; the runtime and custom frames return the published
+  window host.
+- `platform.shell` owns the window host (`DefaultOverlayHost`, `nbfx-overlay-host`). It is bound
+  to `OverlayAnchor.WINDOW` and layered by `layer` then insertion order; duplicate ids, parented
+  nodes, wrong anchors and off-FX mutation are rejected. `PASS_THROUGH` and `HUD` nodes are
+  mouse-transparent and recursively non-focusable, so content below keeps pointer drags and focus
+  (the map-drag acceptance case); interactive overlays remain clickable and focusable according to
+  `focusable`.
+- `DefaultShellRegionHost` owns the window overlay host and mounts it inside the window
+  `ShellRegionKind.OVERLAY` wrapper (one OVERLAY region per window), keeping the shell overlay slot
+  distinct from the dockable `PresentationId.OVERLAY` group presentation and from content/area/group
+  hosts. `ShellApplication` and `EmbeddedShell` publish the host in the frame shell context;
+  `DefaultShellFrame.overlays()` returns it and clears entries on idempotent close; custom frames
+  receive the same runtime host from context lookup (verified by the API-only frame test).
+- Interactive overlays publish an `ActiveComponent.LookupComponent` through the supplied
+  `ActiveComponentContext` while focus is inside them, and restore the previous component on hide,
+  remove or frame clear. Focus moves back to the last owner focus when the overlay is dismissed.
+  UX review fixes: retain the last owner focus across focus transitions (do not capture the overlay
+  node as its own predecessor), restore focus/context before detaching or hiding the active
+  overlay, and keep non-interactive subtrees pointer-transparent/non-focusable so HUD never steals
+  map drags. Pass-through/HUD overlays inherit the owner action context; content/area/group owners
+  expose anchor-bound hosts through `OverlayContent` so their overlays follow content lifecycle.
+- Tests cover spec/id validation, HUD/pass-through properties and descendant focus suppression,
+  layer/visibility/remove behavior, invalid anchor/duplicate/parented/off-FX rejection, interactive
+  focus/action-context restoration, runtime OVERLAY slot mounting and close, the started shell's
+  overlay host visibility, and the API-only custom shell receiving the runtime host.
+
 ## Consequences
 
 - Public API breaks are accepted and coordinated by domain.

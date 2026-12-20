@@ -285,7 +285,13 @@ public class DefaultShellRegionHostTest {
             assertFalse(((StackPane) overlayNode).isPickOnBounds());
             assertEquals("Overlay", overlayNode.getAccessibleText());
             assertEquals("Menu bar", menuNode.getAccessibleText());
+            assertTrue("the OVERLAY slot mounts the runtime overlay host",
+                    ((StackPane) overlayNode).getChildren().contains(host.overlayHost()));
+            assertFalse("runtime overlay host is not pickable outside overlays",
+                    host.overlayHost().isPickOnBounds());
             host.close();
+            assertNull("closing the region host detaches the overlay node",
+                    host.overlayHost().getParent());
             return null;
         });
     }

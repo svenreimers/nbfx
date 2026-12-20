@@ -254,7 +254,8 @@ public class ShellApplication extends Application implements WindowSink, ShellWi
                 ShellToolBars toolBars = new ShellToolBars(context);
                 regionHost = new DefaultShellRegionHost(context, slidingArea,
                         DefaultShellFrame.renderers(context, toolBars));
-                frameServices.set(List.of(selection.profile(), regionHost, toolBars.container()), null);
+                frameServices.set(List.of(selection.profile(), regionHost, toolBars.container(),
+                        regionHost.overlayHost()), null);
                 if (!frameProviders.isEmpty()) {
                     frame = frameProviders.get(0).create(context, context.profile());
                     if (frame == null) {

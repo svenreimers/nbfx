@@ -610,6 +610,21 @@
             <class package="org.netbeans.api.nbfx.shell" name="ShellEmbedding"/>
             <class package="org.netbeans.spi.nbfx.shell" name="ShellEmbeddingProvider"/>
         </change>
+        <change id="cjap.shell.overlays">
+            <api name="netbeansfx_shell"/>
+            <summary>Window overlay host on ShellFrame.</summary>
+            <version major="1" minor="32"/>
+            <date day="20" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds the default method <code>ShellFrame.overlays()</code> returning the
+                window-level <code>OverlayHost</code> from <code>api.content</code>. The default
+                frame and custom frames obtain the runtime host from the shell context lookup; the
+                compatibility default returns <code>OverlayHost.NONE</code>.
+            </description>
+            <class package="org.netbeans.api.nbfx.shell" name="ShellFrame"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

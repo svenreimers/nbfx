@@ -19,6 +19,7 @@
 package org.netbeans.api.nbfx.shell;
 
 import javafx.scene.Node;
+import org.netbeans.api.nbfx.content.OverlayHost;
 
 /**
  * One product shell frame. Runtime services and region lifecycle remain platform-owned; the frame is
@@ -36,6 +37,18 @@ public interface ShellFrame extends AutoCloseable {
 
     /** The runtime-owned declarative region host. */
     ShellRegionHost regions();
+
+    /**
+     * The window-level overlay host for anchored HUD layers and palettes. Custom frames obtain the
+     * runtime host from their shell context lookup and return it; the default implementation
+     * returns {@link OverlayHost#NONE} for compatibility.
+     *
+     * @return the window overlay host, never {@code null}
+     * @since 1.32
+     */
+    default OverlayHost overlays() {
+        return OverlayHost.NONE;
+    }
 
     /** Releases frame-specific resources. */
     @Override

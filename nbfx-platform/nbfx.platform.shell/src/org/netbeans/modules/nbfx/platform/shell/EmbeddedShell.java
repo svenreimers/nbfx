@@ -153,6 +153,7 @@ final class EmbeddedShell implements ShellEmbedding {
         regionHost = new DefaultShellRegionHost(context, slidingArea,
                 DefaultShellFrame.renderers(context, toolBars));
         services.add(regionHost);
+        services.add(regionHost.overlayHost());
         List<ShellProvider> frameProviders = List.copyOf(contextLookup.lookupAll(ShellProvider.class));
         if (frameProviders.size() > 1) {
             throw new IllegalStateException("Exactly one ShellProvider is allowed; found "

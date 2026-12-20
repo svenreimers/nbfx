@@ -145,6 +145,27 @@
             <class package="org.netbeans.api.nbfx.content" name="Content"/>
             <class package="org.netbeans.api.nbfx.content" name="ContentManager"/>
         </change>
+        <change id="cjap.content.overlays">
+            <api name="netbeansfx_content"/>
+            <summary>Overlay/HUD host contract and optional content overlay capability.</summary>
+            <version major="1" minor="7"/>
+            <date day="20" month="12" year="2026"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>OverlayId</code>, <code>OverlayAnchor</code>,
+                <code>OverlayInputMode</code>, <code>OverlaySpec</code>, <code>OverlayHost</code>
+                and the optional <code>OverlayContent</code> content capability. Specifications
+                reject focusable overlays outside <code>INTERACTIVE</code> mode; hosts are bound to
+                one anchor and apply the normative pointer/focus/action-context rules.
+            </description>
+            <class package="org.netbeans.api.nbfx.content" name="OverlayId"/>
+            <class package="org.netbeans.api.nbfx.content" name="OverlayAnchor"/>
+            <class package="org.netbeans.api.nbfx.content" name="OverlayInputMode"/>
+            <class package="org.netbeans.api.nbfx.content" name="OverlaySpec"/>
+            <class package="org.netbeans.api.nbfx.content" name="OverlayHost"/>
+            <class package="org.netbeans.api.nbfx.content" name="OverlayContent"/>
+        </change>
     </changes>
     <htmlcontents>
         <head>

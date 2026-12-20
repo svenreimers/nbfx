@@ -1206,6 +1206,7 @@ public interface ShellFrame extends AutoCloseable {
     Node root();
     void setDockRoot(Node dockRoot);
     ShellRegionHost regions();
+    OverlayHost overlays();       // default OverlayHost.NONE for compatibility
 }
 
 public interface ShellRegionHost {
@@ -1228,11 +1229,12 @@ accessible names and menu/toolbar roles.
 product frame, and more than one fails before frame creation; there is no priority or silent fallback.
 The runtime region host is published in `ShellContext.lookup()` before provider creation, and a custom
 frame must return that same host and mount the exact runtime dock node beneath its stable, unparented
-root. The default/custom paths share toolbar persistence and View-menu toolbar controls. Existing
-IDE/test subclasses retain the legacy chrome hooks until C8 migration. C2-5 lands this frame contract
-without `overlays()`;
-`ShellFrame.overlays()` is added in C6-2 together with `OverlayHost` in `api.content`, so no
-placeholder is exposed in the wrong module.
+root. The runtime window `OverlayHost` is published in the same lookup; `ShellFrame.overlays()` returns
+it (the default frame returns the runtime host directly; the interface default `OverlayHost.NONE`
+keeps older frames source-compatible). The OVERLAY shell region mounts the overlay host node inside
+the window overlay slot; custom frames that mount the runtime OVERLAY region receive the same layers.
+The default/custom paths share toolbar persistence and View-menu toolbar controls. Existing IDE/test
+subclasses retain the legacy chrome hooks until C8 migration.
 
 ### 9.2 `ShellContext`
 
@@ -1889,8 +1891,8 @@ matrix covers the main shell scene, detached windows (including live updates whi
 dialogs, completion popups and scopes: all follow theme, mode and accent changes and remove stale
 theme sheets. Embedded detached windows, dialogs and popups stay theme-neutral while host scenes
 and explicit host-theme scopes stay untouched. `platform.design` supplies the neutral default
-design system (§15); a four-scope status-bar host model landed (§16); remaining CJAP-3 work is
-overlays/HUD.
+design system (§15); the four-scope status-bar host model (§16) and overlay/HUD host (§17) are
+landed; the CJAP-3 T6 slices are complete.
 
 ### 14.5 Layers
 
@@ -2057,17 +2059,12 @@ the started shell's main-profile window bar.
 ## 17. Overlays and HUD
 
 ```java
-public enum OverlayAnchor {
-    CONTENT,
-    GROUP,
-    AREA,
-    WINDOW
-}
+public enum OverlayAnchor { CONTENT, GROUP, AREA, WINDOW }
+public enum OverlayInputMode { PASS_THROUGH, HUD, INTERACTIVE }
 
-public enum OverlayInputMode {
-    PASS_THROUGH,
-    HUD,
-    INTERACTIVE
+public record OverlayId(String namespace, String name) { // namespaced namespace:name id
+    static OverlayId of(String value);
+    String value();
 }
 
 public record OverlaySpec(
@@ -2079,13 +2076,19 @@ public record OverlaySpec(
         boolean visibleByDefault) {}
 
 public interface OverlayHost {
+    OverlayHost NONE = ...; // no-op host for frames without overlays
     void add(OverlaySpec spec, Node node, Lookup lookup);
     void remove(OverlayId id);
     void setVisible(OverlayId id, boolean visible);
 }
 ```
 
-`OverlayContent` is an optional content capability exposing an `OverlayHost`.
+`OverlayContent` is an optional content capability (`extends Content`) exposing an `OverlayHost`
+owned by the content. An `OverlayHost` is bound to one `OverlayAnchor` (the window host is
+`WINDOW`; content/area/group owners expose hosts for their anchor); adding a spec with another
+anchor, a duplicate id, a parented node or outside the JavaFX Application Thread is rejected.
+`OverlaySpec` rejects `focusable=true` unless `inputMode=INTERACTIVE`. Overlay ids are unique within
+their host and nodes are ordered by `layer` (higher above) and insertion order.
 
 Normative mode table:
 
@@ -2093,21 +2096,40 @@ Normative mode table:
 |---|---|---|---|---|
 | `PASS_THROUGH` | ignored by overlay; delivered to content below | none | inherits owner | exposed as informational content when useful |
 | `HUD` | overlay may display hover/status but is not interactive | none | inherits owner | informational role/name |
-| `INTERACTIVE` | handled by overlay | participates in traversal | overlay Lookup while active | standard interactive roles |
+| `INTERACTIVE` | handled by overlay | participates in traversal when focusable | overlay Lookup while active | standard interactive roles |
 
-Validation rejects `focusable=true` unless `inputMode=INTERACTIVE`. Descendants of `PASS_THROUGH`
-and `HUD` cannot be interactive.
+The default platform implementation (`platform.shell`, mounted by the runtime
+`ShellRegionKind.OVERLAY` slot) enforces the modes: `PASS_THROUGH` and `HUD` roots are
+`mouse-transparent` and recursively non-focusable, so map/content drags and focus pass underneath;
+`INTERACTIVE` overlays receive pointer input, set root focusability from `focusable`, publish their
+lookup through `ActiveComponentContext` while focus is inside them, and restore the owner's
+active-component context and focus deterministically when hidden, removed or cleared. Clicking an
+interactive overlay participates in normal scene focus; no pointer-transparent HUD reaches content
+behind it. Multiple overlays stack by layer; `setVisible` and `remove` are idempotent on unknown
+ids.
 
-Rules:
+Runtime wiring:
 
-- overlays are not split leaves;
-- `ShellRegionKind.OVERLAY` is a window-level overlay slot;
-- `PresentationId.OVERLAY` is a dockable overlay-group presentation;
-- `OverlayHost` is the anchored HUD layer model;
-- overlays follow their anchor across move/float/redock;
-- closing/moving the owner disposes or reattaches the overlay;
-- overlays use `ThemeScope`/typed tokens;
-- overlay state persists with its owning content/area/window.
+- `ShellFrame.overlays()` returns the window-level `OverlayHost`; the runtime publishes the same
+  host in `ShellContext.lookup()`, so a custom `ShellFrame` can return
+  `context.lookup().lookup(OverlayHost.class)` after mounting the runtime OVERLAY region.
+- `DefaultShellFrame` exposes the runtime host and clears it on idempotent close; only one OVERLAY
+  region mounts per window. Existing custom frames that do not override `overlays()` get the
+  compatibility `OverlayHost.NONE` default.
+- The runtime host is `platform.shell`'s layered `nbfx-overlay-host` (not pickable outside its
+  children); the window OVERLAY region slot stays distinct from the dockable
+  `PresentationId.OVERLAY` group presentation and from anchored content/area/group hosts.
+- `OverlayContent.overlays()` lets content expose its content-anchored host; its owner reparents or
+  disposes that host with the content, so overlays follow content across move/float/redock. The
+  window host follows its window/frame. Overlay nodes should use theme tokens/`ThemeScope` and
+  standard interactive accessibility roles; content/area/group owner hosts are supplied by their
+  owning feature (CJAP-4/5) through the same `OverlayHost` contract.
+
+Tests cover `OverlaySpec` validation and ids, HUD/pass-through pointer transparency and forced
+non-focusable descendants, layer ordering/visibility, duplicate/parented/anchor/off-FX rejection,
+interactive overlay lookup/focus activation and owner restoration, the started shell's mounted
+window overlay host, the API-only custom frame receiving the runtime host, and the OVERLAY region
+mount/close lifecycle.
 
 ## 18. Drag and drop
 

@@ -22,6 +22,7 @@ import org.netbeans.modules.nbfx.test.fx.JavaFxTestSupport;
 
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
@@ -30,6 +31,11 @@ import javafx.stage.Stage;
 import org.junit.After;
 import org.junit.Test;
 import org.netbeans.api.nbfx.actions.ActionRegistry;
+import org.netbeans.api.nbfx.content.OverlayAnchor;
+import org.netbeans.api.nbfx.content.OverlayHost;
+import org.netbeans.api.nbfx.content.OverlayId;
+import org.netbeans.api.nbfx.content.OverlayInputMode;
+import org.netbeans.api.nbfx.content.OverlaySpec;
 import org.netbeans.api.nbfx.shell.ShellFrame;
 import org.netbeans.api.nbfx.status.StatusHost;
 import org.netbeans.api.nbfx.status.StatusScope;
@@ -40,6 +46,8 @@ import org.openide.util.lookup.Lookups;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -107,6 +115,23 @@ public class PlatformChromeFixtureTest {
             } finally {
                 contentBar.dispose();
             }
+
+            OverlayHost overlays = frame.overlays();
+            assertNotNull("window overlay host missing", overlays);
+            OverlayId hudId = OverlayId.of("conformance:map.hud");
+            Label hud = new Label("HUD");
+            overlays.add(new OverlaySpec(hudId, OverlayAnchor.WINDOW, 10, false,
+                    OverlayInputMode.HUD, true), hud, Lookup.EMPTY);
+            try {
+                assertTrue("HUD overlay is mounted in the frame overlay slot",
+                        hud.getParent() != null);
+                assertSame(application.getStage().getScene(), hud.getScene());
+                assertTrue("HUD overlay does not steal pointer input",
+                        hud.isMouseTransparent());
+            } finally {
+                overlays.remove(hudId);
+            }
+            assertNull("removed overlay is detached", hud.getParent());
             return null;
         });
     }

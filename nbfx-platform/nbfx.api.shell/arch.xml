@@ -83,7 +83,8 @@
       <li>A product contributes fresh per-shell Nodes with <code>@ShellContributionRegistration</code>;
           metadata discovery never constructs classes or Nodes.</li>
       <li>A product supplies a <code>ShellProvider</code>/<code>ShellFrame</code> while the runtime owns
-          region mounting, update and disposal through <code>ShellRegionHost</code>.</li>
+          region mounting, update and disposal through <code>ShellRegionHost</code> and the window
+          overlay host returned by <code>ShellFrame.overlays()</code>.</li>
       <li>A product declares per-window chrome with <code>@ShellProfileRegistration</code> and reads
           immutable metadata through <code>ShellProfileRegistry</code>.</li>
       <li>A product registers a <code>ChromeProfilePolicyProvider</code>; pure
@@ -106,7 +107,8 @@
       specs, direct-folder discovery, profile filtering, malformed/duplicate isolation and generated
       layer equality. Contribution tests cover loader-free metadata discovery, strict attributes,
       profile filtering before construction, fresh per-shell instances and <code>DOCK</code> exclusion.
-      Frame API tests cover profile ids, context validation and optional renderer disposal.
+      Frame API tests cover profile ids, context validation, optional renderer disposal and the
+       default overlay host.
        Profile tests cover immutable allow-lists/policies/options, strict direct-folder discovery,
        malformed-entry isolation, generated layer equality and service discovery. Runtime tests cover
        neutral profile declarations and the intersection of region applicability with profile

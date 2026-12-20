@@ -29,6 +29,7 @@ import javafx.scene.Node;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import org.netbeans.api.nbfx.content.OverlayHost;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellContext;
 import org.netbeans.api.nbfx.shell.ShellFrame;
@@ -50,7 +51,8 @@ final class DefaultShellFrame implements ShellFrame {
     private final ShellRegionHost host;
     private final StackPane root = new StackPane();
     private final BorderPane content = new BorderPane();
-    private final StackPane overlays = new StackPane();
+    private final StackPane regionOverlays = new StackPane();
+    private final OverlayHost overlayHost;
     private final VBox top = new VBox();
     private final List<MountedRegion> mounted = new ArrayList<>();
     private Node dockRoot;
@@ -59,11 +61,14 @@ final class DefaultShellFrame implements ShellFrame {
     DefaultShellFrame(ShellContext context, ShellRegionHost host) {
         this.context = Objects.requireNonNull(context, "context");
         this.host = Objects.requireNonNull(host, "host");
-        root.getChildren().addAll(content, overlays);
+        OverlayHost configured = host instanceof DefaultShellRegionHost runtimeHost
+                ? runtimeHost.overlayHost() : context.lookup().lookup(OverlayHost.class);
+        this.overlayHost = configured == null ? OverlayHost.NONE : configured;
+        root.getChildren().addAll(content, regionOverlays);
         root.setAccessibleText("Shell");
         content.setAccessibleText("Shell content");
-        overlays.setAccessibleText("Shell overlays");
-        overlays.setPickOnBounds(false);
+        regionOverlays.setAccessibleText("Shell overlays");
+        regionOverlays.setPickOnBounds(false);
         top.getStyleClass().add("shell-top");
         top.setAccessibleText("Shell top");
         content.setTop(top);
@@ -83,7 +88,7 @@ final class DefaultShellFrame implements ShellFrame {
                 if (region.kind().equals(ShellRegionKind.STATUS)) {
                     content.setBottom(node);
                 } else if (region.kind().equals(ShellRegionKind.OVERLAY)) {
-                    overlays.getChildren().add(node);
+                    regionOverlays.getChildren().add(node);
                 } else {
                     top.getChildren().add(node);
                 }
@@ -147,6 +152,11 @@ final class DefaultShellFrame implements ShellFrame {
     }
 
     @Override
+    public OverlayHost overlays() {
+        return overlayHost;
+    }
+
+    @Override
     public void close() {
         if (!Platform.isFxApplicationThread()) {
             throw new IllegalStateException("Shell frame close requires the JavaFX Application Thread");
@@ -166,7 +176,10 @@ final class DefaultShellFrame implements ShellFrame {
         } finally {
             mounted.clear();
             top.getChildren().clear();
-            overlays.getChildren().clear();
+            regionOverlays.getChildren().clear();
+            if (overlayHost instanceof DefaultOverlayHost runtimeOverlay) {
+                runtimeOverlay.clear();
+            }
             content.setCenter(null);
             content.setBottom(null);
         }

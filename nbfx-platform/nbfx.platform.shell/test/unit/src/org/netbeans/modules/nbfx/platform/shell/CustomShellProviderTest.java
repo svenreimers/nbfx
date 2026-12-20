@@ -29,6 +29,7 @@ import org.netbeans.api.nbfx.actions.ActionRegistry;
 import org.netbeans.api.nbfx.shell.ShellChromeProfile;
 import org.netbeans.api.nbfx.shell.ShellContext;
 import org.netbeans.api.nbfx.shell.ShellProfileSpec;
+import org.netbeans.api.nbfx.content.OverlayHost;
 import org.netbeans.api.nbfx.shell.ShellFrame;
 import org.netbeans.api.nbfx.shell.ShellProvider;
 import org.netbeans.api.nbfx.shell.ShellCommandResolver;
@@ -77,6 +78,8 @@ public class CustomShellProviderTest {
             assertNotNull(application.getMainPane());
             assertSame(application.windowManager(), receivedContext.get().lookup().lookup(WindowManager.class));
             assertSame(frame.regions(), receivedContext.get().lookup().lookup(ShellRegionHost.class));
+            assertSame(frame.overlays(), receivedContext.get().lookup().lookup(OverlayHost.class));
+            assertNotNull(receivedContext.get().lookup().lookup(OverlayHost.class));
             assertNotNull(receivedContext.get().lookup().lookup(ActionRegistry.class));
             assertNotNull(receivedContext.get().lookup().lookup(ToolBarContainer.class));
             assertTrue(receivedContext.get().profile() instanceof ShellProfileSpec);
@@ -186,6 +189,7 @@ public class CustomShellProviderTest {
 
         private final ShellContext context;
         private final ShellRegionHost host;
+        private final OverlayHost overlays;
         private final StackPane root = new StackPane();
         private final AtomicInteger closed;
         private final boolean mountDock;
@@ -203,6 +207,7 @@ public class CustomShellProviderTest {
                 AtomicInteger closed, boolean mountDock, boolean useHost) {
             this.context = context;
             this.host = context.lookup().lookup(ShellRegionHost.class);
+            this.overlays = context.lookup().lookup(OverlayHost.class);
             this.closed = closed;
             this.mountDock = mountDock;
             this.useHost = useHost;
@@ -237,6 +242,11 @@ public class CustomShellProviderTest {
         @Override
         public ShellRegionHost regions() {
             return host;
+        }
+
+        @Override
+        public OverlayHost overlays() {
+            return overlays;
         }
 
         @Override
