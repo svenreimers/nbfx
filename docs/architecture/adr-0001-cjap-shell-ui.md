@@ -774,8 +774,11 @@ split/minimize/maximize/drop behavior and tests are preserved.
   changing `ProxyLookup` contexts from their active-document observables and dispose only scoped
   views they own; canonical commands are never disposed. The obsolete `ScopedLayerCommand` is
   removed and detached-window scoped-command ownership stays with the existing sink.
-- Review fix: `Command.scopesToActiveDocument()` opts document-bound commands (editor
-  active-document commands, Find Usages, GoTo/Inspect, close-document) into a `ProxyLookup` that
+- Review fix: layer-registered commands follow the global `ActionContext` unless they override
+  `Command.scopesToActiveDocument()` to return `true`; the old `ScopedLayerCommand` document
+  binding is not retained by default. `Command.scopesToActiveDocument()` opts document-bound
+  commands (editor active-document commands, Find Usages, GoTo/Inspect, close-document) into a
+  `ProxyLookup` that
   puts the window document first with the global `ActionContext` as fallback. Focus-driven commands
   (Build/Clean/Rebuild/Test/Run/Javadoc, Debug File) keep the default `false` and resolve against
   the global `ActionContext`, so with editor A active and project B selected in the focused Projects
