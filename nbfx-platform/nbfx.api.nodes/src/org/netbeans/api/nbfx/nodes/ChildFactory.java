@@ -18,9 +18,13 @@
  */
 package org.netbeans.api.nbfx.nodes;
 
+import org.netbeans.api.nbfx.resources.ResourceRef;
+
 /**
- * Creates the children of one {@link NodeModel} when a renderer asks for them. A factory is
- * deliberately a functional seam: it receives the parent node and returns the child model to show.
+ * Creates the children of one {@link NodeModel}. A factory is deliberately a functional seam: it
+ * receives the parent node and returns the child model to show. Use
+ * {@link SimpleNodeModel#withFactory(String, String, ResourceRef, ChildFactory, org.openide.util.Lookup)}
+ * to obtain a node whose {@link NodeModel#children()} realizes the factory lazily.
  *
  * @since 1.1
  */
@@ -31,7 +35,7 @@ public interface ChildFactory {
      * Creates the child model for {@code parent}.
      *
      * @param parent the parent node, never {@code null}
-     * @return the child model, never {@code null}
+     * @return the child model, never {@code null}; a null result is rejected
      */
     ChildrenModel create(NodeModel parent);
 }
