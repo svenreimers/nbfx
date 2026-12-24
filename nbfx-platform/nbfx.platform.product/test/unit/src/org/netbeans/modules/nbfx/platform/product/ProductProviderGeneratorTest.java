@@ -54,12 +54,12 @@ public class ProductProviderGeneratorTest {
     public void generatedProviderCompilesAndReturnsEqualProduct() throws Exception {
         Product product = sampleProduct();
         String source = ProductProviderGenerator.generate(product,
-                "org.example.generated", "ExampleProductProvider");
+                "com.example.notes.generated", "ExampleProductProvider");
         assertTrue(source.contains("implements ProductProvider"));
         assertTrue(source.contains("@ServiceProvider(service = ProductProvider.class)"));
 
         Path output = Files.createTempDirectory("product-provider-");
-        Path sourceFile = output.resolve("org/example/generated/ExampleProductProvider.java");
+        Path sourceFile = output.resolve("com/example/notes/generated/ExampleProductProvider.java");
         Files.createDirectories(sourceFile.getParent());
         Files.writeString(sourceFile, source, StandardCharsets.UTF_8);
 
@@ -73,7 +73,7 @@ public class ProductProviderGeneratorTest {
 
         try (URLClassLoader loader = new URLClassLoader(
                 new URL[]{output.toUri().toURL()}, ProductProviderGeneratorTest.class.getClassLoader())) {
-            Class<?> type = Class.forName("org.example.generated.ExampleProductProvider", true, loader);
+            Class<?> type = Class.forName("com.example.notes.generated.ExampleProductProvider", true, loader);
             ProductProvider provider = (ProductProvider) type.getDeclaredConstructor().newInstance();
             assertEquals(product, provider.product());
         }
@@ -88,6 +88,28 @@ public class ProductProviderGeneratorTest {
                 () -> ProductProviderGenerator.generate(product, "org.example", "class"));
         assertThrows(IllegalArgumentException.class,
                 () -> ProductProviderGenerator.generate(product, "org.example", "Provider-name"));
+        IllegalArgumentException wrongModule = assertThrows(IllegalArgumentException.class,
+                () -> ProductProviderGenerator.generate(product, "org.example.generated", "Provider"));
+        assertTrue(wrongModule.getMessage().contains("com.example.notes"));
+    }
+
+    @Test
+    public void sampleDescriptorIsValidAndGeneratesInItsModuleNamespace() throws Exception {
+        Path sample = Path.of("sample", "product.yaml");
+        if (!Files.isRegularFile(sample)) {
+            sample = Path.of("nbfx-platform/nbfx.platform.product/sample/product.yaml");
+        }
+        assertTrue("sample product.yaml", Files.isRegularFile(sample));
+        ProductDescriptor descriptor = ProductDescriptorLoader.loadDescriptor(sample);
+        Product product = descriptor.product();
+        assertEquals("com.example.notes", product.identity().id());
+        assertEquals("1.2.3", product.identity().version());
+        assertTrue(product.icons().windowIcons().stream()
+                .allMatch(ref -> ref.module().equals(product.identity().id())));
+        String source = ProductProviderGenerator.generate(product,
+                product.identity().id(), "NotesProductProvider");
+        assertTrue(source.contains("package com.example.notes;"));
+        assertTrue(source.contains("\"notes.theme\""));
     }
 
     @Test
@@ -112,11 +134,11 @@ public class ProductProviderGeneratorTest {
                 new PrintStream(out), new PrintStream(err)));
         assertTrue(out.toString(StandardCharsets.UTF_8).contains("valid: org.example.product 1.0"));
 
-        Path generated = dir.resolve("src/org/example/ExampleProductProvider.java");
+        Path generated = dir.resolve("src/org/example/product/ExampleProductProvider.java");
         out.reset();
         assertEquals(0, ProductDescriptorTool.run(new String[]{
             "generate", descriptor.toString(), generated.toString(),
-            "org.example", "ExampleProductProvider"}, new PrintStream(out), new PrintStream(err)));
+            "org.example.product", "ExampleProductProvider"}, new PrintStream(out), new PrintStream(err)));
         assertTrue(Files.isRegularFile(generated));
         assertTrue(Files.readString(generated).contains("public final class ExampleProductProvider"));
 

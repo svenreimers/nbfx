@@ -873,6 +873,12 @@ split/minimize/maximize/drop behavior and tests are preserved.
 - Descriptor fields without a current consumer (`aboutLogo`, `about`, `tokenResources`,
   `installerIcons`, `associations`) are documented as reserved/forward-carried with their owning
   slices, and the reference no longer claims About icons are applied today.
+- Follow-up fixes: `platform.product` is autoload-only build tooling so SnakeYAML is not loaded in
+  the runtime shell; the provider generator requires its package to be in the product module
+  code-name namespace; `emptyEditorText` is selected from the shell context lookup and applied to
+  the main editor placeholder; `ProductIdentity`/`ResourceRef`/`WindowOptions` document module
+  ownership; invalid variant family ids report `$.family.id`; and the sample descriptor is loaded
+  and validated by a test.
 
 ### 34. Review resolution: embedded shell mode
 
