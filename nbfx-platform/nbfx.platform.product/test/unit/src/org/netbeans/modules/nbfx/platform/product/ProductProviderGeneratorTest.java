@@ -95,11 +95,8 @@ public class ProductProviderGeneratorTest {
 
     @Test
     public void sampleDescriptorIsValidAndGeneratesInItsModuleNamespace() throws Exception {
-        Path sample = Path.of("sample", "product.yaml");
-        if (!Files.isRegularFile(sample)) {
-            sample = Path.of("nbfx-platform/nbfx.platform.product/sample/product.yaml");
-        }
-        assertTrue("sample product.yaml", Files.isRegularFile(sample));
+        Path sample = sampleDescriptor();
+        assertNotNull("sample product.yaml", sample);
         ProductDescriptor descriptor = ProductDescriptorLoader.loadDescriptor(sample);
         Product product = descriptor.product();
         assertEquals("com.example.notes", product.identity().id());
@@ -148,6 +145,21 @@ public class ProductProviderGeneratorTest {
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("missing.yaml"));
         assertEquals(2, ProductDescriptorTool.run(new String[0],
                 new PrintStream(out), new PrintStream(err)));
+    }
+
+    private static Path sampleDescriptor() {
+        Path start = Path.of("").toAbsolutePath();
+        for (Path dir = start; dir != null; dir = dir.getParent()) {
+            Path inRepo = dir.resolve("nbfx-platform/nbfx.platform.product/sample/product.yaml");
+            if (Files.isRegularFile(inRepo)) {
+                return inRepo;
+            }
+            Path moduleLocal = dir.resolve("sample/product.yaml");
+            if (Files.isRegularFile(moduleLocal)) {
+                return moduleLocal;
+            }
+        }
+        return null;
     }
 
     private static String classpath() throws java.net.URISyntaxException {

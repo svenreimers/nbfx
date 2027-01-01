@@ -238,9 +238,9 @@ Product metadata owns static window identity when present. `ShellBranding` remai
 overlay for hooks `Product` has no fields for: a live `titleProperty` (later non-null changes override
 the base title; a null change restores it; its initial value is not a startup override), minimum
 window width/height, `emptyEditorText` and `dispose`. The shell applies `emptyEditorText` from its
-own context lookup to the main editor placeholder, so branding contributed by the shell/product
-lookup is honored. Without a product the selected branding also supplies static title, icons,
-stylesheets and root style classes.
+own context lookup (and an embedded shell from its supplied lookup) to the main editor
+placeholder, so branding contributed by the shell/product lookup is honored. Without a product the
+selected branding also supplies static title, icons, stylesheets and root style classes.
 
 ### 5.2 Product identity
 
@@ -1504,8 +1504,10 @@ Embedded mode is deliberately stage-, session- and theme-neutral:
   `ShellWindowProvider`, dispatch global `@OnUiReady` tasks, install the application menu, or call
   `Platform.exit`/`LifecycleManager.exit`;
 - product metadata is still resolved and published (`context.product()`), product root style classes
-  apply to the embedded root, and the selected chrome profile is published in the context; without
-  a product, `ShellBranding` identity hooks (including root style classes) are not consulted;
+  apply to the embedded root, and the selected chrome profile is published in the context; the
+  selected `ShellBranding.emptyEditorText()` is applied to the embedded main pane from the supplied
+  lookup, while without a product the other `ShellBranding` identity hooks (title, icons, root
+  style classes) are not consulted;
 - floating/custom windows created from the embedded shell use the host theme when published
   (releasing it on hide/dispose and reapplying on show) and remain theme-neutral otherwise; the
   host owns closing its own host stage, and the embedded window manager does not expose the MAIN
