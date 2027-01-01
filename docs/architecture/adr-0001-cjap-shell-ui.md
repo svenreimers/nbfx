@@ -1012,6 +1012,13 @@ split/minimize/maximize/drop behavior and tests are preserved.
   selection and Enter/double-click activation; `dispose()` clears roots/items and guards late
   expansion or metadata callbacks; node metadata refreshes are coalesced off FX, resolved icons are
   cached including missing dark variants, and controls carry kind-specific accessible roles/names.
+- Activation follow-up: double-click activates only on a non-empty cell body (not headers, scroll
+  bars, empty space or the tree disclosure arrow), Enter is consumed only when a node is activated,
+  and the selection property compares selected nodes/focus owner before publishing so merged
+  lookup identity does not trigger spurious changes. Non-FX child/structural notifications coalesce
+  per item; `SimpleNodeModel.withFactory` calls the factory under a dedicated lock and documents
+  that visible-child expandability checks may realize child factories; new `api.nodes` 1.2 members
+  declare `@since 1.2`.
 
 ### 38. Review resolution: embedded host theme scopes
 

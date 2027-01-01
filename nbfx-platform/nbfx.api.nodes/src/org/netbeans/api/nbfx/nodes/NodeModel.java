@@ -68,6 +68,7 @@ public interface NodeModel extends Lookup.Provider {
      *
      * @param listener the listener, never {@code null}
      * @throws NullPointerException when {@code listener} is {@code null}
+     * @since 1.2
      */
     default void addChangeListener(Runnable listener) {
         Objects.requireNonNull(listener, "listener");
@@ -79,6 +80,7 @@ public interface NodeModel extends Lookup.Provider {
      *
      * @param listener the listener, never {@code null}
      * @throws NullPointerException when {@code listener} is {@code null}
+     * @since 1.2
      */
     default void removeChangeListener(Runnable listener) {
         Objects.requireNonNull(listener, "listener");

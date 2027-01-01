@@ -33,11 +33,15 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.SelectionMode;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
+import javafx.event.Event;
+import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableView;
 import javafx.scene.control.TreeView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 import org.junit.Test;
@@ -157,6 +161,79 @@ public class DefaultNodeViewTest {
             assertSame(child, activated.get());
             view.dispose();
             assertTrue(view.selection().selected().isEmpty());
+            return null;
+        });
+    }
+
+    @Test
+    public void activationHandlesDoubleClickOnCellsAndConsumesEnterOnlyWithTarget()
+            throws Exception {
+        JavaFxTestSupport.onFx(() -> {
+            SimpleNodeModel child = new SimpleNodeModel("child", "Child");
+            SimpleNodeModel root = new SimpleNodeModel("root", "Root", null,
+                    new SimpleChildrenModel(List.of(child)), null);
+            NodeView view = new DefaultNodeViewFactory().create(NodeView.Kind.TREE);
+            TreeView<NodeModel> tree = (TreeView<NodeModel>) view.node();
+            AtomicReference<NodeModel> activated = new AtomicReference<>();
+            AtomicReference<Boolean> enterConsumed = new AtomicReference<>();
+            AtomicReference<Boolean> clickConsumed = new AtomicReference<>();
+            tree.addEventHandler(KeyEvent.KEY_PRESSED,
+                    event -> enterConsumed.set(event.isConsumed()));
+            tree.addEventHandler(MouseEvent.MOUSE_CLICKED,
+                    event -> clickConsumed.set(event.isConsumed()));
+            view.setActivationHandler(activated::set);
+            Stage stage = new Stage();
+            try {
+                view.setRoot(root);
+                stage.setScene(new Scene(new StackPane(tree), 320, 200));
+                stage.show();
+                tree.getRoot().setExpanded(true);
+                tree.applyCss();
+                tree.layout();
+
+                KeyEvent emptyEnter = new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                        KeyCode.ENTER, false, false, false, false);
+                Event.fireEvent(tree, emptyEnter);
+                assertNull("nothing is selected to activate", activated.get());
+                assertEquals("Enter is not consumed with no activation target",
+                        Boolean.FALSE, enterConsumed.get());
+
+                tree.getSelectionModel().select(tree.getRoot().getChildren().get(0));
+                KeyEvent enter = new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                        KeyCode.ENTER, false, false, false, false);
+                enterConsumed.set(null);
+                Event.fireEvent(tree, enter);
+                assertSame(child, activated.get());
+                assertNull("Enter is consumed when the node is activated", enterConsumed.get());
+
+                activated.set(null);
+                MouseEvent emptyClick = new MouseEvent(MouseEvent.MOUSE_CLICKED,
+                        5, 5, 5, 5, MouseButton.PRIMARY, 2,
+                        false, false, false, false, true, false, false, true, false, true, null);
+                clickConsumed.set(null);
+                Event.fireEvent(tree, emptyClick);
+                assertNull("double click outside a cell does not activate", activated.get());
+                assertEquals("unconsumed click reaches handlers", Boolean.FALSE,
+                        clickConsumed.get());
+
+                TreeCell<?> childCell = tree.lookupAll(".tree-cell").stream()
+                        .filter(TreeCell.class::isInstance).map(TreeCell.class::cast)
+                        .filter(cell -> cell.getItem() == child).findFirst().orElse(null);
+                assertNotNull("visible child cell", childCell);
+                MouseEvent cellClick = new MouseEvent(MouseEvent.MOUSE_CLICKED,
+                        5, 5, 5, 5, MouseButton.PRIMARY, 2,
+                        false, false, false, false, true, false, false, true, false, true, null);
+                clickConsumed.set(null);
+                Event.fireEvent(childCell, cellClick);
+                assertSame("double click on a non-empty cell activates it", child, activated.get());
+                assertEquals("click is consumed after activation", Boolean.TRUE, clickConsumed.get());
+
+                assertFalse("an empty cell is not an activation target",
+                        DefaultNodeView.isActivationTarget(new TreeCell<NodeModel>()));
+            } finally {
+                stage.hide();
+                view.dispose();
+            }
             return null;
         });
     }

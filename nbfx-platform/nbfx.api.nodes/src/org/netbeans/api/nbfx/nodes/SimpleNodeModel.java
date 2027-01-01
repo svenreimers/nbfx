@@ -43,6 +43,7 @@ public final class SimpleNodeModel implements NodeModel {
     private volatile ResourceRef icon;
     private volatile ChildrenModel children;
     private final ChildFactory childFactory;
+    private final Object childLock = new Object();
     private final Lookup lookup;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
@@ -94,7 +95,9 @@ public final class SimpleNodeModel implements NodeModel {
 
     /**
      * Creates a node whose child model is realized lazily by {@code factory} on the first call to
-     * {@link #children()}. The factory result is cached; a null result is rejected.
+     * {@link #children()}. The factory result is cached; a null result is rejected. Factories may
+     * be called for nodes whose row is presented to decide whether they have children, so they
+     * should return a cheap snapshot promptly.
      *
      * @param id stable non-blank node id
      * @param displayName non-blank user-visible name
@@ -102,6 +105,7 @@ public final class SimpleNodeModel implements NodeModel {
      * @param factory creates the child model for this node, never {@code null}
      * @param lookup typed node lookup, or {@code null} for an empty lookup
      * @return a node backed by the factory
+     * @since 1.2
      */
     public static SimpleNodeModel withFactory(String id, String displayName, ResourceRef icon,
             ChildFactory factory, Lookup lookup) {
@@ -138,7 +142,7 @@ public final class SimpleNodeModel implements NodeModel {
         if (current != null) {
             return current;
         }
-        synchronized (this) {
+        synchronized (childLock) {
             current = children;
             if (current == null) {
                 current = childFactory.create(this);
@@ -162,6 +166,7 @@ public final class SimpleNodeModel implements NodeModel {
      * @param displayName non-blank user-visible name
      * @throws NullPointerException when {@code displayName} is {@code null}
      * @throws IllegalArgumentException when {@code displayName} is blank
+     * @since 1.2
      */
     public void setDisplayName(String displayName) {
         String next = validDisplayName(displayName);
@@ -178,6 +183,7 @@ public final class SimpleNodeModel implements NodeModel {
      * Changes the optional icon and notifies listeners when it differs from the current value.
      *
      * @param icon the new icon, or {@code null} for none
+     * @since 1.2
      */
     public void setIcon(ResourceRef icon) {
         synchronized (this) {
