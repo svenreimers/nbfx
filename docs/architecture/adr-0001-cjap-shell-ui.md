@@ -821,7 +821,7 @@ split/minimize/maximize/drop behavior and tests are preserved.
   static changes fire an internal change event so the observable `Theme` stays in sync. Public
   mode/theme/accent changes and scope mutation are FX-thread-only and fail unknown ids
   deterministically. Scene application preserves token-default ordering and keeps the active accent
-  overlay immediately after the theme sheet, including when no theme sheet is available.
+  overlay immediately after the theme sheet when both are available.
 - Typed tokens are resolved snapshots over all registered component token stylesheets, then the
   theme, then the active accent overlay, with alias following and bounded cycle protection; token
   ids are CSS property names and typed accessors return empty for missing/unparseable values.
