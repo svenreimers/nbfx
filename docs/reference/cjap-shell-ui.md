@@ -314,7 +314,9 @@ policy-seeded (the user has not explicitly chosen a theme), the manager follows 
 changes under `SYSTEM` and selects the matching default for a mode change. Unknown
 themes/accents, mismatched concrete pairs and invalid alternates fail without mutating state.
 `dispose()` clears the active policy. Embedded shells keep host-owned theming and do not configure
-the application theme manager from product metadata.
+the application theme manager from product metadata. The descriptor's `defaults.theme` names the
+policy id; paired light/dark defaults are supplied by the product's hand-written
+`ThemePolicyProvider`.
 
 ### 5.5 Chrome profile policy
 
