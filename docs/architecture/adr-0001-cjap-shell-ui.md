@@ -276,8 +276,12 @@ api.plugins (T1)        → api.layer, api.resources
   their content and remain redockable.
 - C3-2l routes `DockPlacement.FLOAT` through `WindowManager.canDock/dock` using default floating
   options and returns the resulting floating group. Structural validation requires docked content;
-  policies still run and may reject/refine. `NEW_WINDOW` remains unsupported until its distinct
-  window semantics are defined.
+  policies still run and may reject/refine. `NEW_WINDOW` now moves the same content into a new
+  floating `DockWindow` (not a main window/session); `COPY` mode/modifier on it rejects with
+  `dock.copy.unsupported` until content duplication is public.
+- Docking host follow-up: `api.docking` 1.1 adds public `DockHost`, `HostState`,
+  `PresentationContext` and `PresentationProvider` contracts; the runtime still uses the internal
+  `DockArea` pane host SPI until presentation providers are wired.
 - C3-2m applies `WindowOptions.decoration` and `icon` before a floating stage is shown. Icons use
   the non-initializing rendering classloader; a module-system lookup was rejected because it can
   start module installation on the FX thread. Missing/invalid resources log and keep the default
@@ -712,12 +716,13 @@ split/minimize/maximize/drop behavior and tests are preserved.
   check and are governed by `allowFloat`. An unresolved source group does not trigger the
   cross-area rejection; structural validation remains authoritative. Rejections evaluate in the
   order kind, area, placement, mode, cross-area, float.
-- Tests: `WindowManagerTest` now exercises a real neutral layout composition and policy (not the
-  manual role resolver): pointer and keyboard edge drops, group moves, cross-area rejection, and
-  redock accept/reject under `acceptedAreas={nbfx:editor}` and `{PaneRole.MAIN}` with
-  `allowCrossArea` both enabled and disabled. `DockPolicyTest` covers area-less target groups and
-  floating area-check bypass. The API module notes that its current policy/request vocabulary is
-  toolkit-free; its T2-FX tier records the docking/UI contracts for CJAP-5.
+- Tests: `WindowManagerTest` exercises a real neutral layout composition and policy (not the
+  manual role resolver): pointer and keyboard edge drops, group moves, cross-area rejection, redock
+  accept/reject under `acceptedAreas={nbfx:editor}` and `{PaneRole.MAIN}` with `allowCrossArea`
+  both enabled and disabled, and NEW_WINDOW opening a floating window while COPY is rejected.
+  `DockPolicyTest` covers area-less target groups and floating area-check bypass; `DockHostContractTest`
+  covers presentation-context validation, custom presentation ids and host detach/dispose rules.
+  Docking policy/request records remain toolkit-free; host and provider contracts are T2-FX.
 - Release/upgrade note: `api.shell` 1.28→1.29 is binary incompatible (docking types moved to
   `api.docking`), so downstream modules must recompile. The runtime module rename
   `platform.workspace`→`platform.docking` can leave a stale

@@ -58,6 +58,8 @@ final class DropAccessibility {
                     "DnD.dock.rejected.targetMissing");
             case "dock.placement.unsupported" -> NbBundle.getMessage(DropAccessibility.class,
                     "DnD.dock.rejected.placementUnsupported");
+            case "dock.copy.unsupported" -> NbBundle.getMessage(DropAccessibility.class,
+                    "DnD.dock.rejected.copyUnsupported");
             default -> reasonKey == null || reasonKey.isBlank()
                     ? "dock.placement.unsupported" : reasonKey;
         };

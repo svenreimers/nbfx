@@ -42,7 +42,7 @@ and focus/window commands. The remaining plan phases are:
 | T0 Baseline and contracts | foundation landed | keep module/API governance and fixtures current as later slices land |
 | T1 Pure layout and metadata | runtime bridge landed (model, builder, XML, validation, normalization, node snapshots; neutral `default` and product `layoutId` layouts drive `WindowComposition` with legacy fallback) | target-only cleanup of transient `PaneRole` values, final persistence boundaries, and richer split-group/slot mapping after the docking migration |
 | T2 Product, shell regions and chrome | partial (product metadata, build-time `platform.product` descriptor loader/provider generator with family/variant NBM cluster/kit selection plans, shell runtime composition/`ShellBranding` hooks, embedded shell mode via `ShellEmbedding`, regions, contributions, action references, provider/frame/context, profiles landed) | downstream cluster/kit build validation/template wiring (CJAP-7); overlays and final API-surface cleanup remain |
-| T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split and `platform.docking` rename landed) | public host/controller and presentation contracts, `NEW_WINDOW` semantics, remaining focus-within ordering |
+| T3 Docking runtime and windows | partial (runtime, hosts/windows, transfer/policy, undo, multi-window, focus/minimize/maximize/slide; `api.docking` policy/request split, `platform.docking` rename, public `DockHost`/`PresentationProvider` contracts and `NEW_WINDOW` semantics landed) | runtime wiring of presentations, `DockController`, remaining focus-within ordering, live `WindowSystem.snapshot()`/`restore()` |
 | T4 Content, views and editor integration | partial (content ids/state/manager, view/editor adapters, drop vocabulary/router, `ContentSource`/`SourceHandler` + `SourceRouter` + `ContentManager.open(ContentSource)`) | `Document` capabilities/`DocumentType`/`EditorProvider`, dynamic views, content state versioning, editor/file-open source wiring, render-loop contract |
 | T5 Nodes and scoped actions | partial (property model/sheet, `api.nodes` 1.2 metadata listeners + mutable simple nodes/lazy child factory, `api.views` 1.15 observable selection/activation `NodeView`/`NodeContextMenuBuilder`/`NodeViewFactory` and `platform.nodes` default tree/list/tree-table/table renderer landed; action resolve/context read and T5.3 lookup-scoped action resolution landed with `createScoped` provider APIs removed) | custom cells/badges/DnD/inline rename/grouping/filter/sort, layer-backed `NodeContextMenuBuilder`, scoped consumer migration, remove old context-menu contributor APIs |
 | T6 Theme, design, status and overlays | partial (`api.theme` 1.5 module/contracts including observable `HostTheme` scopes and paired policy defaults, DefaultThemeManager/ThemeScope/typed tokens/mode+accent foundation, live embedded root/window/dialog/popup scopes, background token cache + user-theme invalidation, immediate `@ThemeRegistration` recovery, legacy theme call-site migration and product theme-policy wiring landed; `NbfxTheme` internal behind the manager) | `platform.design`, scoped status hosts, `OverlayHost`/HUD/`ShellFrame.overlays()` |
@@ -496,6 +496,11 @@ Acceptance: isolated runtimes in tests; zero-content layout renders.
 - `PresentationProvider` registry.
 - Stable content node across presentation changes.
 
+Landed: `api.docking` 1.1 adds `DockHost`, `HostState`, `PresentationContext` and
+`PresentationProvider` for per-group presentations and extensible presentation ids. The runtime
+still presents groups through `NbfxTabPane`; built-in providers, presentation switching and the
+`DockController` wiring follow.
+
 Acceptance: tabbed and canvas groups coexist; no content recreation.
 
 #### T3.3 — `WindowManager` operations
@@ -504,6 +509,9 @@ Acceptance: tabbed and canvas groups coexist; no content recreation.
 - `canDock` returns `DockDecision`; `dock` returns `DockResult`.
 - Attach/move/select plus group split/close/float/redock.
 - Undo unit = one user gesture.
+
+`NEW_WINDOW` now moves the content into a new floating `DockWindow`; `COPY` requests are rejected
+with `dock.copy.unsupported` until duplication is available.
 
 Acceptance: keyboard and pointer split/move/float tests.
 

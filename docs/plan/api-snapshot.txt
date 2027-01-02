@@ -82,11 +82,15 @@ org.netbeans.api.nbfx.diff.DiffResult
 org.netbeans.api.nbfx.diff.Difference
 org.netbeans.api.nbfx.diff.UnifiedDiff
 org.netbeans.api.nbfx.docking.DockDecision
+org.netbeans.api.nbfx.docking.DockHost
 org.netbeans.api.nbfx.docking.DockModifier
 org.netbeans.api.nbfx.docking.DockPolicy
 org.netbeans.api.nbfx.docking.DockPolicySpec
 org.netbeans.api.nbfx.docking.DockRequest
 org.netbeans.api.nbfx.docking.DockResult
+org.netbeans.api.nbfx.docking.HostState
+org.netbeans.api.nbfx.docking.PresentationContext
+org.netbeans.api.nbfx.docking.PresentationProvider
 org.netbeans.api.nbfx.editor.BreadcrumbsElements
 org.netbeans.api.nbfx.editor.CaretInfo
 org.netbeans.api.nbfx.editor.ContentManager

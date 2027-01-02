@@ -400,9 +400,9 @@ public class WindowManagerTest {
                 assertTrue(edgeResult.decision().allowed());
                 assertEquals(edgeResult.group(), manager.groupOf(content.id()).orElseThrow());
 
-                DockRequest unsupported = new DockRequest(content.id(), null, null,
+                DockRequest newWindow = new DockRequest(content.id(), null, null,
                         main.groupId(), DockPlacement.NEW_WINDOW, TransferMode.MOVE, Set.of());
-                assertTrue(!manager.canDock(unsupported).allowed());
+                assertTrue(manager.canDock(newWindow).allowed());
             } finally {
                 for (javafx.scene.control.TabPane pane : new java.util.ArrayList<>(NbfxTabPane.panesByRole())) {
                     if (pane instanceof NbfxTabPane nbfx && nbfx.role() == PaneRole.DOCKED) {
@@ -449,6 +449,56 @@ public class WindowManagerTest {
                         () -> List.of(r -> DockDecision.reject("dock.policy.denied")));
                 assertTrue(!rejecting.canDock(request).allowed());
                 assertTrue(!rejecting.dock(request).decision().allowed());
+                assertEquals(1, manager.windows().size());
+            } finally {
+                if (manager != null) {
+                    manager.windows().forEach(DockWindow::close);
+                }
+                NbfxTabPane.unregister(main);
+                NbfxTabPane.unregister(other);
+                disposeDocking();
+            }
+            return null;
+        });
+    }
+
+    @Test
+    public void dockRequestNewWindowOpensFloatingWindowAndRejectsCopy() throws InterruptedException {
+        JavaFxTestSupport.onFx(() -> {
+            NbfxTabPane main = new NbfxTabPane(PaneRole.MAIN);
+            NbfxTabPane other = new NbfxTabPane(PaneRole.NAVIGATOR);
+            DefaultContentManager contentManager = new DefaultContentManager();
+            DefaultWindowManager manager = null;
+            try {
+                java.util.Map<String, NbfxTabPane> panes = new java.util.LinkedHashMap<>();
+                panes.put(PaneRole.MAIN.name(), main);
+                panes.put(PaneRole.NAVIGATOR.name(), other);
+                Docking.create(new WindowComposition(List.of(), null), panes);
+                manager = new DefaultWindowManager(contentManager);
+                ViewContent content = new ViewContent(new FakeView("dock.new-window", "New Window"));
+                contentManager.open(content);
+                Tab tab = new Tab("New Window");
+                NbfxTabPane.setViewId(tab, "dock.new-window");
+                NbfxTabPane.attachTab(main, tab);
+
+                DockRequest request = new DockRequest(content.id(), main.groupId(), null,
+                        null, DockPlacement.NEW_WINDOW, TransferMode.MOVE, Set.of());
+                assertTrue(manager.canDock(request).allowed());
+                DockResult result = manager.dock(request);
+                assertTrue(result.decision().allowed());
+                assertEquals(DockPlacement.NEW_WINDOW, result.decision().placement());
+                assertEquals(result.group(), manager.groupOf(content.id()).orElseThrow());
+                assertEquals(1, manager.windows().size());
+                DockWindow window = manager.windows().get(0);
+                assertEquals(WindowKind.FLOATING, window.kind());
+                assertTrue(window.window().isShowing());
+                assertEquals(List.of(tab), ((TabPane) window.content().root()).getTabs());
+
+                DockRequest copy = new DockRequest(content.id(), result.group(), null,
+                        null, DockPlacement.NEW_WINDOW, TransferMode.COPY,
+                        Set.of(org.netbeans.api.nbfx.docking.DockModifier.COPY));
+                assertFalse(manager.canDock(copy).allowed());
+                assertEquals("dock.copy.unsupported", manager.canDock(copy).reasonKey());
                 assertEquals(1, manager.windows().size());
             } finally {
                 if (manager != null) {

@@ -16,5 +16,8 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-/** Docking request, decision and policy contracts over logical layout areas and content ids. */
+/**
+ * Docking request, decision and policy contracts over logical layout areas and content ids, plus
+ * the public host and presentation-provider contracts for dock groups.
+ */
 package org.netbeans.api.nbfx.docking;

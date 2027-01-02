@@ -133,7 +133,7 @@ Workspace / Settings / Diagnostics / Contributions
 | `api.product` | M | product metadata |
 | `api.shell` | T2-FX | shell/frame/context/window/chrome/profiles and embedded-shell contracts |
 | `api.layout` | M | layout/area/group/builder/XML/style refs |
-| `api.docking` | T2-FX | policy/request/decision contracts (public host/presentation contracts follow CJAP-5) |
+| `api.docking` | T2-FX | policy/request/decision contracts, public host/presentation-provider contracts |
 | `api.content` | T2-FX | content/id/factory/state/sources/drop/overlay host/transfer vocabulary |
 | `api.views` | T2-FX | views/registry/manager/NodeView |
 | `api.actions` | T2-FX | commands/registry/references |
@@ -907,13 +907,16 @@ FLOAT, NEW_WINDOW
 
 `BEFORE` and `AFTER` use `DockRequest.targetContent` as the relative tab target in the target group;
 missing, foreign-group, and self targets are rejected with `dock.target.missing`. `FLOAT` uses the
-shell's default floating-window options; `NEW_WINDOW` remains unsupported until its distinct
-semantics are defined.
+shell's default floating-window options. `NEW_WINDOW` moves the same content instance into a new
+floating `DockWindow` owned by the current window; it is not a new main window or session. A
+`COPY` transfer mode or `DockModifier.COPY` on `NEW_WINDOW` is rejected with
+`dock.copy.unsupported` until content duplication is a public contract. Both placements are
+governed by `DockPolicy` (`allowFloat`).
 
 ### 7.3 Hosts
 
-The public host/presentation contract below remains a CJAP-5 follow-up; the current
-`platform.docking` module still carries the internal `DockArea` pane-lifecycle `DockHost` SPI.
+`api.docking` 1.1 defines the public host/presentation contracts; `platform.docking` still carries
+the internal `DockArea` pane-lifecycle host SPI until the presentation runtime is rewired.
 
 ```java
 public interface DockHost {
@@ -926,11 +929,18 @@ public interface DockHost {
     HostState state();                // EMPTY, LOADING, MISSING, ERROR
     void dispose();                   // detach content; release host resources only
 }
+
+public interface PresentationProvider {
+    PresentationId id();
+    DockHost createHost(PresentationContext context);
+}
 ```
 
-Hosts do not know other hosts. Transfer is performed by the dock controller behind
-`WindowManager`. `ContentManager` owns content close/dispose; host disposal never silently destroys
-content.
+`PresentationContext` carries the group id, presentation id and content capacity. Built-in
+providers exist for the `nbfx` presentation ids; products register providers for additional
+presentation ids as lookup services. Hosts do not know other hosts. Transfer is performed by the
+dock controller behind `WindowManager`. `ContentManager` owns content close/dispose; host disposal
+never silently destroys content.
 
 ### 7.4 `WindowManager`
 

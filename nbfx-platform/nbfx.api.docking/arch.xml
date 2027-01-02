@@ -32,16 +32,18 @@
 
   <answer id="arch-what">
     <p>The <b>NetBeansFX Docking API</b> provides the docking request, decision, result, modifier
-      and policy contracts over stable content, group and logical layout-area identities.
+      and policy contracts over stable content, group and logical layout-area identities, plus the
+      host and presentation-provider contracts for one dock group.
       <code>DockPolicySpec</code> is immutable declarative data and <code>DockPolicy</code> evaluates
       requests using injectable identity resolvers.</p>
   </answer>
 
   <answer id="arch-overall">
-    <p>The module is toolkit-free: it contains no JavaFX, window, scene-graph or content-instance
-      types. Docking requests use <code>org.netbeans.api.nbfx.layout.PaneRole</code> for logical
+    <p>Docking requests use <code>org.netbeans.api.nbfx.layout.PaneRole</code> for logical
       target areas and <code>api.content</code> transfer vocabulary. The shell window manager remains
-      the public operation surface and owns structural validation and execution.</p>
+      the public operation surface and owns structural validation and execution. Host and
+      presentation-provider contracts expose the JavaFX node of a single group presentation without
+      exposing the shell runtime or other groups.</p>
     <api name="org.netbeans.api.nbfx.docking" group="java" type="export" category="devel"
          url="@TOP@/org/netbeans/api/nbfx/docking/package-summary.html">
       Docking request, decision, result and policy contracts. This API remains devel until the CJAP
@@ -50,15 +52,17 @@
   </answer>
 
   <answer id="arch-usecases">
-    <p><ul><li>Describe a docking request against content, group and logical-area identities.</li><li>Evaluate declarative or composed policies into an allowing or rejecting decision.</li><li>Expose a stable result carrying the target group for accepted docking operations.</li><li>Keep docking policy contracts independent of the shell implementation and JavaFX.</li></ul></p>
+    <p><ul><li>Describe a docking request against content, group and logical-area identities.</li><li>Evaluate declarative or composed policies into an allowing or rejecting decision.</li><li>Expose a stable result carrying the target group for accepted docking operations.</li><li>Keep docking policy contracts independent of the shell implementation and JavaFX.</li><li>Expose a host and presentation-provider seam for one dock group without exposing other hosts or the shell runtime.</li></ul></p>
   </answer>
 
   <answer id="arch-quality">
     <p>Unit tests cover policy composition order, placement refinement, declarative kind/area/
       placement/mode/cross-area/float predicates, unresolved identities, area-less target groups
       and floating area-check bypass, defensive set copying and the unrestricted default
-      specification. Runtime shell tests verify that pointer/keyboard edge drops, moves, cross-area
-      checks and redock all send the same composition-mapped logical area ids.</p>
+      specification. Host contract tests cover presentation-context validation, extensible
+      presentation ids, host add/remove/content snapshots and detach-without-close/dispose disposal.
+      Runtime shell tests verify that pointer/keyboard edge drops, moves, cross-area checks, redock
+      and new-window placement use the same composition-mapped logical area ids.</p>
   </answer>
 
   <answer id="dep-jrejdk">
@@ -70,8 +74,8 @@
   </answer>
 
   <answer id="lookup-lookup">
-    <p>None. Higher layers may discover <code>DockPolicy</code> implementations from their own
-      lookup; the API itself performs no lookup.</p>
+    <p>The API itself performs no lookup. Higher layers discover <code>DockPolicy</code>
+      implementations and <code>PresentationProvider</code> services from their own lookup.</p>
   </answer>
 
   <answer id="lookup-register">
@@ -91,8 +95,9 @@
   </answer>
 
   <answer id="exec-threading">
-    <p>All values are immutable and stateless. Policy evaluation performs no thread-affine work;
-      callers execute actual docking operations on the JavaFX Application Thread.</p>
+    <p>Policy and presentation-context values are immutable and stateless; policy evaluation performs
+      no thread-affine work. Hosts are JavaFX nodes and are added, removed and disposed only on the
+      JavaFX Application Thread; callers execute docking operations on that thread as well.</p>
   </answer>
 
   <answer id="perf-startup">

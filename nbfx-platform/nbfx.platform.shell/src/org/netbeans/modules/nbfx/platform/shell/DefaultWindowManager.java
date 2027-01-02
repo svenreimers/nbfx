@@ -57,6 +57,7 @@ import org.netbeans.api.nbfx.shell.CustomWindowProvider;
 import org.netbeans.api.nbfx.shell.CustomWindowRestoration;
 import org.netbeans.api.nbfx.docking.DockPolicy;
 import org.netbeans.api.nbfx.shell.DockWindow;
+import org.netbeans.api.nbfx.docking.DockModifier;
 import org.netbeans.api.nbfx.docking.DockRequest;
 import org.netbeans.api.nbfx.docking.DockResult;
 import org.netbeans.api.nbfx.shell.PaneRole;
@@ -712,14 +713,16 @@ final class DefaultWindowManager implements WindowManager {
         }
         DockPlacement placement = result.decision().placement();
         boolean sourceEmptied = singlePaneBefore && groupTabs(source).isEmpty();
-        if (placement != DockPlacement.FLOAT && singlePaneBefore && !sourceEmptied
+        if (placement != DockPlacement.FLOAT && placement != DockPlacement.NEW_WINDOW
+                && singlePaneBefore && !sourceEmptied
                 && (isSplitPlacement(placement) || isEdgePlacement(placement))
                 && area != null && area.contains(source)) {
             undoStack.clear();
             redoStack.clear();
             return result;
         }
-        if (placement != DockPlacement.FLOAT && before != null) {
+        if (placement != DockPlacement.FLOAT && placement != DockPlacement.NEW_WINDOW
+                && before != null) {
             if (sourceEmptied && sourceState != null && !sourceState.pane().role().isPermanent()) {
                 DockGroupId redoTarget = resolveTargetGroup(request);
                 recordCustomEdit(() -> restoreGroupSource(sourceState, List.of(tab)),
@@ -755,7 +758,7 @@ final class DefaultWindowManager implements WindowManager {
             return DockResult.rejected(DockDecision.reject("dock.content.missing"));
         }
         DockPlacement placement = decision.placement();
-        if (placement == DockPlacement.FLOAT) {
+        if (placement == DockPlacement.FLOAT || placement == DockPlacement.NEW_WINDOW) {
             floatContent(request.content(), defaultFloatingOptions());
             DockGroupId group = groupOf(request.content()).orElse(null);
             return group == null
@@ -2021,9 +2024,16 @@ final class DefaultWindowManager implements WindowManager {
     }
 
     private DockDecision validatePlacement(DockRequest request, DockPlacement placement) {
-        if (placement == DockPlacement.FLOAT) {
-            return findTab(request.content()).isEmpty()
-                    ? DockDecision.reject("dock.content.missing") : null;
+        if (placement == DockPlacement.FLOAT || placement == DockPlacement.NEW_WINDOW) {
+            if (findTab(request.content()).isEmpty()) {
+                return DockDecision.reject("dock.content.missing");
+            }
+            if (placement == DockPlacement.NEW_WINDOW
+                    && (request.modifiers().contains(DockModifier.COPY)
+                        || request.mode() == TransferMode.COPY)) {
+                return DockDecision.reject("dock.copy.unsupported");
+            }
+            return null;
         }
         if (isGroupPlacement(placement)) {
             DockGroupId target = resolveTargetGroup(request);

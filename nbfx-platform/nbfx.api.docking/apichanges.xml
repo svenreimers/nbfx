@@ -50,6 +50,27 @@
             <class package="org.netbeans.api.nbfx.docking" name="DockResult"/>
             <class package="org.netbeans.api.nbfx.docking" name="DockModifier"/>
         </change>
+        <change id="docking.host-presentation">
+            <api name="netbeansfx_docking"/>
+            <summary>Public host and presentation-provider contracts.</summary>
+            <version major="1" minor="1"/>
+            <date day="2" month="1" year="2027"/>
+            <author login="svenreimers"/>
+            <compatibility addition="yes" semantic="compatible"/>
+            <description>
+                Adds <code>DockHost</code>, <code>HostState</code>,
+                <code>PresentationContext</code> and <code>PresentationProvider</code>. A host is
+                the presentation of one dock group: it exposes a stable JavaFX node, adds and
+                removes content without closing it, reports empty/host state and disposes only its
+                own resources. Providers are looked up by extensible
+                <code>PresentationId</code>; the shell and dock runtime remain the operation
+                surface.
+            </description>
+            <class package="org.netbeans.api.nbfx.docking" name="DockHost"/>
+            <class package="org.netbeans.api.nbfx.docking" name="HostState"/>
+            <class package="org.netbeans.api.nbfx.docking" name="PresentationContext"/>
+            <class package="org.netbeans.api.nbfx.docking" name="PresentationProvider"/>
+        </change>
     </changes>
     <htmlcontents>
         <head><title>Change History for the NetBeansFX Docking API</title></head>
