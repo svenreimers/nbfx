@@ -20,7 +20,7 @@
 -->
 # 17 — Actions, menus, toolbars, and ribbons
 
-**Baseline:** `6d8f3767df`.
+**Baseline:** `08877bb6ad`.
 
 | Area | Status |
 |---|---|
@@ -29,6 +29,7 @@
 | Layer-backed registry, provider fallback, context resolution and scoped views | **Implemented**; `ContextSensitiveCommand` scoped views run with the explicit `ActionContext` |
 | Profile/context/MIME/language filtering of action references | **Implemented**, with surface-specific readers; profile query `"all"` is a wildcard |
 | Generic menu/toolbar/status renderers and dynamic menus | **Implemented**; includes the open-window list menu factory |
+| File/folder context-menu contributions and New menu in trees | **Implemented**; `FileContextMenuContributor` (`api.actions` 2.11) supplies `itemsFor`, `itemsForFolders`, and `itemsToCreateIn`; Projects/Files trees place contributor items and the New menu |
 | Toolbar arrangement, hiding, overflow menu, and narrow-window clipping | **Implemented** |
 | Generic shell-region action Buttons | **Implemented** (plain buttons only; toggle commands remain plain there) |
 | Built-in pane/window commands and Window-menu placements | **Implemented**; includes Close Other Windows and corrected Hide/Restore/Close shortcuts and positions |
@@ -529,6 +530,70 @@ Hidden windows remain in `openWindows()` and therefore in the list; selecting on
 The list does not include MAIN unless it is present in `openWindows()` (the service always keeps MAIN
 first), and it is separate from `OpenViewsMenuFactory` (open views/tabs, Window menu position 90).
 
+### File and folder context-menu contributors
+
+`api.actions` exposes a JavaFX menu contribution seam for the Projects and Files trees. The trees
+do not know about templates, wizards, search, VCS or other features; each feature module registers
+a `@ServiceProvider(service = FileContextMenuContributor.class)` in the default lookup, and the
+shared navigator menu asks every contributor when a menu opens. Contributors are queried in
+`Lookup` order, and their items appear in the order returned; callers expect a fresh list of new
+`MenuItem`s on every call.
+
+```java
+public interface FileContextMenuContributor {
+    List<MenuItem> itemsFor(FileObject file);
+    default List<MenuItem> itemsForFolders(List<FileObject> folders) { return List.of(); }
+    default List<MenuItem> itemsToCreateIn(FileObject folder) { return List.of(); } // since 2.11
+}
+```
+
+- `itemsFor(file)` contributes to a **file** node (never a folder), in its own section after
+  `Delete`/`Rename` and before the terminal/file-manager items.
+- `itemsForFolders(folders)` contributes to a single folder/package/project or a multi-selection of
+  folders, in its own section before the terminal/file-manager items. It defaults to empty.
+- `itemsToCreateIn(folder)` (since `api.actions` 2.11) contributes items that **create something in
+  a folder**, like the New menu. It defaults to empty. A tree shows the returned items first on a
+  node that stands for a folder to create in, followed by a separator; the tree needs no dependency
+  on the feature that supplies them.
+
+Placement rules in the shared Projects/Files navigator menu:
+
+- `itemsToCreateIn` is asked only when the target folder exists, is a folder, can be written, and
+  the clicked node is a place to create in (`Host.isPlaceToCreate`). For a **file** node it is asked
+  for the file's parent folder, and the items appear after `Open` (when the file is openable) and
+  before clipboard/Delete. For a **folder/package** node they appear first; on a nested subproject
+  `Open Project` precedes them, and on a project tree root they precede `Save Project`/`Close
+  Project`.
+- Grouping nodes are not places to create in: the logical project view excludes the `Modules`,
+  `Project Files`, `Libraries` and `Library` groups, and files listed under those groups do not
+  offer creation. Read-only locations (for example a library archive) are also excluded.
+- `itemsFor` and `itemsForFolders` are asked for every file/folder node as appropriate; folder
+  contributions and multi-folder selections are shown before the terminal/file-manager items.
+
+#### New menu in the Projects and Files trees
+
+`NewFileMenuContributor` (`nbfx.project`) is the contributor that supplies the New menu; the trees
+themselves still know nothing of templates or wizards. Its `itemsFor(file)` returns empty, while
+`itemsToCreateIn(folder)` creates a `Menu` named `New` whose entries are evaluated lazily when the
+menu is shown:
+
+1. `Folder...` (`TemplateIds.FOLDER`) is always available first and can be created anywhere.
+2. Templates used last (`NewFileRecents`, up to 20 stored ids, latest first) that the project has a
+   use for and that have a New File page/applicability for this place.
+3. Templates the project puts forward (`NewFileTemplates.privilegedIn`, for example Java Class,
+   Java Package, Java Interface for a Maven module), in that order, filtered by the same rules.
+4. No duplicates, and at most **15 entries total including Folder**.
+5. A separator, then `Other...`, which opens the full New File chooser.
+
+Each template entry shows its icon and opens that template's New File page on the clicked folder
+(the page sequence then collects name/location/options and creates on Finish); nothing is created
+directly by the New menu. `Other...` opens the chooser. Applicability comes from the registered
+template metadata and `NewFilePageProvider.appliesTo`, so a template can be offered under Java
+sources, under resources (for example FXML), or anywhere its provider allows. The chooser still
+lists all templates. An unregistered template id in recents/privileged lists is skipped. This is
+a tree/menu integration built on `api.actions` 2.11 and `api.templates`/`api.wizard`, not a change
+to command registration or `ShellMenuBar`.
+
 ## 17.9 Toolbar behavior and persistence
 
 `ShellToolBars` builds from global `NbFx/Toolbars`:
@@ -825,6 +890,7 @@ Thread. Do not perform blocking I/O there.
 | Context-aware `buildOwned` with scoped disposal | **Implemented.** |
 | Icon/display/presentation overrides on every surface | **Partial.** Metadata is retained, but consumption varies and icon overrides are not resolved. |
 | Built-in pane/window commands | **Implemented.** Maximize/Minimize/Restore(Alt+U)/Next/Previous(showing-only)/Hide(no shortcut, 300 sep)/Close(310)/Close Other(320) are registered with labels, shortcuts, enablement and Window-menu positions; editor line/toggle ActionIds are placed in Edit. |
+| File/folder context menus and New menu | **Implemented.** `FileContextMenuContributor.itemsFor`, `itemsForFolders`, and `itemsToCreateIn` (2.11) feed the shared navigator menu; trees place New first and remain free of template/wizard dependencies. |
 | Window list menu and toolbar overflow/room clipping | **Implemented.** `WindowListMenuFactory` at Window position 8; `ToolBarContainer` allocates overflow to the first overflowing bar and clips/disables bars with no room. |
 | Dedicated ribbon/brand renderers | **Target only.** |
 | MAIN/FLOATING/CUSTOM declarative chrome | **Partial.** MAIN uses the selected profile; floating bars use the selected effective profile intersected with the IDE reduced surface (missing profile falls back to `ALL`/`"all"` wildcard); custom windows have no bars/`ShellFrame`. Detached IDE bars remain **Legacy**. |
@@ -838,6 +904,11 @@ Thread. Do not perform blocking I/O there.
 - [`RunnableCommand`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/RunnableCommand.java)
 - [`ContextSensitiveCommand`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/ContextSensitiveCommand.java)
 - [`ActionRegistry`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/ActionRegistry.java)
+- [`FileContextMenuContributor`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/FileContextMenuContributor.java)
+- [`NavigatorContextMenuFactory`](../../../nbfx-java/nbfx.java.navigation/src/org/netbeans/modules/nbfx/java/navigation/NavigatorContextMenuFactory.java)
+- [`NavigatorHosts`](../../../nbfx-java/nbfx.java.navigation/src/org/netbeans/modules/nbfx/java/navigation/NavigatorHosts.java)
+- [`NewFileMenuContributor`](../../../nbfx-ide/nbfx.project/src/org/netbeans/modules/nbfx/project/NewFileMenuContributor.java)
+- [`NewFileMenu`](../../../nbfx-ide/nbfx.project/src/org/netbeans/modules/nbfx/project/NewFileMenu.java)
 - [`ActionRegistryImpl`](../../../nbfx-platform/nbfx.platform.actions/src/org/netbeans/modules/nbfx/platform/actions/ActionRegistryImpl.java)
 - [`ToolBarItems`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ToolBarItems.java)
 - [`ToolBarCustomizer`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/ToolBarCustomizer.java)
@@ -877,6 +948,8 @@ Thread. Do not perform blocking I/O there.
 - [`LayerMenuBuilderTest`](../../../nbfx-platform/nbfx.api.actions/test/unit/src/org/netbeans/api/nbfx/actions/LayerMenuBuilderTest.java) — toggle command becomes `CheckMenuItem`, follows observable, resets from command; owned scoped disposal.
 - [`ContextSensitiveCommandTest`](../../../nbfx-platform/nbfx.api.actions/test/unit/src/org/netbeans/api/nbfx/actions/ContextSensitiveCommandTest.java) — observed context refresh, scoped view runs with explicit `ActionContext`, constructor listener rollback.
 - [`ActionRegistryImplTest`](../../../nbfx-platform/nbfx.platform.actions/test/unit/src/org/netbeans/modules/nbfx/platform/actions/ActionRegistryImplTest.java)
+- [`NavigatorCreateItemsTest`](../../../nbfx-java/nbfx.java.navigation/test/unit/src/org/netbeans/modules/nbfx/java/navigation/NavigatorCreateItemsTest.java) — New/create items placement on Projects and Files tree nodes, parent-folder use for files, exclusion of grouping nodes, and contributor lookup.
+- [`NewFileMenuTest`](../../../nbfx-ide/nbfx.project/test/unit/src/org/netbeans/modules/nbfx/project/NewFileMenuTest.java) — Folder, recents, privileged-template deduplication/filtering/limit, lazy menu population, icons, and template/Other actions.
 - [`ActionSurfaceAcceptanceTest`](../../../nbfx-platform/nbfx.platform.actions/test/unit/src/org/netbeans/modules/nbfx/platform/actions/ActionSurfaceAcceptanceTest.java)
 - [`ShellMenuBarTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellMenuBarTest.java) — dynamic sections, submenus, profile filtering, open-window list registration (position 8/separator), configure-window registration.
 - [`ShellToolBarsTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellToolBarsTest.java) — profile filtering, overflow menu in narrow window, toggle `ToggleButton` follows/reset from command, no-room bar clipped/disabled and visibility preserved.

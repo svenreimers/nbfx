@@ -20,7 +20,7 @@
 -->
 # 33. Content sources and routing
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 `api.content` 1.7 adds a neutral source-to-content routing contract. It is intentionally separate from
 drag-and-drop routing: `DropRouter` routes drop gestures to `DropHandler`s, while `SourceRouter`

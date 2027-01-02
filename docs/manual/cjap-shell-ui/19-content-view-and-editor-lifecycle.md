@@ -20,7 +20,7 @@
 -->
 # 19. Content, view, and editor lifecycle
 
-This chapter describes the content lifecycle at baseline `6d8f3767df`. The important distinction is
+This chapter describes the content lifecycle at baseline `08877bb6ad`. The important distinction is
 between the **generic content model**, the **per-shell generic manager**, and the older
 **editor-tab manager** that happens to have the same simple class name. It also covers multi-view
 editor tabs, the `SourceElement`, splits, and fileless document restoration.

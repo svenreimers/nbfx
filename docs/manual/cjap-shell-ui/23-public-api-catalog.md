@@ -20,7 +20,7 @@
 -->
 # 23. Public API catalog
 
-**Baseline:** `6d8f3767df` on `docs/cjap-shell-ui-manual`.
+**Baseline:** `08877bb6ad` on `docs/cjap-shell-ui-manual`.
 **Scope:** the public contracts actually present in this checkout, not the complete CJAP target.
 
 ## 23.1 How to read this catalog
@@ -47,10 +47,10 @@ Two package distinctions matter throughout:
 | Legacy physical pane role | `org.netbeans.api.nbfx.shell.PaneRole` | removed/replaced |
 | Docking request/decision/policy | `org.netbeans.api.nbfx.docking` (`api.docking 1.0`) | same (moved from `api.shell` in 1.29) |
 | Neutral placement/mode | `org.netbeans.api.nbfx.content` | same |
-| Theme API | `org.netbeans.api.nbfx.theme` (`api.theme 1.4`); `platform.theme` 1.3 is internal with no exported packages | same |
+| Theme API | `org.netbeans.api.nbfx.theme` (`api.theme 1.5`); `platform.theme` 1.4 is internal with no exported packages | same |
 | Explorer model | `org.netbeans.api.nbfx.nodes` (`api.nodes 1.1`); `NodeView` in `api.views 1.14` | same/unified views |
 
-**Version note:** the current API modules are `api.shell 1.31`, `api.docking 1.0`, `api.theme 1.4`, `api.actions 2.10`, `api.editor 1.16`, `api.content 1.7`, `api.layer 1.13`, `api.layout 1.1`, `api.nodes 1.1`, `api.views 1.14`, `api.product 1.0`, and `api.resources 1.0`. Runtime modules are `platform.shell`, `platform.docking` (renamed from `platform.workspace`), `platform.content 1.3`, `platform.theme 1.3` (not exported), `platform.nodes`, and `platform.product` (build tooling only). `platform.shell` requires `api.shell 1.31`, `api.docking 1.0`, `api.theme 1.3`, `api.actions 2.8`, `api.editor 1.16`, `api.views 1.13`, `api.layout 1.1`, `api.layer 1.11`, `api.content 1.6`, and `platform.docking`. The platform shell classpath deliberately contains no `platform.product` classes or SnakeYAML; `AppShellConformanceTest.shellRuntimeHasNoProductYamlTooling` proves that boundary.
+**Version note:** the current API modules are `api.shell 1.31`, `api.docking 1.0`, `api.theme 1.5`, `api.actions 2.11`, `api.editor 1.16`, `api.content 1.7`, `api.layer 1.13`, `api.layout 1.1`, `api.nodes 1.1`, `api.views 1.14`, `api.product 1.0`, and `api.resources 1.0`, with adjacent platform APIs `api.execution 1.1`, `api.terminal 1.1`, `api.templates 1.0`, and `api.wizard 1.2`. Runtime modules include `platform.shell`, `platform.docking` (renamed from `platform.workspace`), `platform.content 1.3`, `platform.theme 1.4` (not exported), `platform.nodes`, `platform.execution`, `platform.terminal`, `platform.templates`, `platform.wizard`, and `platform.product` (build tooling only). `platform.shell` requires `api.shell 1.31`, `api.docking 1.0`, `api.theme 1.5`, `api.actions 2.8` (floor unchanged), `api.editor 1.16`, `api.views 1.13`, `api.layout 1.1`, `api.layer 1.11`, `api.content 1.6`, and `platform.docking`; execution, templates, and wizard modules are test-only dependencies for conformance. The platform shell classpath deliberately contains no `platform.product` classes or SnakeYAML; `AppShellConformanceTest.shellRuntimeHasNoProductYamlTooling` proves that boundary.
 
 | API addition | Since |
 |---|---|
@@ -77,6 +77,7 @@ Two package distinctions matter throughout:
 | `Command.getCategory` | `api.actions 2.8` |
 | `Command.scopesToActiveDocument`; `ActionRegistry.createScoped`/`CommandsProvider.createScoped` removed | `api.actions 2.9` |
 | `ActionIds.OUTPUT_FILTER` | `api.actions 2.10` |
+| `FileContextMenuContributor.itemsToCreateIn` | `api.actions 2.11` |
 | `ViewContent`, `ViewToolBar`, `ViewTabPane` | `api.views 1.10` / `1.12` |
 | `ActiveComponent.LookupComponent` | `api.views 1.13` |
 | `NodeView`, `NodeViewFactory`, `NodeContextMenuBuilder` | `api.views 1.14` |
@@ -91,6 +92,7 @@ Two package distinctions matter throughout:
 | `ThemeManager.install` / `dispose` / `isInstalled` / `mode` / `attach(DialogPane)` / `attachIfInstalled` / `SCENE_THEME_PROPERTY` | `api.theme 1.2` |
 | `ThemeManager.configure` / `policy()`; product theme-policy wiring | `api.theme 1.3` |
 | `@ThemeRegistration` / `ThemeRegistrations` | `api.theme 1.4` |
+| `HostTheme.themeProperty` / `ThemePolicy.alternateDefaultTheme` | `api.theme 1.5` |
 | `LayerPaths.THEMES` (`NbFx/Themes`) | `api.layer 1.13` |
 
 See [current-to-target migration](27-current-to-target-migration.md) for the package moves and [theme manager, themes, and scopes](31-theme-manager-themes-and-scopes.md) for the theme contracts in practice.
@@ -212,8 +214,9 @@ public interface ShellEmbeddingProvider {
 - Only one active shell runtime (standalone or embedded) is allowed per JVM; opening while another is active throws `IllegalStateException("An active shell runtime is already open")`.
 - `root()` is the unparented embedded root. On attachment to a host `Scene`, the component stylesheet is inserted at index 0 only if absent; close removes only sheets the embedding inserted, keeping host-owned copies.
 - `stylesheets()` is immutable: `NbfxTabPane.stylesheet()` first, then resolved product stylesheets in declaration order (missing resources logged/skipped).
-- A `HostTheme` in the lookup applies an explicit `ThemeScope` to the embedded root only and does not touch the host scene; a null theme or missing `ThemeManager` fails open and rolls back.
-- `close()` is idempotent, closes the explicit scope, disposes non-MAIN embedded windows, closes open content without confirmation, closes frame/region host/toolbars, deregisters panes/runtime, removes inserted sheets, detaches root, clears `context()`, and releases the active runtime slot. See [embedded shell and host themes](30-embedded-shell-and-host-themes.md).
+- A `HostTheme` in the lookup applies host-owned explicit `ThemeScope`s to the embedded root, its custom and detached windows, shell dialogs, and popups owned by the embedded content; it follows `HostTheme.themeProperty()` live without touching host scene stylesheets or properties. A missing/null theme property, null initial theme value, or missing `ThemeManager` fails open and rolls back.
+- Hiding a scoped custom/detached window, dialog, or popup closes its host scope; showing it again reapplies the current host theme. `close()` disposes all host-theme scopes.
+- `close()` is idempotent, closes host-theme scopes, disposes non-MAIN embedded windows, closes open content without confirmation, closes frame/region host/toolbars, deregisters panes/runtime, removes inserted sheets, detaches root, clears `context()`, and releases the active runtime slot. See [embedded shell and host themes](30-embedded-shell-and-host-themes.md).
 
 Sources: [`ShellEmbedding.java`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ShellEmbedding.java), [`ShellEmbeddingProvider.java`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/spi/nbfx/shell/ShellEmbeddingProvider.java), [`EmbeddedShell.java`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/EmbeddedShell.java).
 
@@ -1080,9 +1083,24 @@ Layer commands override provider commands with the same id. Context dimensions a
 
 `Command` adds `getCategory()` (`@since 2.8`, default `null`), `scopesToActiveDocument()` (`@since 2.9`, default `false`), and `forContext(Lookup)` (`@since 2.0`, default returns `this`). `ActionRegistry.createScoped(String, ObservableValue<EditorDocument>)` and `CommandsProvider.createScoped(...)` were **removed** in `api.actions 2.9` (incompatible deletion): scoped command views are now resolved through `ActionRegistry.resolve(String, Lookup)` and `Command.forContext(Lookup)` using a live lookup, with `scopesToActiveDocument()` opting document-bound window commands into the window's active document while focus-driven commands keep the global context. `Command.getCategory()` names the grouping used by the toolbar customizer (falling back to menu/toolbar placement).
 
-### `ActionIds` — Implemented, `api.actions 2.10`
+### `FileContextMenuContributor` — Legacy, extended in `api.actions 2.11`
 
-`ActionIds` holds the stable ids of the built-in platform commands (`api.actions 2.10`). The window/pane set added through the C3 slices is:
+```java
+public interface FileContextMenuContributor {
+    List<MenuItem> itemsFor(FileObject file);
+    default List<MenuItem> itemsForFolders(List<FileObject> folders) { return List.of(); }
+    default List<MenuItem> itemsToCreateIn(FileObject folder) { return List.of(); } // @since 2.11
+}
+```
+
+- `itemsFor(file)` contributes items for a file (never a folder); `itemsForFolders(folders)` contributes items for a selection of folders (a package, a folder, a project root, or several selected together). Both expect a fresh list of new items on every call and default to empty where not implemented.
+- `itemsToCreateIn(folder)` (`@since 2.11`) contributes items that create something in `folder`, as a New menu does; the default returns an empty list. A tree shows these items first on a node that stands for a folder to create in — a folder, a package, or a project — and on a file for the folder it is in; it does not show them on a node that only groups others (for example a project's Libraries). A fresh list of new items is expected on every call.
+- The Projects and Files navigator views ask registered contributors on the JavaFX thread each time a menu opens, in Lookup order: file items after Delete; folder items before terminal/file-manager items; create-in items first. The project New File contributor supplies the trees' New menu through `itemsToCreateIn`, so the trees know nothing of templates or wizards.
+- `FileContextMenuContributor` and `ElementContextMenuContributor` remain **Legacy**; the target direction is layer references and `NodeContextMenuBuilder`.
+
+### `ActionIds` — Implemented, `api.actions 2.10` (module 2.11)
+
+`ActionIds` holds the stable ids of the built-in platform commands (added through `api.actions 2.10`; the module is `api.actions 2.11`). The window/pane set added through the C3 slices is:
 
 | Constant | Value | Command behavior and default accelerator |
 |---|---|---|
@@ -1207,7 +1225,7 @@ public final class LayoutRegistry {
 
 ### Theme APIs and internal theme engine
 
-`api.theme 1.4` (`org.netbeans.api.nbfx.theme`) is the public theme module; `platform.theme 1.3` contains the implementation and bundles themes but exports **no public packages** (`NbfxTheme`, `ThemeMenuFactory`, `ThemeTokenRegistry`, `ThemeRegistry`, and the `impl` classes are internal).
+`api.theme 1.5` (`org.netbeans.api.nbfx.theme`) is the public theme module; `platform.theme 1.4` contains the implementation and bundles themes but exports **no public packages** (`NbfxTheme`, `ThemeMenuFactory`, `ThemeTokenRegistry`, `ThemeRegistry`, `DefaultThemeTokens`, and the `impl` classes are internal).
 
 ```java
 public interface Theme {
@@ -1262,16 +1280,25 @@ public interface ThemeScope extends AutoCloseable {
 }
 
 public record ThemePolicy(String id, String defaultTheme, ThemeMode mode,
-        boolean userSelectable, List<String> shippedAccents) {}
+        boolean userSelectable, List<String> shippedAccents, String alternateDefaultTheme) {
+    public ThemePolicy(String id, String defaultTheme, ThemeMode mode,
+            boolean userSelectable, List<String> shippedAccents); // alternateDefaultTheme = null
+}
 public interface ThemePolicyProvider { ThemePolicy policy(); /* static resolve */ }
-public interface HostTheme { Theme theme(); }
+public interface HostTheme {
+    Theme theme();
+    default ReadOnlyObjectProperty<Theme> themeProperty(); // since 1.5; constant holding theme()
+}
 ```
 
 - All `ThemeManager` UI mutation/attach/install/dispose/scope creation and `ThemeScope` mutation/close methods require the FX thread and throw `IllegalStateException` off it. `ThemeScope.setTheme` after close throws `IllegalStateException("Theme scope is closed")`.
 - Manager-following scopes (`createScope(root)`) follow live manager theme/accent changes and are expected to be closed; explicit scopes (`createScope(root, theme)`) are host-owned and independent of later manager changes. Scopes add only their own stylesheets/classes, preserve host-owned ones, and remove only what they added on close.
-- `ThemeMode` is `SYSTEM`, `LIGHT`, or `DARK`; `Theme` instances report the effective concrete mode. Bundled selectable themes are `light` (default), `dark`, `high-contrast`, and `solarized-dark`; `template` is a non-selectable template. Accents are `default`, `teal`, `purple`, `amber`. Registered themes (`@ThemeRegistration`/`@ThemeRegistrations`, `@since 1.4`, repeatable source-retained; processor writes `NbFx/Themes/<id>` with `owner`, `stylesheet`, `mode`, `displayName`) join discovery and selection; `mode` must be concrete (not `SYSTEM`), `displayName` is literal (blank derives from id), stylesheet is class-relative and checked on the compile classpath, `template`/bundled ids are reserved, and duplicates fail within one compilation while cross-module collisions resolve by layer order at runtime.
-- `ThemePolicy`/`ThemePolicyProvider` (`@since 1.0`; `resolve(policyId, lookup)` returns empty for zero matches and rejects null/duplicate providers) configure product defaults. `DefaultThemeManager.configure(policy)` validates default theme, shipped accents, concrete mode/default color-scheme match before mutation, seeds fresh profiles without marking policy defaults as user selections, preserves valid explicit user choices when `userSelectable=true`, and enforces defaults while rejecting `setTheme`/`setMode`/`setAccentScheme` when `userSelectable=false`.
-- Standalone `ShellApplication` requires a `ThemeManager` service, calls `install()` before `prepare()`, configures product `ThemePolicy` before frame creation, attaches the main scene, and calls `dispose()` on shutdown/rollback. Embedded shells never install or apply the application theme; a `HostTheme` applies an explicit scope to the embedded root only (see [embedded shell and host themes](30-embedded-shell-and-host-themes.md)).
+- `ThemeMode` is `SYSTEM`, `LIGHT`, or `DARK`; `Theme` instances report the effective concrete mode. Bundled selectable themes are `light` (default), `dark`, `high-contrast`, and `solarized-dark`; `template` is a non-selectable template. Accents are `default`, `teal`, `purple`, `amber`. Registered themes (`@ThemeRegistration`/`@ThemeRegistrations`, `@since 1.4`, repeatable source-retained; processor writes `NbFx/Themes/<id>` with `owner`, `stylesheet`, `mode`, `displayName`) join discovery and selection; `mode` must be concrete (not `SYSTEM`), `displayName` is literal (blank derives from id), stylesheet is class-relative and checked on the compile classpath, `template`/bundled ids are reserved, and duplicates fail within one compilation while cross-module collisions resolve by layer order at runtime. A `NbFx/Themes` layer change invalidates the registry and token caches and reapplies the active theme on the FX thread.
+- `ThemePolicy`/`ThemePolicyProvider` (`@since 1.0`; `resolve(policyId, lookup)` returns empty for zero matches and rejects null/duplicate providers) configure product defaults. The six-component record keeps the five-argument constructor (`alternateDefaultTheme=null`); the optional `alternateDefaultTheme` (`@since 1.5`) supplies the opposite-color-scheme default and must be a trimmed atomic id distinct from `defaultTheme`, with the opposite color scheme validated by `ThemeManager.configure`.
+- `DefaultThemeManager.configure(policy)` validates the default theme, shipped accents, concrete-mode/default color-scheme match, unknown alternate default, and alternate/default same-scheme conflicts before mutation; seeds fresh profiles without marking policy defaults as user selections; preserves valid explicit user choices when `userSelectable=true`; and enforces defaults while rejecting `setTheme`/`setMode`/`setAccentScheme` when `userSelectable=false`. For `SYSTEM` or an explicit concrete mode it selects the policy default matching the active scheme (`defaultTheme` or the matching `alternateDefaultTheme`); with neither matching it falls back to `defaultTheme`/brand palette. The manager follows live OS scheme changes while a policy is active, mode is `SYSTEM`, and the user has not explicitly chosen a theme; an explicit user theme is not overwritten. `setMode` also reselects the matching policy default while the theme remains policy-seeded.
+- `HostTheme.themeProperty()` (`@since 1.5`) returns a nonnull observable view of the host theme (default: a constant property holding `theme()`). The embedded shell's internal `HostThemeSupport` applies explicit `ThemeScope`s to the embedded root and shell-owned child scenes, updates them when the property changes on the FX thread (or defers via `Platform.runLater`), and closes scopes on hide/close. The host scene's stylesheets and properties remain untouched.
+- Token snapshots are parsed and cached in the background (`DefaultThemeTokens`, keyed by theme, accent, dark mode, and token stylesheet list) with a daemon `WatchService` on the user theme folder (`.css`/`.properties` create/modify/delete/overflow invalidates the cache). Theme/token layer registration changes clear derived token caches; a changed `NbFx/Themes` registry reapplies the active theme on the FX thread (or defers until the toolkit is available) so removed/added registered themes take effect. See [theme manager, themes, and scopes](31-theme-manager-themes-and-scopes.md) and [embedded shell and host themes](30-embedded-shell-and-host-themes.md).
+- Standalone `ShellApplication` requires a `ThemeManager` service, calls `install()` before `prepare()`, configures product `ThemePolicy` before frame creation, attaches the main scene, and calls `dispose()` on shutdown/rollback. Embedded shells never install or apply the application theme; a lookup `HostTheme` scopes the embedded root and its own windows/dialogs/owned popups only (see [embedded shell and host themes](30-embedded-shell-and-host-themes.md)).
 - The public token types `ThemeToken`, `ThemeTokenProvider`, `ThemeTokenRegistration`, `ThemeTokenRegistrations`, `ThemeTokenType`, and `ThemeMode` also live in `api.theme` (`@since 1.0`). `@ThemeTokenRegistration` still writes `NbFx/ThemeTokens/<id>`.
 - Internal bundled themes retain WCAG 2.1 AA 4.5:1 contrast for checked text/fill pairs, table/tree-table headers and spinner styling, and per-window install failure isolation. See [theme manager, themes, and scopes](31-theme-manager-themes-and-scopes.md) and [errors and troubleshooting](25-errors-and-troubleshooting.md#2511-contribution-renderer-action-icon-status-and-theme-failures).
 
@@ -1297,7 +1324,7 @@ public interface HostTheme { Theme theme(); }
 | `AppState`, `SessionRestorer`, static `Docking` | **Legacy implementation** | Replace with `ShellRuntime`/`DockRuntime` and stores; delete public exposure after migration. |
 | Internal `NbfxTheme` / `ThemeMenuFactory` / `ThemeTokenRegistry` (`platform.theme`, no exports) | **Legacy implementation** | `api.theme.ThemeManager`/`ThemeScope` are the public facade; remove the static engine behind them. |
 | `ActionRegistry.createScoped` / `CommandsProvider.createScoped` | **Removed** in `api.actions 2.9` | Resolve through `ActionRegistry.resolve(id, Lookup)` / `Command.forContext(Lookup)`; implement `Command.scopesToActiveDocument()` where a window's active document is preferred. |
-| `FileContextMenuContributor`, `ElementContextMenuContributor` | **Legacy** | Replace with layer references and `NodeContextMenuBuilder`. |
+| `FileContextMenuContributor`, `ElementContextMenuContributor` | **Legacy** (`itemsToCreateIn` added in `api.actions 2.11`) | Replace with layer references and `NodeContextMenuBuilder`. |
 
 ## 23.11 Explicitly absent target APIs
 

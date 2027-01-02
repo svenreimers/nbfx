@@ -20,7 +20,7 @@
 -->
 # 18. Branding, theming, status, and overlays
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 This chapter covers the application-level appearance around content: product/branding metadata,
 theme ownership, window status, detached-window chrome, and overlay placeholders. Theme API details
@@ -32,7 +32,9 @@ now live in [chapter 31](31-theme-manager-themes-and-scopes.md).
 |---|---|---|
 | Product identity/icons/styles/root classes | **Implemented** | Applied by `ProductAppearance` when a `Product` is present |
 | `ShellBranding` | **Legacy** | Behavioural hooks plus fallback identity when no product exists |
-| `ThemeManager`, `ThemeTokens`, `ThemeScope`, `HostTheme`, theme policies, `@ThemeRegistration` | **Implemented** | Public API in `api.theme` 1.4; runtime internal in `platform.theme` 1.3 |
+| `ThemeManager`, `ThemeTokens`, `ThemeScope`, live `HostTheme`, paired theme policies, `@ThemeRegistration` | **Implemented** | Public API in `api.theme` 1.5; runtime internal in `platform.theme` 1.4 |
+| Background token snapshots and cache invalidation | **Implemented** | Parsed tokens are cached by theme/accent/mode/sheets; layer and user-theme changes invalidate and reapply |
+| Live host theme scopes in embedded shells | **Implemented** | Follows `HostTheme.themeProperty()` across the embedded root, custom and detached windows, shell dialogs, and owned/relevant popups |
 | WCAG AA contrast and themed controls | **Implemented** | Bundled themes, accent overlays, table headers, spinners and text checks are tested |
 | Window status bar + registered status elements | **Implemented** | Window-level status |
 | `StatusScope` area/group/content hosts | **Target only** | Not implemented |
@@ -64,14 +66,24 @@ The standalone shell requires a `ThemeManager` service. It calls `install()` bef
 attaches the main scene, configures a product theme policy before frame creation, and calls
 `dispose()` during stop or startup rollback.
 
+With a product policy, a policy-seeded `SYSTEM` theme follows live OS color-scheme changes and
+selects the policy's matching `defaultTheme` or `alternateDefaultTheme`; explicit mode switches pick
+the matching policy default too, while an explicit user theme choice is not overwritten. Parsed
+token snapshots are cached in the background and invalidated when token/theme registrations or user
+`nbfx-themes` overlays/sidecars change; a theme-registration change also reapplies the active theme
+live.
+
 `NbfxTheme` is now an internal adapter in the non-exported `platform.theme` package. New code uses
 `api.theme.ThemeManager` and `ThemeScope`; the old static `NbfxTheme` methods are not product API.
 See [chapter 31](31-theme-manager-themes-and-scopes.md) for contracts, scopes, token parsing,
-accent schemes, declarative themes, policy semantics, and migration.
+background token caching and invalidation, accent schemes, declarative themes, paired policy
+semantics, live OS-scheme following, errors, and migration.
 
 Editor, output, popup and dialog components call `ThemeManager.attachIfInstalled(...)` and follow
-`ThemeManager.SCENE_THEME_PROPERTY`. Embedded shells remain host-themed unless a `HostTheme` applies
-an explicit scope to the embedded root; see [chapter 30](30-embedded-shell-and-host-themes.md).
+`ThemeManager.SCENE_THEME_PROPERTY`. Embedded shells remain host-themed unless a `HostTheme` provides
+live scopes; those scopes follow `HostTheme.themeProperty()` across the embedded root, custom and
+detached windows, shell dialogs, and owned/relevant popups without touching host-owned scenes or
+popups; see [chapter 30](30-embedded-shell-and-host-themes.md).
 
 ## 18.4 Contrast and control styling
 
@@ -92,7 +104,9 @@ Key guarantees:
 
 Primary tests: `ThemeContrastTest`, `ThemeSpinnerTest`, `ThemeTableHeaderTest`,
 `NbfxThemeTest`, and `NbfxThemeInstallTest` under
-`nbfx.platform.theme/test/unit/src`.
+`nbfx.platform.theme/test/unit/src`, plus `ThemeManagerTest`, `DefaultThemeTokensTest`,
+`ThemeRegistrationParityTest`, and `ThemePolicyTest` for live policy/token behavior,
+caching/invalidation, validator parity, and paired policy validation.
 
 ## 18.5 Detached and custom window chrome
 
@@ -103,7 +117,11 @@ the floating scene when the shell applies themes.
 
 Undecorated custom windows get the normal stage style but no detached title-bar chrome. Embedded
 shells pass `applyTheme=false`, so their windows/dialogs are not attached to the application theme
-manager; host scopes currently cover only the embedded root scene.
+manager. Instead, a `HostTheme` gives the embedding explicit host scopes covering the embedded root,
+custom windows (hide detaches the scope and show reapplies the current host theme), detached
+`NbfxTabPane` stages (whose scenes now also receive `NbfxTabPane.stylesheet()`), shell dialogs, and
+popups owned by or relevant to those roots; host-owned scenes and unrelated popups stay untouched.
+See [chapter 30](30-embedded-shell-and-host-themes.md).
 
 ## 18.6 Status bar
 

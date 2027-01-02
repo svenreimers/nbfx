@@ -20,7 +20,7 @@
 -->
 # 8. Layout and window composition
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 **Audience:** product developers, shell maintainers, and contributors declaring panes or layouts.
 
 ## 8.1 Status at a glance

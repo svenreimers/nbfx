@@ -20,7 +20,7 @@
 -->
 # 32. Toolbar customization
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 Tool bars are no longer fixed rows built only from `NbFx/Toolbars`. The shell supports wrapping rows,
 hidden bars, drag reordering, user-created bars, command editing, small icons, and persisted user

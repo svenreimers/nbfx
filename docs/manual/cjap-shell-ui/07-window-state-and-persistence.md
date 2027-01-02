@@ -20,7 +20,7 @@
 -->
 # 7. Window state and persistence
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 ## Behavior summary
 

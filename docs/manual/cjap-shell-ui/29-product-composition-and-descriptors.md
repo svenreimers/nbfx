@@ -20,7 +20,7 @@
 -->
 # 29. Product composition and descriptors
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 This chapter covers two related but deliberately separated layers:
 

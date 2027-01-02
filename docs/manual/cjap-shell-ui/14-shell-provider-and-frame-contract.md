@@ -20,7 +20,7 @@
 -->
 # 14 — ShellProvider and the ShellFrame contract
 
-**Baseline:** `6d8f3767df`. This chapter describes the committed implementation, not the complete CJAP target.
+**Baseline:** `08877bb6ad`. This chapter describes the committed implementation, not the complete CJAP target.
 
 | Area | Status |
 |---|---|

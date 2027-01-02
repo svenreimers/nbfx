@@ -20,7 +20,7 @@
 -->
 # 24. Annotations and layer schema
 
-**Baseline:** `6d8f3767df`.
+**Baseline:** `08877bb6ad`.
 This chapter describes what processors generate and what runtime readers actually accept. It does not substitute the target reference's intended schema for the baseline implementation.
 
 ## 24.1 Complete `NbFx` path inventory
@@ -847,10 +847,12 @@ Runtime behavior:
 - `ThemeTokenProvider` services are merged with layer entries; duplicate stylesheet URLs keep the lowest-order entry.
 - Provider exceptions, null lists, blank resources, and missing resources are isolated and logged.
 - The cached list is invalidated by changes under the token folder (or `NbFx` before that folder exists).
+- Invalidation also clears the derived parsed-token cache in `DefaultThemeTokens`. Parsed `ThemeTokens` snapshots are prefetched and cached in background `CompletableFuture`s keyed by theme id, accent scheme, dark flag and the current token stylesheet list; `DefaultTheme` prefetches in its constructor and `tokens()` joins the cached load rather than parsing CSS on the FX thread.
+- A daemon `WatchService` on the user `<userdir>/nbfx-themes` folder clears the token cache when an overlay `.css` or sidecar `.properties` file is created, modified or deleted (or on overflow), or when the watched folder changes.
 
 This schema registers CSS token defaults in the public theme API; it does not itself create `Theme`/`ThemeManager`/`ThemeScope` objects. The `@ThemeTokenRegistration` annotation and processor moved to `api.theme` (`@since 1.0`); `ThemeTokenRegistry` is an internal reader in `platform.theme` (which exports no packages).
 
-Sources: [`ThemeTokenRegistration.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeTokenRegistration.java), [`ThemeTokenRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/modules/nbfx/api/theme/processors/ThemeTokenRegistrationProcessor.java), [`ThemeTokenRegistry.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeTokenRegistry.java).
+Sources: [`ThemeTokenRegistration.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeTokenRegistration.java), [`ThemeTokenRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/modules/nbfx/api/theme/processors/ThemeTokenRegistrationProcessor.java), [`ThemeTokenRegistry.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeTokenRegistry.java), [`DefaultThemeTokens.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokens.java).
 
 ### `@ThemeRegistration` schema (declarative themes)
 
@@ -872,8 +874,9 @@ Runtime `ThemeRegistry` / `ThemeResources` behavior:
 - `ThemeRegistry` reads direct data files under `NbFx/Themes`; invalid/blank ids, `template`, ids colliding with bundled themes, missing/non-string owner or stylesheet, non-string/control-containing display name, missing/non-string/invalid/non-concrete mode, unloadable owner classes, and missing class-relative resources are logged and skipped without breaking other entries. Results sort by id.
 - A blank/missing display name derives a readable name from the id (`custom.blank` → `Custom Blank`); otherwise the declared literal is used.
 - Registered themes participate in `ThemeManager.themes()`, selection, scopes, policies and the theme menu after bundled themes, and resolve their stylesheets through the owning module loader. The registry cache is invalidated by `NbFx/Themes` file/folder/attribute changes.
-- A user overlay at `<userdir>/nbfx-themes/<id>.css` overrides only the stylesheet for that id; the registered mode and display name remain authoritative. Missing optional resources are skipped/logged; applied scenes track the theme URL so a removed registered theme's stale sheet is cleaned on reapply or theme switch.
-- `ThemeRegistrationProcessor` fails compilation for invalid ids, duplicate in-compilation ids, reserved `template`, `SYSTEM`/invalid modes, invalid paths, missing stylesheets, and control characters in display names.
+- On theme-registration invalidation, `ThemeRegistry` clears `ThemeTokenRegistry`-derived token caches (`DefaultThemeTokens.invalidateAll()`), then reapplies the active theme so scenes and menus immediately drop a removed registration's stale stylesheet and pick up a newly registered theme. Reapply runs directly when already on the FX thread, otherwise via `Platform.runLater`; without a running JavaFX toolkit the failure is ignored at FINE level. This does not require callers to invoke `NbfxTheme.reapply()` manually.
+- A user overlay at `<userdir>/nbfx-themes/<id>.css` overrides only the stylesheet for that id; the registered mode and display name remain authoritative. Missing optional resources are skipped/logged.
+- `ThemeRegistrationProcessor` fails compilation for invalid ids, duplicate in-compilation ids, reserved `template`, `SYSTEM`/invalid modes, invalid paths, missing stylesheets, and control characters in display names. Runtime `ThemeRegistrationSupport` keeps a separate validator copy because `platform.theme` cannot depend on the `api.theme` processor; `ThemeRegistrationParityTest` asserts identical id, stylesheet-path and display-name decisions across nulls, control characters and edge-case vectors so the two rules cannot drift.
 
 ```java
 @ThemeRegistration(id = "product:ocean", displayName = "Ocean",
@@ -892,7 +895,7 @@ public final class OceanThemeDeclaration {}
 </folder>
 ```
 
-Sources: [`ThemeRegistration.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeRegistration.java), [`ThemeRegistrations.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeRegistrations.java), [`ThemeRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/modules/nbfx/api/theme/processors/ThemeRegistrationProcessor.java), [`ThemeRegistry.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistry.java), [`ThemeResources.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/ThemeResources.java).
+Sources: [`ThemeRegistration.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeRegistration.java), [`ThemeRegistrations.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeRegistrations.java), [`ThemeRegistrationProcessor.java`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/modules/nbfx/api/theme/processors/ThemeRegistrationProcessor.java), [`ThemeRegistry.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistry.java), [`ThemeResources.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/ThemeResources.java), [`ThemeRegistrationSupport.java`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistrationSupport.java), [`ThemeRegistrationParityTest.java`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistrationParityTest.java).
 
 ## 24.13 Drop-handler schema
 
@@ -1008,7 +1011,7 @@ NbFx/
     demo.source.instance
 ```
 
-`Layouts` is now the live first-run composition input: a `@LayoutRegistration` is read through `LayoutRegistry`, converted by `LayoutComposition`, and used by the shell unless absent/malformed/uncomposable, in which case the legacy `WindowLayouts` fallback applies. `ThemeTokens` and `Themes` are distinct layer folders read by internal `platform.theme`; `Themes` is generated by `@ThemeRegistration` in `api.theme`. `product.yaml` is not shown here because it is a build-time descriptor, not a layer entry. See [layout composition](08-layout-and-window-composition.md), [theme manager and scopes](31-theme-manager-themes-and-scopes.md), and [migration](27-current-to-target-migration.md).
+`Layouts` is now the live first-run composition input: a `@LayoutRegistration` is read through `LayoutRegistry`, converted by `LayoutComposition`, and used by the shell unless absent/malformed/uncomposable, in which case the legacy `WindowLayouts` fallback applies. `ThemeTokens` and `Themes` are distinct layer folders read by internal `platform.theme`; `Themes` is generated by `@ThemeRegistration` in `api.theme`, and changes to either theme layer clear derived token caches (theme registration additionally reapplies the active theme). `product.yaml` is not shown here because it is a build-time descriptor, not a layer entry. See [layout composition](08-layout-and-window-composition.md), [theme manager and scopes](31-theme-manager-themes-and-scopes.md), and [migration](27-current-to-target-migration.md).
 
 ## 24.15 Processor failure versus runtime skip
 
@@ -1017,7 +1020,7 @@ NbFx/
 | Annotation processing | Invalid ids, duplicates, wrong contribution/action/drop/multi-view types, missing constructors, invalid MIME types/IDs, invalid layout XML/bundle keys, invalid `@ThemeRegistration` id/mode/path/missing stylesheet/display name, unsafe file ids fail compilation with `LayerGenerationException`. |
 | Region/profile/contribution/action reference discovery | Malformed entry is logged and skipped; other entries continue. |
 | Layout registry | Malformed layout/area/group is logged and skipped; other catalog entries continue. |
-| Theme token/theme registry | Malformed token/theme registration is logged and skipped; invalid/reserved/bundled-colliding themes and unresolvable resources are ignored; other themes continue and the cache invalidates on layer changes. |
+| Theme token/theme registry | Malformed token/theme registration is logged and skipped; invalid/reserved/bundled-colliding themes and unresolvable resources are ignored; other themes continue. Layer changes clear derived token caches; theme-registration changes also reapply the active theme on the FX thread (deferred with `Platform.runLater` off it, ignored without a toolkit). |
 | Legacy view/pane/layout discovery | Usually logs and skips or falls back to the documented default; behavior varies by reader as tabled above. Unknown pane capabilities are logged individually and ignored. |
 | Standalone layout-node snapshot | Malformed XML is `IOException`; version/root/duplicate/limits/model failures are `IllegalArgumentException`; nothing is registered. |
 | Layer instantiation | Broken class/constructor logs once and yields no instance. |

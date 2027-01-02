@@ -34,9 +34,11 @@ multiview editor-tab host (`MultiViewTab`/`SourceElement`), the Window-menu open
 
 Status: **Implemented** shell composition, per-shell content ownership, schema-2 session
 persistence, a bounded window-manager undo history with top-only edits, multiview editor tabs/Source
-tool bars, and executable programmatic docking-policy checks; **Partial** unified runtime, complete
-multi-window ownership, per-window frame chrome, and the three-fact focus model; **Legacy** static
-docking/tab/session integration; **Target only** the `ShellRuntime` owner and owner-close cascade.
+tool bars, executable programmatic docking-policy checks, live observable host-theme scopes for
+embedded shells, and landed execution/terminal/template/wizard services; **Partial** unified
+runtime, complete multi-window ownership, per-window frame chrome, and the three-fact focus model;
+**Legacy** static docking/tab/session integration; **Target only** the `ShellRuntime` owner and
+owner-close cascade.
 
 ## Runtime ownership
 
@@ -160,6 +162,7 @@ content.
 | `DetachedWindowChrome` | Minimal drag/close/resize chrome installed on undecorated detached stages. | A full per-window shell frame or region host. |
 | `WindowActivation` | Consistent public-handle show behavior: de-iconify if needed, `show()`, `toFront()`, `requestFocus()`. | Logical selection or group tracking; those belong to `FocusController`. |
 | `ExternalDrop` / `FileDragAndDrop.localFilesFrom` | Neutral drag payload adaptation and local-file extraction for testable routing. | Drop-handler ownership, policy decisions, or content opening. |
+| `HostThemeSupport` (embedded shell) | Tracks `HostTheme.themeProperty()` on the FX thread and owns explicit `ThemeScope`s for the embedded root, its custom/floating windows, detached stages, shell dialogs and popups owned by shell windows/nodes; updates live scopes through `setTheme`, closes them on hide/dispose, reapplies on show, and releases everything on embedding close. | Host scene stylesheets/properties; standalone application theming; popups owned outside a shell window/scoped root. |
 | `DefaultContentManager` | Open content by `ContentId`, active-content property, `activate(ContentId)` selection updates, close/dispose calls. | Multiple instances of one `ContentId`; content-state persistence; tab order or window placement. |
 | `AppState` | Preferences snapshots for toolbars/editor settings (including `editor.indentation`)/introduced views/project-tree hooks; serialized legacy pane layout with detached v1 sidecar options; custom-window v1 live-state descriptors, payloads and layout generations; remembered custom bounds. | The window system's schema-2 session; generic content payloads; a unified transaction. |
 | `SessionRestorer` | FX-thread capture/restore of legacy panes, tabs (`EDITOR`/`VIEW`/`DOCUMENT`), detached windows, editor view state, startup views, stable detached identities, session-entry overrides, custom-window provider restore, and multiview element selection; completion callback runs when layout is applied (not focus-settled), exceptions are logged, and focus is still requested. | `WindowStateStore`; generic content factories; `ContentStateStore`; independent per-shell dock access. |
@@ -262,6 +265,15 @@ This is a simplified source-level view, not a replacement for `nbproject/project
 module list, friend packages, and target differences are in
 [module map and dependencies](03-module-map-and-dependencies.md).
 
+Landed extension modules sit beside this core graph rather than inside the shell runtime:
+`api.execution` 1.1 / `platform.execution` provide process execution (pipes and platform
+pseudo-terminals), `api.terminal` 1.1 / `platform.terminal` add the Terminal view and
+run-in-terminal service, `api.templates` 1.0 / `platform.templates` expose NetBeans configuration
+templates, and `api.wizard` 1.2 / `platform.wizard` provide the wizard API and themed dialog.
+`platform.shell` does not depend on these modules; product/IDE modules consume them, and the
+Projects/Files trees reach the New menu only through `FileContextMenuContributor.itemsToCreateIn`
+(`api.actions` 2.11).
+
 ## Ownership, threading, and disposal rules
 
 | Concern | Rule at this baseline |
@@ -277,7 +289,8 @@ module list, friend packages, and target differences are in
 | Custom bounds/descriptors | Bounds are flushed on hide/close; descriptors are v1 live-state only (visibility, bounds, remember-bounds, payload/layout generation counts) and are written as one generation during `captureCustomWindows`, on the FX thread. Provider current options supply presentation on restore. A non-`HIDE` close or `dispose()` removes the descriptor; a `HIDE` close/hide keeps the live handle, content and descriptor (saving bounds) for later restore. Capture before restore preserves stored descriptors. |
 | Shutdown cleanup | Normal coordinator cleanup runs on a `CompletableFuture` worker; `stop()` fallback may run it synchronously on the FX thread. |
 | Frame disposal | `ShellApplication` closes the frame, then the runtime region host, then the shell command resolver. Region disposal is idempotent. |
-| Theme lifecycle | Standalone `ShellApplication` requires `ThemeManager`, installs it before `prepare()`, configures any product `ThemePolicy` before frame creation, attaches the main scene, and disposes it at stop/failure. `ThemeManager.install()` is idempotent; per-window failures are logged/isolated; `dispose()` clears policy and tracked scene/dialog attachments. Embedded shells do not install the manager; an optional `HostTheme` creates an explicit scope on the embedded root. |
+| Theme lifecycle | Standalone `ShellApplication` requires `ThemeManager`, installs it before `prepare()`, configures any product `ThemePolicy` before frame creation, attaches the main scene, and disposes it at stop/failure. `ThemeManager.install()` is idempotent; per-window failures are logged/isolated; `dispose()` clears policy and tracked scene/dialog attachments. Embedded shells do not install the manager. When the lookup publishes a `HostTheme`, `HostThemeSupport` creates explicit `ThemeScope`s for the embedded root, custom/floating windows, detached `NbfxTabPane` stages, shell dialogs and popups owned by shell windows or scoped roots. It observes `HostTheme.themeProperty()` (default: constant property holding `theme()`); each change updates all live scopes with `ThemeScope.setTheme` on the FX thread, scopes close on hide/dispose and reapply the current host theme on show, and embedding close releases all scopes/listeners. Host scene stylesheets/properties stay untouched; without a `HostTheme` embedded content remains theme-neutral. See [chapter 18](18-branding-theming-status-and-overlays.md), [chapter 30](30-embedded-shell-and-host-themes.md), and [chapter 31](31-theme-manager-themes-and-scopes.md). |
+| Theme policy and tokens | `ThemePolicy` validates an optional `alternateDefaultTheme` (unknown/default-same/wrong-scheme alternates fail before mutation) and selects the policy default matching `SYSTEM` or a concrete mode; while the theme is policy-seeded the manager follows live OS scheme changes until the user explicitly chooses a theme. `platform.theme` prefetches and caches resolved token snapshots in the background keyed by theme, accent, mode and current token stylesheet list; a daemon `WatchService` on the user `nbfx-themes` folder invalidates on `.css`/`.properties` changes, token/theme layer invalidation clears the derived cache, and `ThemeRegistry` invalidation reapplies the active theme on the FX thread (deferred via `Platform.runLater` off it, ignored without a toolkit). |
 | Runtime disposal | `DockRuntime.dispose()` unsubscribes/disposes slides, clears minimized availability, clears `Docking.active` when it names this runtime, and nulls area/slides/composition/windowManager references. It does not close tabs/content. |
 | Global publication | `ShellWindowProviderService` is set after the window is usable and cleared in `stop()`. `OnUiReady` tasks therefore see the current shell. |
 
@@ -291,7 +304,10 @@ module list, friend packages, and target differences are in
   rollback block.
 - `ThemeManager.install()` failures roll back and propagate before `prepare()`; a product theme-policy
   failure disposes theme installation and unbinds content lifecycles. Per-window theme failures are
-  logged and isolated.
+  logged and isolated. Embedded `HostTheme` failures (null theme, null/non-null-returning property,
+  missing `ThemeManager`, invalid theme resources) roll back the open cleanly. A later
+  `themeProperty()` change to null is logged while the current host theme is kept; a scope update
+  failure is logged per scope without stopping other scopes.
 - Region renderer/contribution failures are generally logged and isolated by
   `DefaultShellRegionHost`; duplicate mounts, wrong-thread calls, and invalid DOCK roots fail fast.
 - `WindowSystem` phase violations throw `IllegalStateException`. Listener exceptions are not
@@ -321,8 +337,11 @@ application-scoped owner. The baseline instead has:
   unified multi-window shutdown;
 - multiview editor tabs with a Source tool bar and public narrow-dock view controls, plus a dynamic
   Window-menu window list; and
-- static tab/theme/current-window state, with AA-contrast themes and per-window theme failure
-  isolation.
+- static tab/theme/current-window compatibility state, alongside live host-theme scopes, token
+  cache invalidation, and AA-contrast themes with per-window theme failure isolation.
+
+The execution, terminal, template, and wizard modules are separate platform services rather than
+parts of the `ShellRuntime` ownership graph.
 
 IDE-side adjacent modules (`api.diff` 1.1, `api.vcs` 1.0 and `ide.diff`) sit outside this
 platform-only dependency subgraph and are catalogued in [module map and dependencies](03-module-map-and-dependencies.md).
@@ -377,7 +396,16 @@ Code against public handles (`ShellWindow`, `WindowManager`, `WindowSystem`, `Sh
 - [ShellCommandsProviderTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java)
 - [SessionRestorerTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SessionRestorerTest.java)
 - [AppStateEditorSettingsTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/AppStateEditorSettingsTest.java)
+- [HostTheme.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/HostTheme.java)
+- [ThemeManager.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeManager.java)
+- [ThemePolicy.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemePolicy.java)
+- [HostThemeSupport.java](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/HostThemeSupport.java)
+- [DefaultThemeTokens.java](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokens.java)
+- [ThemeRegistry.java](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistry.java)
 - [ThemeContrastTest.java](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeContrastTest.java)
+- [ThemeRegistrationParityTest.java](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistrationParityTest.java)
+- [DefaultThemeTokensTest.java](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokensTest.java)
+- [ShellEmbeddingTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellEmbeddingTest.java)
 
 Continue with [module map and dependencies](03-module-map-and-dependencies.md),
 [startup](04-appshell-startup.md), [shutdown](05-appshell-shutdown.md),

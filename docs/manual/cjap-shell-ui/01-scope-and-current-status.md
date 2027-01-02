@@ -23,9 +23,12 @@
 ## What this manual describes
 
 This manual describes the CJAP shell/UI code at documentation baseline commit
-`6d8f3767df` (`main`: CJAP shell and output contracts). It covers the implemented
+`08877bb6ad` (`main`: live theme, execution, terminal, templates and test updates). It covers the implemented
 application shell, `WindowSystem`, docking/window handles, shell frames and chrome, content
-lifecycle, and the persistence paths that actually run at this baseline.
+lifecycle, and the persistence paths that actually run at this baseline. It also summarizes the
+landed extension services around the shell: `api.execution`/`platform.execution`,
+`api.terminal`/`platform.terminal`, `api.templates`/`platform.templates`, and
+`api.wizard`/`platform.wizard`.
 
 The governing sources are:
 
@@ -87,8 +90,16 @@ uncommitted work are outside this baseline.
    disposing shell resources. Both paths persist the full live-window session.
 9. **Main UX integrations are wired.** Editor tabs use `MultiViewTab`/`SourceElement` where a file
    has extra multiview elements, `ViewToolBar`/`ViewTabPane` keep narrow views usable, the Window
-   menu lists open windows via `WindowListMenuFactory`, and bundled themes meet AA contrast with
-   per-window failure isolation.
+   menu lists open windows via `WindowListMenuFactory`, the Projects/Files trees receive their New
+   menu through `FileContextMenuContributor.itemsToCreateIn`, and bundled themes meet AA contrast
+   with per-window failure isolation.
+10. **Theme ownership is split between standalone and embedded shells.** The standalone shell
+    installs `ThemeManager`, configures any product `ThemePolicy` and attaches the main scene. An
+    embedded shell does not install the manager; when its lookup publishes a `HostTheme`, explicit
+    scopes theme the embedded root, custom/floating windows, detached stages, shell dialogs and
+    popups owned by shell windows or nodes, follow `HostTheme.themeProperty()` live and release on
+    hide/dispose or embedding close. Parsed theme tokens are cached in the background and
+    invalidated by token/theme layer changes or a watcher on the user `nbfx-themes` folder.
 
 ## Current status by area
 
@@ -133,7 +144,10 @@ uncommitted work are outside this baseline.
 | Owner-close propagation and unified multi-window close policy | **Target only** | Individual handle policies and commands exist, but closing MAIN does not yet apply a policy cascade to owned windows, and there is no unified multi-window shutdown state machine. |
 | Anchored HUD `OverlayHost` | **Target only** | The visual shell `OVERLAY` region exists, but it is not the target anchored overlay model. |
 | Bundled theme contrast and failure isolation | **Implemented** | Bundled theme text pairs meet AA contrast (4.5:1); table/tree-table column headers are themed; a window that fails to theme is logged and isolated from the others; theme disposal clears scenes and attempts both listener removals. |
-| `api.theme`, `ThemeManager`, `ThemeScope`, nested theme policy | **Implemented** | The public theme API is in `api.theme` 1.4; `platform.theme` is internal and exports no packages. Standalone shell owns install/dispose and product policy; embedded hosts use explicit `ThemeScope`/`HostTheme`. Remaining target work is mainly `platform.design`, `api.plugins`, overlays and full per-window theming of embedded auxiliary scenes. |
+| `api.theme`, `ThemeManager`, `ThemeScope`, nested theme policy | **Implemented** | The public theme API is in `api.theme` 1.5; `platform.theme` 1.4 is internal and exports no packages. Standalone shell owns install/dispose and product policy; embedded hosts use explicit `ThemeScope`/`HostTheme`, whose `themeProperty()` is observable for live host-theme changes; `ThemePolicy` supports paired `defaultTheme`/`alternateDefaultTheme` defaults and live OS-scheme following while policy-seeded. See [chapter 18](18-branding-theming-status-and-overlays.md), [chapter 30](30-embedded-shell-and-host-themes.md), and [chapter 31](31-theme-manager-themes-and-scopes.md). Remaining target work is mainly `platform.design`, `api.plugins`, and anchored overlays. |
+| Live `HostTheme` scopes | **Implemented** | An embedded shell applies the lookup `HostTheme` through explicit scopes on the embedded root, custom/floating windows, detached stages, shell dialogs, and popups whose owner window is a shell window or owner node lies in a scoped root. `HostTheme.themeProperty()` changes update every active scope; scopes close on hide/dispose and reapply on show; embedding close releases all scopes and listeners. Host scene stylesheets/properties stay untouched. |
+| Theme token cache, watcher, and registration recovery | **Implemented** | `DefaultThemeTokens` prefetches/caches resolved token snapshots in the background keyed by theme, accent, mode and token stylesheet list; a daemon `WatchService` on the user `nbfx-themes` folder invalidates on `.css`/`.properties` changes; `ThemeTokenRegistry`/`ThemeRegistry` invalidation clears derived token caches, and `ThemeRegistry` invalidation reapplies the active theme on the FX thread (or defers off it) so changed registrations take effect immediately. |
+| Execution, terminal, templates, and wizard modules | **Implemented** | `api.execution` 1.1 + `platform.execution` start processes on pipes or platform pseudo-terminals (POSIX PTY on macOS/Linux, ConPTY on Windows); `api.terminal` 1.1 + `platform.terminal` provide the Terminal view, settings and run-in-terminal service; `api.templates` 1.0 + `platform.templates` list/create NetBeans configuration templates; `api.wizard` 1.2 + `platform.wizard` provide the wizard API and dialog with steps, messages and dynamic pages. The New File UI and Projects/Files trees consume these through their own modules and `FileContextMenuContributor`. |
 
 ## Names that must not be conflated
 
@@ -216,6 +230,22 @@ uncommitted work are outside this baseline.
 - [DockUndoTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/DockUndoTest.java)
 - [CustomWindowStateTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/CustomWindowStateTest.java)
 - [ShellCommandsProviderTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellCommandsProviderTest.java)
+- [HostTheme.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/HostTheme.java)
+- [ThemeManager.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeManager.java)
+- [ThemePolicy.java](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemePolicy.java)
+- [HostThemeSupport.java](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/HostThemeSupport.java)
+- [DefaultThemeTokens.java](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokens.java)
+- [ThemeRegistry.java](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistry.java)
+- [ShellEmbeddingTest.java](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellEmbeddingTest.java)
+- [DefaultThemeTokensTest.java](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokensTest.java)
+- [ThemeRegistrationParityTest.java](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistrationParityTest.java)
+- [ExecutionService.java](../../../nbfx-platform/nbfx.api.execution/src/org/netbeans/api/nbfx/execution/ExecutionService.java)
+- [TerminalService.java](../../../nbfx-platform/nbfx.api.terminal/src/org/netbeans/api/nbfx/terminal/TerminalService.java)
+- [TemplateRegistry.java](../../../nbfx-platform/nbfx.api.templates/src/org/netbeans/api/nbfx/templates/TemplateRegistry.java)
+- [TemplateCreator.java](../../../nbfx-platform/nbfx.api.templates/src/org/netbeans/api/nbfx/templates/TemplateCreator.java)
+- [Wizard.java](../../../nbfx-platform/nbfx.api.wizard/src/org/netbeans/api/nbfx/wizard/Wizard.java)
+- [WizardPanel.java](../../../nbfx-platform/nbfx.api.wizard/src/org/netbeans/api/nbfx/wizard/WizardPanel.java)
+- [WizardMessage.java](../../../nbfx-platform/nbfx.api.wizard/src/org/netbeans/api/nbfx/wizard/WizardMessage.java)
 
 ## Current versus target
 
@@ -225,9 +255,11 @@ manager, view manager, theme manager, and focus controller; `WindowStateStore` o
 versioned session store, a session-aware sink, restored MAIN/secondary profiles, provider-based
 custom-window restore with current product options, an internal focus controller with active-group
 ownership, live pane capabilities, enforced programmatic docking policies, multiview editor tabs
-with Source tool bars, a Window-menu window list with Close Other, and AA-contrast themes. It still
-lacks the unified runtime, the named `WindowStateStore`/public `WindowSystem.snapshot()`, full
-per-window frame/region chrome, owner-close cascade, the complete three-fact focus model, and a
-single atomic persistence transaction across session, sidecars and content payloads. Use the
-current APIs above when coding against this baseline; use the ADR/reference only when planning
-migration.
+with Source tool bars, a Window-menu window list with Close Other, live observable host-theme
+scopes for embedded roots/windows/dialogs/owned popups, background token caching with user-theme
+watch invalidation, and AA-contrast themes. The baseline also carries the execution, terminal,
+template, and wizard platform services described in the module map. It still lacks the unified
+runtime, the named `WindowStateStore`/public `WindowSystem.snapshot()`, full per-window
+frame/region chrome, owner-close cascade, the complete three-fact focus model, and a single atomic
+persistence transaction across session, sidecars and content payloads. Use the current APIs above
+when coding against this baseline; use the ADR/reference only when planning migration.

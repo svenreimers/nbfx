@@ -20,7 +20,7 @@
 -->
 # 12. Floating and redocking
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 **Audience:** product code detaching content/groups and shell maintainers changing detached-window lifecycle.
 

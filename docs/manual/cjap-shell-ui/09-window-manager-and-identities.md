@@ -20,7 +20,7 @@
 -->
 # 9. WindowManager and identities
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 **Audience:** product code that locates, selects, moves, attaches, or closes docked content.
 
 ## 9.1 Status at a glance

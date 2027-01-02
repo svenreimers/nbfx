@@ -20,7 +20,7 @@
 -->
 # 34. Explorer model and NodeView
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 The toolkit-free explorer model landed in `api.nodes` 1.1, the renderer contract in
 `api.views` 1.14, and the first JavaFX implementation in `platform.nodes`.

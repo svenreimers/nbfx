@@ -25,7 +25,7 @@ This manual explains the WindowSystem, AppShell, docking, window, theme, and chr
 test authors who need to use or extend the nbfx application framework without importing platform
 implementation types.
 
-**Documentation baseline:** commit `6d8f3767df` (`main`: CJAP shell and output contracts).
+**Documentation baseline:** commit `08877bb6ad` (`main`: live theme, execution, terminal, templates and test updates).
 The manual describes that committed branch state. Later or uncommitted work is outside its baseline.
 
 The existing [CJAP target reference](../../reference/cjap-shell-ui.md) describes the intended end state.
@@ -55,11 +55,17 @@ explicitly rather than presenting a planned API as available.
 - The product layout now drives first-run composition: `WindowCompositionResolver` resolves the
   product's `LayoutSpec` (or neutral `PlatformLayout`) from `LayoutRegistry` and converts it through
   `LayoutComposition`; the legacy `WindowLayouts` tree is only the fallback.
-- Themes are public through `api.theme`: `ThemeManager`, `Theme`, `ThemeTokens`, `ThemeScope`,
-  `ThemePolicy`, and `@ThemeRegistration`. The standalone shell owns `ThemeManager.install/dispose`;
-  embedded shells remain host-themed unless a `HostTheme` supplies an explicit scope.
+- Themes are public through `api.theme` 1.5: `ThemeManager`, `Theme`, `ThemeTokens`, `ThemeScope`,
+  `ThemePolicy` (including paired light/dark defaults), and `@ThemeRegistration`. The standalone
+  shell owns `ThemeManager.install/dispose` and product policy; embedded shells remain host-themed
+  unless a `HostTheme` supplies `themeProperty()` (a constant snapshot of `theme()` by default).
+  A published host theme is applied through explicit scopes across the embedded root, custom and
+  floating windows, detached stages, shell dialogs, and popups owned by shell windows or nodes;
+  those scopes follow host theme changes live without touching the host scene.
 - `ShellEmbedding` mounts the complete AppShell inside a host-owned JavaFX root without creating a
-  Stage, installing an application theme, or persisting a session.
+  Stage, installing an application theme, or persisting a session. With a `HostTheme` in the
+  embedding lookup, the root and its own windows, detached stages, dialogs and owned popups receive
+  live scoped theming; the host scene remains untouched.
 - Tool bars are customizable at runtime: users can toggle bars, choose small icons, reorder, add or
   remove commands, and create their own bars through `ToolBarContainer`, `ToolBarCustomizer`, and
   the View > Toolbars menu.
@@ -98,11 +104,24 @@ explicitly rather than presenting a planned API as available.
   `DockRequest`, and `DockResult` now live in `api.docking`; `platform.workspace` was renamed to
   `platform.docking`. Policy target areas use logical `api.layout.PaneRole` values and `DockRoles`
   maps them to the runtime panes (`nbfx:editor`, `nbfx:explorer` in the neutral layout).
-- **Theme API and scoped theming.** `api.theme` provides `ThemeManager`, `Theme`, typed
-  `ThemeTokens`, `ThemeScope`, `ThemePolicy`/provider, `HostTheme`, and repeatable
-  `@ThemeRegistration`; `platform.theme` keeps the runtime internal. Product theme policies are
-  configured before frame creation, and embedded shells apply host themes only to the embedded
-  root.
+- **Theme API, live host themes, and scoped theming.** `api.theme` 1.5 provides `ThemeManager`,
+  `Theme`, typed `ThemeTokens`, `ThemeScope`, `ThemePolicy`/provider, `HostTheme` and repeatable
+  `@ThemeRegistration`; `platform.theme` 1.4 keeps the runtime internal. `HostTheme.themeProperty()`
+  is observable (its default is a constant snapshot of `theme()`), and `ThemePolicy` gained an
+  optional `alternateDefaultTheme` so policy defaults can pair light and dark themes and follow
+  live OS scheme changes until the user explicitly chooses a theme. Embedded shells apply a
+  published host theme as explicit scopes on the embedded root, custom/floating windows, detached
+  stages, shell dialogs and popups owned by shell windows or nodes; `ThemeScope.setTheme` updates
+  every live scope, scopes close on hide/dispose and reapply on show, and embedding close releases
+  them all while leaving host scene styles and properties untouched.
+- **Theme token cache and registration recovery.** `platform.theme` prefetches and caches parsed
+  token snapshots in the background keyed by theme, accent, mode and the active token stylesheet
+  list. A daemon `WatchService` on the user `nbfx-themes` folder invalidates the cache when an
+  overlay `.css` or sidecar `.properties` changes; token/theme layer invalidation also clears the
+  derived cache, and `ThemeRegistry` invalidation reapplies the active theme on the FX thread
+  (deferring with `Platform.runLater` off it) so added or removed registered themes take effect
+  immediately. Processor and runtime theme-registration validators are held to identical
+  decisions by `ThemeRegistrationParityTest`.
 - **Product composition and layout registry.** Product metadata is published through
   `ShellContext.product()`, drives title/icons/styles/root classes, theme policy and layout
   selection. `WindowCompositionResolver` + `LayoutComposition` turn the selected `LayoutSpec` into
@@ -116,7 +135,16 @@ explicitly rather than presenting a planned API as available.
   user bars (`user.N`), small toolbar icons, and persisted arrangement/visibility/item edits.
 - **Actions and context scoping.** `Command.getCategory()` groups toolbar commands;
   `Command.scopesToActiveDocument()` and live `Lookup` resolution replace the removed
-  `createScoped(...)` APIs; `ActionIds.OUTPUT_FILTER` is registered.
+  `createScoped(...)` APIs; `ActionIds.OUTPUT_FILTER` is registered. `api.actions` 2.11 adds
+  `FileContextMenuContributor.itemsToCreateIn(FileObject)`; the Projects and Files trees ask
+  contributors for their New menu and placement rules without depending on templates or wizards.
+- **Execution, terminal, templates, and wizards.** `api.execution` 1.1 / `platform.execution` start
+  processes on pipes or pseudo-terminals (JDK POSIX PTY on macOS/Linux, ConPTY on Windows).
+  `api.terminal` 1.1 / `platform.terminal` provide the dockable Terminal view, settings/options and
+  run-in-terminal service. `api.templates` 1.0 / `platform.templates` list and create NetBeans
+  configuration templates, `api.wizard` 1.2 / `platform.wizard` provide the wizard contract and
+  themed dialog with steps, messages and pages that depend on earlier pages, and the New File
+  integration uses these services through its own contributor.
 - **Content sources and explorer models.** `ContentSource`, `SourceHandler`, `SourceRouter`, and
   `ContentManager.open(ContentSource)` define source routing. `api.nodes` supplies `NodeModel`,
   `ChildrenModel`, `ChildFactory`, and `ExplorerContext`; `api.views` adds `NodeView` and the
@@ -139,9 +167,10 @@ explicitly rather than presenting a planned API as available.
 | Create a custom window | [Main, custom, and multiwindow handles](13-main-custom-and-multiwindow-handles.md) |
 | Provide a custom shell | [ShellProvider and ShellFrame](14-shell-provider-and-frame-contract.md) |
 | Add chrome contributions | [Shell regions](15-shell-regions-and-contributions.md), [profiles](16-chrome-profiles.md) |
-| Add menus/toolbars/actions | [Actions and surfaces](17-actions-menus-toolbars-and-ribbons.md), [toolbar customization](32-toolbar-customization.md) |
-| Use themes or scoped theming | [Theme manager, themes, and scopes](31-theme-manager-themes-and-scopes.md) |
+| Add menus/toolbars/actions or New menu/context-menu contributions | [Actions and surfaces](17-actions-menus-toolbars-and-ribbons.md), [toolbar customization](32-toolbar-customization.md) |
+| Use themes or scoped theming | [Theme manager, themes, and scopes](31-theme-manager-themes-and-scopes.md), [branding/theming](18-branding-theming-status-and-overlays.md), [embedded host themes](30-embedded-shell-and-host-themes.md) |
 | Compose a product or embed the shell | [Product composition](29-product-composition-and-descriptors.md), [embedded shell](30-embedded-shell-and-host-themes.md) |
+| Run processes, open terminals, or use templates/wizards | [Module map and dependencies](03-module-map-and-dependencies.md), [actions and menus](17-actions-menus-toolbars-and-ribbons.md) |
 | Route content sources or render explorer models | [Content sources](33-content-sources-and-routing.md), [explorer and NodeView](34-explorer-model-and-nodeview.md) |
 | Register declarative metadata | [Annotations and layer schema](24-annotations-and-layer-schema.md) |
 | Test a change | [Testing, build, and conformance](26-testing-build-and-conformance.md) |

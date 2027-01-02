@@ -20,7 +20,7 @@
 -->
 # 10. Docking requests and policies
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 **Audience:** contributors implementing programmatic docking, policy providers, and request-based UI commands.
 
 ## 10.1 Status at a glance

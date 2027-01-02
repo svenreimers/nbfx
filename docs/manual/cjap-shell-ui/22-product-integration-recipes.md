@@ -20,7 +20,7 @@
 -->
 # 22. Product integration recipes
 
-These recipes use APIs available at baseline `6d8f3767df`. They deliberately call out where a recipe
+These recipes use APIs available at baseline `08877bb6ad`. They deliberately call out where a recipe
 is a current integration technique rather than the completed CJAP product model. Product code should
 import public API/SPI and JavaFX types, not `org.netbeans.modules.nbfx.platform.*` implementation
 types.
@@ -35,7 +35,7 @@ Navigation: [previous: threading, focus, and accessibility](21-threading-focus-a
 | Neutral default shell with no application subclass | **Implemented** | `ShellAppProvider` selects `ShellApplication`; zero `ShellProvider`s select `DefaultShellFrame`. |
 | Product metadata through one `ProductProvider` | **Implemented** | Immutable validated metadata; duplicate/null/zero resolution rules. |
 | Product-driven main chrome profile through `ChromeProfilePolicyProvider` | **Implemented** | Selected before frame creation, including a restored profile id; mandatory matching policy when a product exists. |
-| Product identity/icons/style/theme/layout/shell ids driving the whole runtime | **Target only** | Generic shell startup consumes only `chromeProfilePolicyId`; the other ids are metadata in this baseline. |
+| Product identity/icons/style/theme/layout/shell ids | **Implemented** (shell id metadata) | Product metadata drives base title, window icons, scene stylesheets and root style classes; `themePolicyId` resolves and configures a `ThemePolicy` before frame creation; `layoutId` selects a `LayoutSpec` with neutral fallback; `chromeProfilePolicyId` selects the main profile; `shellId` remains metadata while `ShellProvider` count selects the frame. |
 | Declarative region/contribution/profile/action registration | **Implemented** | Annotation processors emit layer metadata; default frame mounts applicable main-window regions. |
 | Startup views through `@ViewRegistration` + `ViewProvider` service | **Legacy** | Existing view-area/window-system defaults and one-time introduction behavior. |
 | API-only custom `ShellProvider`/`ShellFrame` | **Implemented** | Exactly one provider; runtime host and exact DOCK root required; rollback on invalid composition. |
@@ -50,6 +50,8 @@ Navigation: [previous: threading, focus, and accessibility](21-threading-focus-a
 | Focus/action context observation | **Implemented** | `ActiveWindowContext` exposes active window/group/open windows; global context carries `WindowId`/`DockGroupId`; custom content publishes `LookupComponent`. Active generic content follows active-pane selection. |
 | Views, editor tabs, multi-view elements and split editors | **Implemented** | `ViewContent` is `SESSION_ONLY` with deterministic `_hex` id (not fully injective); `ViewToolBar`/`ViewTabPane` keep view sizes; `@MultiViewElementRegistration`/`MultiViewElement` and `ContentManager.openElement` power multi-view tabs; fileless `DOCUMENT` restore uses `SavedDocument`/`DocumentRestorer`. |
 | Theme tokens, WCAG contrast, common controls | **Implemented** | Accent-text/on-accent, changed-file neutral and diff tokens; AA-tested bundled themes; themed table headers/spinners/`TextArea` scrollbars/selected tabs; test recipes below. |
+| Live host theming in an embedded shell | **Implemented** | `HostTheme.themeProperty()` (`api.theme` 1.5) drives explicit scopes on the embedded root, custom/floating windows, detached stages, shell dialogs and popups owned by shell windows/nodes; scopes follow live changes and close/reapply with lifecycle. `platform.theme` 1.4 caches parsed tokens in the background and watches user theme changes. |
+| Execution, terminal, templates, wizards, and New menu | **Implemented** | Platform services `api.execution` 1.1/`platform.execution`, `api.terminal` 1.1/`platform.terminal`, `api.templates` 1.0/`platform.templates`, and `api.wizard` 1.2/`platform.wizard`; `api.actions` 2.11 `FileContextMenuContributor.itemsToCreateIn` lets `NewFileMenuContributor` supply the trees' New menu. |
 | Standalone layout-node XML snapshots | **Implemented** | `LayoutXml.readNode`/`writeNode` round-trip a `LayoutNode` without registry resolution. |
 | Generic content persistence/source routing | **Target only** | `ContentStateStore` is not wired; generic manager accepts ready-made content only. |
 
@@ -213,9 +215,11 @@ omits it. Prefer startup registration or a user action for a persistent default.
 ## 22.4 Recipe: `ProductProvider` + `ChromeProfilePolicyProvider`
 
 A product provider is optional, but once registered it changes startup validation: its
-`chromeProfilePolicyId` must resolve to exactly one policy. The following is a complete metadata/policy
-pair using current constructors. Put the two public service classes in separate compilation units
-(`ExampleProductProvider.java` and `ExampleChromePolicyProvider.java`).
+`chromeProfilePolicyId` must resolve to exactly one policy and its `themePolicyId` must resolve to
+exactly one `ThemePolicyProvider`. The following is a complete metadata/policy/theme-policy set
+using current constructors. Put the three public service classes in separate compilation units
+(`ExampleProductProvider.java`, `ExampleChromePolicyProvider.java`, and
+`ExampleThemePolicyProvider.java`).
 
 ```java
 package example.product;
@@ -227,6 +231,9 @@ import org.netbeans.api.nbfx.product.*;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicy;
 import org.netbeans.api.nbfx.shell.ChromeProfilePolicyProvider;
 import org.netbeans.api.nbfx.shell.WindowKind;
+import org.netbeans.api.nbfx.theme.ThemeMode;
+import org.netbeans.api.nbfx.theme.ThemePolicy;
+import org.netbeans.api.nbfx.theme.ThemePolicyProvider;
 import org.openide.util.lookup.ServiceProvider;
 
 @ServiceProvider(service = ProductProvider.class)
@@ -236,7 +243,7 @@ public final class ExampleProductProvider implements ProductProvider {
             new ProductIdentity("example", "Example", "1.0", null, null, null, null),
             new ProductIcons(List.of(), null, List.of()),
             new ProductStyle(List.of(), List.of(), List.of()),
-            "theme.default",       // metadata; not selected by generic shell startup
+            "theme.default",       // resolves ExampleThemePolicyProvider before frame creation
             "example.default",     // selects LayoutRegistry LayoutSpec when registered; neutral fallback otherwise
             "shell.default",       // metadata; ShellProvider count selects the actual frame
             "example.chrome",      // consumed by ShellApplication.selectMainProfile
@@ -258,6 +265,17 @@ public final class ExampleChromePolicyProvider implements ChromeProfilePolicyPro
 
     @Override public ChromeProfilePolicy policy() { return POLICY; }
 }
+
+@ServiceProvider(service = ThemePolicyProvider.class)
+public final class ExampleThemePolicyProvider implements ThemePolicyProvider {
+
+    // api.theme 1.5 optional alternateDefaultTheme pairs light/dark policy defaults.
+    private static final ThemePolicy POLICY = new ThemePolicy(
+            "theme.default", "light", ThemeMode.SYSTEM, true,
+            List.of("default", "teal"), "dark");
+
+    @Override public ThemePolicy policy() { return POLICY; }
+}
 ```
 
 Current validation/selection facts:
@@ -278,11 +296,19 @@ Current validation/selection facts:
 - Main profile is published in `ShellContext.lookup()` before `ShellProvider.create`, and effective
   `NATIVE`/`UNDECORATED` style is applied before the stage is shown. A valid persisted profile id is
   tried after explicit profile/startup hint and before product policy; unknown ids fall through.
-
-**Target only limitation:** `Product.identity`, `icons`, `style`, `themePolicyId`, `layoutId`, and
-`shellId` are not consumed by `ShellApplication` in this baseline. Legacy `ShellBranding` still
-controls title/icons/styles when present. Do not expect this metadata alone to brand the neutral
-frame or select a `LayoutSpec`/theme/shell.
+- Runtime product effects: `identity().name()` is the base stage title; `icons().windowIcons()` are
+  stage icons; `style().stylesheets()` are appended after theme attachment; `style().rootStyleClasses()`
+  are added to the shell root. Missing product stylesheet/icon resources are logged and skipped.
+  `themePolicyId()` resolves exactly one `ThemePolicyProvider` and configures `ThemeManager` before
+  layout/profile/frame creation; a missing or invalid provider/policy aborts startup.
+  `ThemePolicy.alternateDefaultTheme` (since `api.theme` 1.5) must be a different available theme
+  with the opposite color scheme; with `SYSTEM` or a concrete mode the manager selects the matching
+  default and follows live OS scheme changes while the theme remains policy-seeded. `layoutId()`
+  selects the `LayoutSpec` in `LayoutRegistry` (missing/invalid falls back to neutral `default`).
+- `shellId()` is carried metadata; `ShellProvider` count still selects the actual frame. `aboutLogo`,
+  `AboutInfo` beyond metadata exposure, `tokenResources`, `installerIcons`, `associations`, and
+  `ShellBranding` behavioural hooks (live title, minimum size, empty-editor text) remain separate.
+  Legacy `ShellBranding` supplies static identity only when no product is present.
 
 ## 22.5 Recipe: region, contribution, profile, and action registration
 
@@ -702,6 +728,11 @@ Current behavior:
   recreated without being shown.
 - `WindowOptions.profile` does not invoke `ShellProvider` for this window. The resolved profile and
   explicit decoration still apply to the custom stage.
+- In an embedded shell with a `HostTheme`, the custom window scene participates in the live
+  host-theme scope matrix (see [chapter 13](13-main-custom-and-multiwindow-handles.md),
+  [chapter 18](18-branding-theming-status-and-overlays.md), and
+  [chapter 30](30-embedded-shell-and-host-themes.md)); `show()` reapplies the current host theme and
+  hide/dispose release the scope.
 
 To survive a restart, register a `CustomWindowProvider` for the stable id and recreate content from the
 received `WindowContentState`; see [the custom-window restore recipe](#228-recipe-restore-custom-windows).
@@ -1161,6 +1192,73 @@ or theme overrides according to the contrast contract:
   editors with stacked same-width chevron buttons, `TextArea` scrollbar tracks/thumbs matching view
   scrollbars, and selected-tab accent styling; use `-fx-text-fill: -nbfx-on-accent` on custom
   selection fills and `-nbfx-text`/`-nbfx-text-strong` for plain labels/headers.
+- Theme token snapshots are prefetched and cached in the background by `platform.theme`, keyed by
+  theme id, accent scheme, dark flag and the active token stylesheet list; a daemon watcher on the
+  user `<userdir>/nbfx-themes` folder invalidates them when an overlay `.css` or sidecar
+  `.properties` changes, and token/theme layer invalidation clears the derived cache. Token
+  parsing is never done on the FX thread.
+
+### Recipe: live host theme in an embedded shell
+
+An embedded shell never installs the application `ThemeManager`. To make it follow a host-owned
+theme, publish a `HostTheme` whose `themeProperty()` changes when the host switches themes (make
+changes on the FX thread):
+
+```java
+package example.host;
+
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.beans.property.ReadOnlyObjectWrapper;
+import org.netbeans.api.nbfx.theme.HostTheme;
+import org.netbeans.api.nbfx.theme.Theme;
+
+public final class HostThemeBean implements HostTheme {
+    private final ReadOnlyObjectWrapper<Theme> active;
+
+    public HostThemeBean(Theme initial) {
+        if (initial == null) throw new IllegalArgumentException("initial theme");
+        active = new ReadOnlyObjectWrapper<>(this, "theme", initial);
+    }
+
+    @Override public Theme theme() { return active.get(); }
+    @Override public ReadOnlyObjectProperty<Theme> themeProperty() {
+        return active.getReadOnlyProperty();
+    }
+
+    /** Call on the JavaFX Application Thread when the host switches themes. */
+    public void setTheme(Theme next) {
+        if (next == null) throw new IllegalArgumentException("theme");
+        active.set(next);
+    }
+}
+```
+
+```java
+// JavaFX thread; hostServices includes HostThemeBean plus the normal services.
+ShellEmbedding shell = ShellEmbedding.open(new ProxyLookup(
+        Lookups.fixed(hostTheme), Lookup.getDefault()));
+hostRoot.getChildren().add(shell.root());
+hostTheme.setTheme(nextTheme); // every active embedded scope updates
+```
+
+Behavior and boundaries:
+
+- The initial `HostTheme.theme()`/`themeProperty().get()` must be non-null and a `ThemeManager`
+  must be resolvable, otherwise `ShellEmbedding.open` fails and rolls back. The default
+  `themeProperty()` is a constant property holding `theme()`, so snapshot hosts keep working.
+- Explicit scopes cover the embedded root, custom and floating windows, detached stages, shell
+  dialogs, and popups whose owner window is an embedded shell window or whose owner node lies in a
+  scoped root. A change to `themeProperty()` updates every active scope through
+  `ThemeScope.setTheme`; a null later value is logged while the previous theme is kept.
+- Scopes release on hide/dispose and reapply the current host theme on show; embedding close
+  releases all scopes, popup listeners and theme-property listeners. Host scene stylesheets,
+  classes and `ThemeManager.SCENE_THEME_PROPERTY` are never modified. Without a `HostTheme`, the
+  embedded shell remains theme-neutral.
+- `ThemePolicy` defaults can pair a light and dark theme through `alternateDefaultTheme`; the
+  manager uses the default matching `SYSTEM` or the selected concrete mode and follows live OS
+  scheme changes until the user explicitly chooses a theme. See [chapter 18](18-branding-theming-status-and-overlays.md),
+  [chapter 30](30-embedded-shell-and-host-themes.md), and
+  [chapter 31](31-theme-manager-themes-and-scopes.md).
 
 ## 22.11 Recipe: save and reset layout
 
@@ -1261,7 +1359,8 @@ JavaFxTestSupport.onFx(() -> {
     Lookup services = Lookups.fixed(
             new ExampleShellProvider(),
             new ExampleProductProvider(),
-            new ExampleChromePolicyProvider());
+            new ExampleChromePolicyProvider(),
+            new ExampleThemePolicyProvider());
     Fixture application = new Fixture(services);
     application.start(new Stage());
 
@@ -1293,6 +1392,12 @@ Test checklist:
   accelerator, and showing-only window cycling;
 - `ViewContent` `SESSION_ONLY`/deterministic id (not fully injective), `ViewToolBar`/`ViewTabPane` minimum sizing, multi-view
   registration/openElement/lifecycle persistence, and theme token/contrast/table/spinner tests;
+- live `HostTheme` scopes on embedded root/custom/floating windows/detached stages/dialogs/owned
+  popups, hide/show/close scope lifecycle, invalid host-theme rollback, paired `ThemePolicy`
+  defaults with live OS scheme changes, background token cache/reuse, user-theme watcher
+  invalidation, registration reapply, and processor/runtime validator parity;
+- `FileContextMenuContributor.itemsToCreateIn` placement in Projects/Files trees, exclusion of
+  grouping nodes and unwritable folders, and New menu order/limit/lazy population;
 - all-window `snapshotSession()` (active id, reserved/duplicate filtering, synthesized MAIN) and the
   post-restore baseline;
 - pane capability defaults/declared override, Close/Hide gating and window-cycling wrap;
@@ -1310,7 +1415,8 @@ Test checklist:
 | Zero product providers | Neutral main profile/frame | Valid; do not call `ProductProvider.resolve()` expecting a default. |
 | Multiple product providers | Startup `IllegalStateException` | Ship exactly one product metadata provider. |
 | Product returns null | `ProductProvider.resolve`/startup error | Fix provider; no silent neutral fallback. |
-| Product policy id has no match | Startup `IllegalStateException` | Register exactly one matching policy provider. |
+| Product chrome-profile policy id has no match | Startup `IllegalStateException` | Register exactly one matching `ChromeProfilePolicyProvider`. |
+| Product theme policy id has no match | Startup `IllegalStateException` | Register exactly one matching `ThemePolicyProvider`. |
 | Multiple matching policy providers | Startup `IllegalStateException` | Remove duplicate/superseding registrations; priority is unsupported. |
 | Duplicate declared profile id / missing neutral fallback | Resolver failure | Use unique profile ids and retain neutral profiles in the distribution. |
 | Multiple shell providers | Failure before frame creation | Register one custom provider or none. |
@@ -1322,6 +1428,8 @@ Test checklist:
 | Provider changes presentation title/decoration/profile | Restored window uses provider's current options; old persisted title/decoration does not override | Treat `CustomWindowProvider.restore` options as authoritative; persist only geometry/visibility/rememberBounds. |
 | Async `restoreProductSession` never calls `restoreWindowSession` | Windows/tabs remain at startup defaults; startup layout completion waits | Call `restoreWindowSession()` (or `restoreWindowSession(Consumer)`) on FX once product state is available. |
 | Missing or ambiguous `CustomWindowProvider` | Window is skipped, descriptor retained, warning logged | Register exactly one provider for the id; do not delete the persisted descriptor as a workaround. |
+| `HostTheme` returns null theme/property or no `ThemeManager` exists | Embedded `open` fails with `IllegalStateException` and rolls back | Return non-null theme/property and provide a `ThemeManager` service; later null property updates are logged and keep the previous theme. |
+| Invalid `ThemePolicy` default/alternate | Configuration fails with `IllegalArgumentException` before mutation | Use available themes, make the alternate differ from the default and have the opposite color scheme. |
 | Provider returns wrong kind/REDOCK or attached content | Restoration fails, returned content is closed, descriptor retained | Return CUSTOM + HIDE/CLOSE_CONTENT and fresh unattached content. |
 | Corrupt/unsupported saved window schema | Read falls back to legacy/backup or defaults; unsupported future schema is not overwritten | Keep the store intact; diagnose the warning instead of clearing preferences blindly. |
 | Save/reset before load | `IllegalStateException` | Run after shell startup/load on FX. |
@@ -1353,7 +1461,23 @@ Test checklist:
   [`ShellProfileRegistration`](../../../nbfx-platform/nbfx.api.shell/src/org/netbeans/api/nbfx/shell/ShellProfileRegistration.java)
 - [`ActionRegistration`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/ActionRegistration.java),
   [`ActionReference`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/ActionReference.java),
-  [`RunnableCommand`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/RunnableCommand.java)
+  [`RunnableCommand`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/RunnableCommand.java),
+  [`FileContextMenuContributor`](../../../nbfx-platform/nbfx.api.actions/src/org/netbeans/api/nbfx/actions/FileContextMenuContributor.java)
+- [`ThemeManager`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeManager.java),
+  [`HostTheme`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/HostTheme.java),
+  [`ThemeScope`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemeScope.java),
+  [`ThemePolicy`](../../../nbfx-platform/nbfx.api.theme/src/org/netbeans/api/nbfx/theme/ThemePolicy.java),
+  [`HostThemeSupport`](../../../nbfx-platform/nbfx.platform.shell/src/org/netbeans/modules/nbfx/platform/shell/HostThemeSupport.java),
+  [`DefaultThemeTokens`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokens.java),
+  [`ThemeRegistry`](../../../nbfx-platform/nbfx.platform.theme/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistry.java)
+- [`ExecutionService`](../../../nbfx-platform/nbfx.api.execution/src/org/netbeans/api/nbfx/execution/ExecutionService.java),
+  [`TerminalService`](../../../nbfx-platform/nbfx.api.terminal/src/org/netbeans/api/nbfx/terminal/TerminalService.java),
+  [`TemplateRegistry`](../../../nbfx-platform/nbfx.api.templates/src/org/netbeans/api/nbfx/templates/TemplateRegistry.java),
+  [`TemplateCreator`](../../../nbfx-platform/nbfx.api.templates/src/org/netbeans/api/nbfx/templates/TemplateCreator.java),
+  [`Wizard`](../../../nbfx-platform/nbfx.api.wizard/src/org/netbeans/api/nbfx/wizard/Wizard.java),
+  [`WizardPanel`](../../../nbfx-platform/nbfx.api.wizard/src/org/netbeans/api/nbfx/wizard/WizardPanel.java),
+  [`NewFileMenuContributor`](../../../nbfx-ide/nbfx.project/src/org/netbeans/modules/nbfx/project/NewFileMenuContributor.java),
+  [`NewFileMenu`](../../../nbfx-ide/nbfx.project/src/org/netbeans/modules/nbfx/project/NewFileMenu.java)
 - [`ViewRegistration`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/views/ViewRegistration.java),
   [`ViewProvider`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ViewProvider.java),
   [`ViewManager`](../../../nbfx-platform/nbfx.api.views/src/org/netbeans/api/nbfx/view/ViewManager.java),
@@ -1418,8 +1542,19 @@ Test checklist:
 - [`ThemeContrastTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeContrastTest.java),
   [`ThemeTableHeaderTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeTableHeaderTest.java),
   [`ThemeSpinnerTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeSpinnerTest.java),
-  [`NbfxThemeInstallTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/NbfxThemeInstallTest.java)
-  cover token contrast, table headers, spinner controls, and theme lifecycle failure isolation.
+  [`NbfxThemeInstallTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/NbfxThemeInstallTest.java),
+  [`ThemeManagerTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeManagerTest.java),
+  [`DefaultThemeTokensTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/impl/DefaultThemeTokensTest.java),
+  [`ThemeRegistrationParityTest`](../../../nbfx-platform/nbfx.platform.theme/test/unit/src/org/netbeans/modules/nbfx/platform/theme/ThemeRegistrationParityTest.java)
+  cover token contrast, table headers, spinner controls, theme lifecycle failure isolation, live
+  host/paired policy behavior, background token caching/watcher invalidation, and validator parity.
+- [`ShellEmbeddingTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellEmbeddingTest.java)
+  covers live host-theme scopes for the embedded root, custom windows, detached stages, shell
+  dialogs and owned popups, custom host stylesheet resolution, and invalid-host-theme rollback.
+- [`NewFileMenuTest`](../../../nbfx-ide/nbfx.project/test/unit/src/org/netbeans/modules/nbfx/project/NewFileMenuTest.java)
+  and [`NavigatorCreateItemsTest`](../../../nbfx-java/nbfx.java.navigation/test/unit/src/org/netbeans/modules/nbfx/java/navigation/NavigatorCreateItemsTest.java)
+  cover New menu entries/limit/laziness and tree placement/group exclusions through
+  `FileContextMenuContributor.itemsToCreateIn`.
 - [`PaneFocusTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/PaneFocusTest.java),
   [`SplitHighlightTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/SplitHighlightTest.java),
   [`ShellToolBarsTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellToolBarsTest.java)
@@ -1451,8 +1586,10 @@ Test checklist:
 
 The [target product reference](../../reference/cjap-shell-ui.md#5-product-metadata) expects one product
 metadata source to drive identity, theme, layout, shell, profiles, packaging, and associations. The
-baseline implements the immutable metadata and chrome-policy resolution, but generic shell startup
-does not yet consume most of those ids.
+baseline resolves the optional product and applies static identity/icons/styles/root classes,
+configures the matching `ThemePolicy` before frame creation, and selects the product `LayoutSpec`
+through `LayoutRegistry` with neutral fallback; `shellId` remains metadata and
+about/token resources/installer icons/associations remain outside the standalone runtime.
 
 The [target frame reference](../../reference/cjap-shell-ui.md#9-shell-frame-and-declarative-chrome)
 expects a custom shell to use the runtime region host and exact DOCK root; that part is implemented and
@@ -1462,9 +1599,11 @@ geometry/visibility/rememberBounds plus v1 payload/layout, explicit create visib
 session/visibility/options, async `restoreProductSession`/`restoreWindowSession`, pane capabilities,
 Close Other Windows/Hide/Restore-Minimized/showing-only window cycling, split/view focus policy,
 `ViewContent` `SESSION_ONLY` with deterministic id (not fully injective)s, `ViewToolBar`/`ViewTabPane` sizing, multi-view editor
-elements, and WCAG-AA-tested theme tokens/controls. Per-window `ShellProvider` frames for custom
-content, anchored overlays, generic content/source persistence, the public three-fact focus/overlay
-precedence model, and full product-owned layout/theming remain **Target only** or **Partial** as shown
-in the matrix.
+elements, live observable host-theme scopes for embedded roots/windows/dialogs/owned popups, cached
+theme tokens with watcher/registration invalidation, and WCAG-AA-tested theme tokens/controls. The
+execution, terminal, template and wizard services and the trees' New menu integration through
+`api.actions` 2.11 are landed extension services. Per-window `ShellProvider` frames for custom
+content, anchored overlays, generic content/source persistence, and the public three-fact
+focus/overlay precedence model remain **Target only** or **Partial** as shown in the matrix.
 
 Next: [23. Public API catalog](23-public-api-catalog.md).

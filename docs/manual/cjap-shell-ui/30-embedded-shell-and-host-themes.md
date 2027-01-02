@@ -20,7 +20,7 @@
 -->
 # 30. Embedded shell and host themes
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 
 An embedded shell mounts the CJAP AppShell composition into a host-owned JavaFX root instead of
 creating a `Stage` and `Scene`. It is intended for host applications that already own the window,
@@ -113,42 +113,73 @@ tracked and removed.
 It deliberately does **not** include application theme, accent, controls, or token-default sheets;
 the host owns those.
 
+The component sheet is also applied to shell-owned auxiliary scenes: custom windows and detached
+`NbfxTabPane` stages add `NbfxTabPane.stylesheet()` to their own scene. This is independent of the
+host scene insertion/removal above.
+
 ## 30.5 Host themes
 
 A host may provide a `HostTheme` in the embedding lookup:
 
 ```java
-@FunctionalInterface
 public interface HostTheme {
     Theme theme(); // non-null
+    default ReadOnlyObjectProperty<Theme> themeProperty() {
+        // constant property holding theme(); override for live host changes
+    }
 }
 ```
 
+The default `themeProperty()` is a constant property holding `theme()`, preserving snapshot hosts;
+a live host overrides it and updates the property on the JavaFX Application Thread.
+
 When present:
 
-1. The shell resolves a `ThemeManager` from the embedding context lookup, then the global lookup.
-2. It creates an **explicit** scope on the embedded root:
-   `manager.createScope(root, hostTheme.theme())`.
-3. The scope adds the theme's controls/tokens/theme/accent sheets and the
-   `nbfx-theme-scope` class to the embedded root only.
-4. Host scene stylesheets, scene classes, and `ThemeManager.SCENE_THEME_PROPERTY` are untouched.
-5. On close, the scope is closed and its sheets/class are removed from the root.
+1. The shell resolves a `ThemeManager` from the embedding context lookup, then the global lookup,
+   and reads `HostTheme.themeProperty()` and its initial theme value.
+2. The host-theme support starts on the JavaFX Application Thread, listens for live
+   `themeProperty()` changes, and tracks popup windows through `Window.getWindows()`.
+3. It creates **explicit** `manager.createScope(root, theme)` scopes for all shell-owned scenes:
+   - the embedded root itself;
+   - custom windows created by the embedding (`applyTheme=false`): their scene root is scoped and
+     associated with the stage; `hide()` closes the scope and `show()` reapplies the current host
+     theme;
+   - detached `NbfxTabPane` stages: their root is scoped and associated with the stage, and the
+     stage's hidden cleanup closes the registration;
+   - shell dialogs created through `ShellDialogSupport`: the `DialogPane` is scoped; the scope
+     follows the dialog's scene/window and closes when the dialog hides;
+   - popups owned by or relevant to those roots: a `PopupWindow` whose owner window is an owned
+     host window or scoped popup, or whose owner node lies inside a registered root or scoped popup
+     root, is scoped when shown and closed when hidden or removed from the window list. Host-owned
+     popups with unrelated owners are left untouched.
+4. Each scope adds the theme's controls/tokens/theme/accent sheets and the `nbfx-theme-scope`
+   class to its root only; host scene stylesheets, scene classes, and
+   `ThemeManager.SCENE_THEME_PROPERTY` stay untouched.
+5. When `themeProperty()` changes, every active scope is updated live with
+   `ThemeScope.setTheme(next)` on the FX thread. Changes made off the FX thread are marshalled with
+   `Platform.runLater` when the toolkit is running; a change to `null` logs a warning and keeps the
+   previous host theme.
+6. Hiding a popup, dialog, custom window, or detached stage closes that scope/registration.
+   Embedding `close()` and startup rollback close all remaining scopes and remove the
+   theme-property, popup, dialog scene/window, and window listeners.
 
 Failure rules:
 
-- `HostTheme.theme()` returns null → `IllegalStateException("HostTheme returned a null theme")`.
+- `HostTheme.themeProperty()` returns null → `IllegalStateException("HostTheme returned no theme property")`.
+- The initial theme value is null (including the default property when `theme()` returns null) →
+  `IllegalStateException("HostTheme returned a null theme")`.
 - No `ThemeManager` service → `IllegalStateException("HostTheme requires a ThemeManager service; none is available")`.
-- Invalid theme resources fail the open cleanly; the runtime is rolled back and no active embedding
-  remains.
+- A later property change to null logs a warning and retains the previous host theme.
+- Invalid theme resources fail the open cleanly; the runtime is rolled back, all host-theme scopes
+  and listeners are closed, and no active embedding remains.
 
-Without a `HostTheme`, the embedded root is **theme-neutral**: no NBFX theme stylesheet is added,
-and the host may install its own theme or pass `stylesheets()` to its own mechanism.
+Without a `HostTheme`, the embedded root and shell-owned auxiliary scenes are **theme-neutral**: no
+NBFX theme stylesheet is added, and the host may install its own theme or pass `stylesheets()` to its
+own mechanism. Host-owned scenes, windows, and unrelated popups are never styled by the embedding.
 
-Current limitation: dialogs, popups, floating windows, and custom windows created by the embedding
-have their own scenes. The explicit host scope applies only to the embedded root; those separate
-scenes are not yet automatically covered by the host scope. Components call
-`ThemeManager.attachIfInstalled(...)` on ordinary standalone paths, but an embedded host must
-manage those windows or provide application-level theme installation if it wants them themed.
+Coverage is not limited to the embedded root: when a `HostTheme` is present, the live scopes above
+cover the root, custom windows, detached `NbfxTabPane` stages, shell dialogs, and owned/relevant
+popups. Host-owned scenes and popups remain under host control.
 
 ## 30.6 Product and profile behaviour in embedding
 
@@ -159,7 +190,7 @@ manage those windows or provide application-level theme installation if it wants
   mode.
 - `Product.themePolicyId()` is **not** configured against the application theme manager in embedded
   mode: the host owns the theme policy. A `HostTheme` is the explicit way to theme the embedded
-  root.
+  root and shell-owned auxiliary scenes; without one they stay theme-neutral.
 - Without a product, neutral chrome profiles and neutral layout apply; `ShellBranding` static
   identity is not used to invent a stage title because no stage exists.
 
@@ -172,7 +203,7 @@ flowchart TD
     C[ShellEmbedding.close] --> I{Already closed?}
     I -- yes --> X[No-op]
     I -- no --> U[Unsubscribe scene/focus/theme/content listeners]
-    U --> S[Close explicit theme scope if any]
+    U --> S[Close host-theme scopes and listeners]
     S --> W[Dispose all non-MAIN embedded windows]
     W --> O[Close every open content without confirmation]
     O --> F[Close ShellFrame]
@@ -184,6 +215,9 @@ flowchart TD
 
 Important consequences:
 
+- When a `HostTheme` is active, `close()` (and startup rollback) closes all host-theme scopes and
+  removes the theme-property, window, popup, and dialog listeners before disposing embedded
+  windows.
 - `close()` calls `WindowManager.windows()`-owned windows' `dispose()` path, including windows whose
   close policy is `HIDE`.
 - Open generic content is closed through `ContentManager.close(...)`. Unlike the standalone
@@ -209,6 +243,10 @@ hostRoot.getStylesheets().addAll(shell.stylesheets());
 shell.close();
 ```
 
+The default `themeProperty()` holds the constant `theme()`; a live host overrides it with a
+`ReadOnlyObjectProperty<Theme>` updated on the JavaFX Application Thread, and the embedding follows
+that property across all host-theme scopes described above.
+
 ## 30.9 Errors and tests
 
 | Condition | Result |
@@ -217,13 +255,19 @@ shell.close();
 | Zero/multiple `ShellEmbeddingProvider` | `IllegalStateException` |
 | Provider returns null embedding | `IllegalStateException` |
 | Existing active runtime | `IllegalStateException("An active shell runtime is already open")` |
-| Null `HostTheme.theme()` | `IllegalStateException` |
-| HostTheme without ThemeManager | `IllegalStateException` |
+| Null `HostTheme.themeProperty()` | `IllegalStateException("HostTheme returned no theme property")` |
+| Null initial host theme (`themeProperty()` default with null `theme()`) | `IllegalStateException("HostTheme returned a null theme")` |
+| Host property changes to null later | Warning logged; previous host theme kept |
+| HostTheme without ThemeManager | `IllegalStateException("HostTheme requires a ThemeManager service; none is available")` |
 | Invalid embedded frame composition | Same strict root/host/DOCK validation and rollback as standalone |
-| Invalid theme/scope startup | Rollback leaves no active embedding |
+| Invalid theme/scope startup | Rollback closes host-theme scopes/listeners and leaves no active embedding |
 
 Primary test source:
 [`ShellEmbeddingTest`](../../../nbfx-platform/nbfx.platform.shell/test/unit/src/org/netbeans/modules/nbfx/platform/shell/ShellEmbeddingTest.java).
 It covers mounting without theme installation, stylesheet insertion/removal and host-owned sheet
 retention, MAIN-stage omission, product/frame composition, host-theme scoping and rollback,
-FX-thread checks, idempotent close, and reopening after close.
+FX-thread checks, idempotent close, and reopening after close. Its live-host-theme cases cover
+`HostTheme.themeProperty()` updates on the embedded root and custom windows, hide/show detach and
+reapply for custom windows, detached `NbfxTabPane` stages with the component stylesheet, shell
+dialogs, owned/relevant popups, host-scene non-mutation, hide/close cleanup, and null/invalid host
+theme rollback.

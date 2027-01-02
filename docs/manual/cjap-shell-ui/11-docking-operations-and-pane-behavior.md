@@ -20,7 +20,7 @@
 -->
 # 11. Docking operations and pane behavior
 
-**Baseline:** `6d8f3767df` (`main`).
+**Baseline:** `08877bb6ad` (`main`).
 **Audience:** contributors changing split/move/close behavior or debugging pane lifecycle and slides.
 
 ## 11.1 Status at a glance
